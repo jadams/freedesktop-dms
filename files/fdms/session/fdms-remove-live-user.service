@@ -1,0 +1,19 @@
+# freedesktop-dms: the installer copies the live root (including the
+# passwordless "live" user) onto the target disk, creates the real account
+# and locks "live". Remove it on the first boot of the installed system,
+# before anyone can log in.
+[Unit]
+Description=Remove the live session user after installation
+ConditionKernelCommandLine=!root=live:gnomeos
+ConditionPathExists=/var/lib/fdms/remove-live-user
+DefaultDependencies=no
+After=local-fs.target systemd-sysusers.service
+Before=greetd.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/userdel --remove live
+ExecStart=/usr/bin/rm -f /var/lib/fdms/remove-live-user
+
+[Install]
+WantedBy=multi-user.target

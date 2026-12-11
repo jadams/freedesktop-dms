@@ -1,3 +1,4 @@
 enable greetd.service
 enable colord.service
 enable accounts-daemon.service
+enable fdms-remove-live-user.service

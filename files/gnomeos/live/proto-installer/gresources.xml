@@ -10,5 +10,6 @@
     <file>error-icon.ui</file>
     <file>install-or-live.ui</file>
     <file>erase-disk.ui</file>
+    <file>account-page.ui</file>
   </gresource>
 </gresources>

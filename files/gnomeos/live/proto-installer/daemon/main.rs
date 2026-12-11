@@ -173,9 +173,9 @@ impl std::fmt::Display for InstallerError {
     }
 }
 
-async fn do_install_handle_errors(obj_server: &zbus::ObjectServer, conn : &Connection, device: String, recovery_passphrase : String, oem_install : bool, has_tpm2 : bool, has_pcrlock : bool) -> zbus::Result<()> {
+async fn do_install_handle_errors(obj_server: &zbus::ObjectServer, conn : &Connection, device: String, recovery_passphrase : String, oem_install : bool, account : Option<UserAccount>, has_tpm2 : bool, has_pcrlock : bool) -> zbus::Result<()> {
     debug!("installation started");
-    match do_install(conn, device, recovery_passphrase, oem_install, has_tpm2, has_pcrlock).await {
+    match do_install(conn, device, recovery_passphrase, oem_install, account, has_tpm2, has_pcrlock).await {
         Err(err) => {
             warn!("installation failed: {err}");
             obj_server.interface("/org/gnome/Installer").await?.installation_failed(err.to_string()).await?
@@ -404,7 +404,7 @@ async fn stop_zram(conn : &Connection) -> Result<(), InstallerError> {
     }
 }
 
-async fn do_install(conn: &Connection, device: String, recovery_passphrase : String, oem_install : bool, has_tpm2 : bool, has_pcrlock : bool) -> Result<(), InstallerError> {
+async fn do_install(conn: &Connection, device: String, recovery_passphrase : String, oem_install : bool, account : Option<UserAccount>, has_tpm2 : bool, has_pcrlock : bool) -> Result<(), InstallerError> {
     let repart_d = tempfile::tempdir()?;
     let repart_d_path = repart_d.path().to_str().ok_or(GenericInstallError::new("bad path for repart.d"))?;
 
@@ -548,7 +548,75 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
             stop_zram(conn)
         )?;
         remove_loop().await?;
+
+        // freedesktop-dms: the live root has now been moved onto the target
+        // disk (BlockDeviceReplace=/), so the account is created directly in
+        // the running system and lands on the installed root.
+        if let Some(account) = account {
+            create_user(&account).await?;
+            debug!("created user {}", account.username);
+        }
      }
+    Ok(())
+}
+
+// freedesktop-dms: account created by the installer. GNOME OS leaves this
+// to gnome-initial-setup, which is not part of the niri/DMS image.
+#[derive(Debug, Clone)]
+struct UserAccount {
+    full_name : String,
+    username : String,
+    password : String,
+}
+
+fn validate_account(account : &UserAccount) -> Result<(), String> {
+    let name = &account.username;
+    let mut chars = name.chars();
+    let first_ok = matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c == '_');
+    let rest_ok = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
+    if !first_ok || !rest_ok || name.len() > 32 {
+        return Err("Invalid username".to_string());
+    }
+    if ["live", "root", "greeter"].contains(&name.as_str()) {
+        return Err(format!("The username {name} is reserved"));
+    }
+    if account.password.is_empty() || account.password.contains('\n') {
+        return Err("Invalid password".to_string());
+    }
+    if account.full_name.contains(':') || account.full_name.contains('\n') {
+        return Err("Invalid full name".to_string());
+    }
+    Ok(())
+}
+
+async fn run_checked(cmd : &mut Command, what : &str) -> Result<(), InstallerError> {
+    let status = cmd.spawn()?.wait().await?;
+    status.code().filter(|code| *code == 0).ok_or(CommandError::new(what, status))?;
+    Ok(())
+}
+
+async fn create_user(account : &UserAccount) -> Result<(), InstallerError> {
+    run_checked(Command::new("useradd")
+                .args(["--create-home", "--groups", "wheel", "--comment"])
+                .arg(&account.full_name)
+                .arg(&account.username), "useradd").await?;
+
+    let mut chpasswd = Command::new("chpasswd");
+    chpasswd.stdin(std::process::Stdio::piped());
+    let mut child = chpasswd.spawn()?;
+    let mut stdin = child.stdin.take().ok_or(GenericInstallError::new("cannot get stdin for chpasswd"))?;
+    let line = format!("{}:{}\n", account.username, account.password);
+    stdin.write_all(line.as_bytes()).await?;
+    drop(stdin);
+    let status = child.wait().await?;
+    status.code().filter(|code| *code == 0).ok_or(CommandError::new("chpasswd", status))?;
+
+    // The passwordless live user was copied along with the live root. Lock
+    // it now; fdms-remove-live-user.service deletes it on first boot of the
+    // installed system (it cannot be removed while its session is running).
+    run_checked(Command::new("usermod").args(["--lock", "--expiredate", "1", "live"]), "usermod").await?;
+    std::fs::create_dir_all("/var/lib/fdms")?;
+    std::fs::write("/var/lib/fdms/remove-live-user", b"")?;
     Ok(())
 }
 
@@ -556,6 +624,7 @@ struct InstallationRecipe {
     device: String,
     recovery_passphrase : String,
     oem_install : bool,
+    account : Option<UserAccount>,
 }
 
 struct InstallerObject {
@@ -576,14 +645,14 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
                                 'g', 'h', 'i', 'j', 'k',
                                 'l', 'n', 'r', 't', 'u', 'v'];
 
-#[interface(name = "org.gnome.Installer1")]
 impl InstallerObject {
-    async fn install(&mut self,
-                     #[zbus(connection)]
-                     conn: &Connection,
-                     #[zbus(header)]
-                     hdr: Header<'_>,
-                     device: &str, oem_install: bool) -> zbus::fdo::Result<String> {
+    async fn start_install(&mut self, conn: &Connection, hdr: &Header<'_>,
+                           device: &str, oem_install: bool,
+                           account: Option<UserAccount>) -> zbus::fdo::Result<String> {
+        if let Some(account) = &account {
+            validate_account(account).map_err(Failed)?;
+        }
+
         let polkit = PolkitAuthorityProxy::new(&conn).await?;
         let mut subj_details = HashMap::new();
         subj_details.insert("name".to_string(), match hdr.sender() {
@@ -634,6 +703,7 @@ impl InstallerObject {
                 device: device.to_string(),
                 recovery_passphrase: recovery_passphrase.clone(),
                 oem_install : oem_install,
+                account : account,
             }) {
                 Ok(_) => (),
                 Err(_) => return Err(Failed("Failed triggering installation".to_string())),
@@ -642,6 +712,39 @@ impl InstallerObject {
         };
 
         Ok(recovery_passphrase)
+    }
+}
+
+#[interface(name = "org.gnome.Installer1")]
+impl InstallerObject {
+    async fn install(&mut self,
+                     #[zbus(connection)]
+                     conn: &Connection,
+                     #[zbus(header)]
+                     hdr: Header<'_>,
+                     device: &str, oem_install: bool) -> zbus::fdo::Result<String> {
+        self.start_install(conn, &hdr, device, oem_install, None).await
+    }
+
+    // freedesktop-dms: install and create the first user account.
+    async fn install_with_user(&mut self,
+                               #[zbus(connection)]
+                               conn: &Connection,
+                               #[zbus(header)]
+                               hdr: Header<'_>,
+                               device: &str, oem_install: bool,
+                               full_name: &str, username: &str,
+                               password: &str) -> zbus::fdo::Result<String> {
+        let account = if oem_install {
+            None
+        } else {
+            Some(UserAccount {
+                full_name: full_name.to_string(),
+                username: username.to_string(),
+                password: password.to_string(),
+            })
+        };
+        self.start_install(conn, &hdr, device, oem_install, account).await
     }
 
     #[zbus(signal)]
@@ -683,7 +786,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .await?;
 
     match rx.await {
-        Ok(recipe) => do_install_handle_errors(conn.object_server(), &conn, recipe.device, recipe.recovery_passphrase, recipe.oem_install, has_tpm2, has_pcrlock).await?,
+        Ok(recipe) => do_install_handle_errors(conn.object_server(), &conn, recipe.device, recipe.recovery_passphrase, recipe.oem_install, recipe.account, has_tpm2, has_pcrlock).await?,
         Err(err) => Err(err)?
     };
 

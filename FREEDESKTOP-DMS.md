@@ -118,6 +118,14 @@ The installer UI opens through the user unit `fdms-installer.service`
 because niri does not run GNOME OS's XDG autostart file. It is also
 listed in the DMS launcher.
 
+The installer asks for the first user account (full name, username,
+password). GNOME OS leaves this to gnome-initial-setup. The daemon method
+`InstallWithUser` creates the account in `wheel` once the live root has
+been moved to the target disk. The passwordless `live` user is copied
+along with that root, so it is locked at once, and
+`fdms-remove-live-user.service` deletes it on the first boot of the
+installed system.
+
 ## Default niri / DMS config
 
 Adapted from [zirconium-dev/zdots](https://github.com/zirconium-dev/zdots)
@@ -134,9 +142,11 @@ chezmoi setup.
 
 ## Testing in a VM
 
-niri refuses software (llvmpipe) rendering, so a plain virtio-vga VM,
-including LXD's default, boots to a black VT1. Log in as `live` on tty2,
-or give the VM a virgl GPU:
+niri normally refuses software (llvmpipe) rendering.
+`patches/niri/allow-software-rendering-in-vms.patch` adds an opt-in, and
+`60-fdms-niri-vm.sh` (a user environment generator) turns it on only
+inside VMs. GPU-less VMs (plain virtio-vga, LXD's default) therefore still
+get a working, if slow, session. A virgl GPU is faster:
 
 ```sh
 qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -m 8G -smp 4 \

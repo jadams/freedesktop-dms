@@ -1929,6 +1929,11 @@ sources:
     name: zvariant_utils
     version: 3.3.0
     sha: f75c23a64ef8f40f13a6989991e643554d9bef1d682a281160cf0c1bc389c5e9
+# freedesktop-dms: opt-in software rendering, enabled only in VMs by
+# files/fdms/session/60-fdms-niri-vm.sh (user environment generator).
+- kind: patch
+  path: patches/niri/allow-software-rendering-in-vms.patch
+
 build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-rust.bst
 - freedesktop-sdk.bst:components/pkg-config.bst

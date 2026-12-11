@@ -31,3 +31,11 @@ config:
     install -Dm0644 fdms-installer.service -t "%{install-root}%{indep-libdir}/systemd/user"
     mkdir -p "%{install-root}%{indep-libdir}/systemd/user/graphical-session.target.wants"
     ln -s ../fdms-installer.service "%{install-root}%{indep-libdir}/systemd/user/graphical-session.target.wants/fdms-installer.service"
+    # let niri fall back to software rendering inside VMs
+    install -Dm0755 60-fdms-niri-vm.sh -t "%{install-root}%{indep-libdir}/systemd/user-environment-generators"
+    # remove the live user on the first boot after installation
+    install -Dm0644 fdms-remove-live-user.service -t "%{install-root}%{indep-libdir}/systemd/system"
+    mkdir -p "%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants"
+    ln -s ../fdms-remove-live-user.service "%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants/fdms-remove-live-user.service"
+    # dsearch only for real users, not the greeter
+    install -Dm0644 dsearch-fdms.conf "%{install-root}%{indep-libdir}/systemd/user/dsearch.service.d/fdms.conf"

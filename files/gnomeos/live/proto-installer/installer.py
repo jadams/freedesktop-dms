@@ -10,6 +10,8 @@ import sys
 import os
 import gettext
 import locale
+import re
+import unicodedata
 
 gettext.install('org.gnome.Installer')
 locale.textdomain('org.gnome.Installer')
@@ -97,7 +99,12 @@ class Installer:
         self._installer.connect_to_signal('InstallationFinished', self._installation_finished)
         self._installer.connect_to_signal('InstallationFailed', self._installation_failed)
 
-    def install(self, device, oem_install):
+    def install(self, device, oem_install, account=None):
+        # freedesktop-dms: account is (full_name, username, password); the
+        # daemon creates it on the installed system.
+        if account and not oem_install:
+            full_name, username, password = account
+            return self._installer.InstallWithUser(device, oem_install, full_name, username, password)
         return self._installer.Install(device, oem_install)
 
     def _installation_finished(self):
@@ -115,7 +122,7 @@ class EraseDiskAlertDialog(Adw.AlertDialog):
         response = self.choose_finish(result)
         if response == "erase":
             self._selected_row.get_block().Format("empty", {}, signature='sa{sv}', dbus_interface='org.freedesktop.UDisks2.Block')
-            recovery_key = self._installer.install(self._selected_row.get_device_name(), self._oem_mode)
+            recovery_key = self._installer.install(self._selected_row.get_device_name(), self._oem_mode, self._app.account)
             self._app.display_recovery(recovery_key)
 
     def __init__(self, parent, app, installer, oem_mode, selected_row):
@@ -135,7 +142,7 @@ class InstallButton(Gtk.Button):
     def doInstall(self, *args):
         selected_row = self._selector.DiskList.get_selected_row()
         if selected_row.is_empty():
-            recovery_key = self._installer.install(selected_row.get_device_name(), self._oem_mode)
+            recovery_key = self._installer.install(selected_row.get_device_name(), self._oem_mode, self._app.account)
             self._app.display_recovery(recovery_key)
         else:
             EraseDiskAlertDialog(self, self._app, self._installer, self._oem_mode, selected_row)
@@ -163,6 +170,83 @@ class InstallOrLive(Adw.NavigationPage):
         super().__init__()
         self._on_try = on_try
         self._on_install = on_install
+
+USERNAME_RE = re.compile(r'^[a-z_][a-z0-9_-]{0,31}$')
+RESERVED_USERNAMES = {"live", "root", "greeter"}
+
+
+def username_from_full_name(full_name):
+    first = full_name.strip().split(" ")[0] if full_name.strip() else ""
+    ascii_first = unicodedata.normalize('NFKD', first).encode('ascii', 'ignore').decode()
+    name = re.sub(r'[^a-z0-9_-]', '', ascii_first.lower())
+    if name and not re.match(r'[a-z_]', name[0]):
+        name = "_" + name
+    return name[:32]
+
+
+@Gtk.Template(resource_path="/org/gnome/os/proto-installer/account-page.ui")
+class AccountPage(Adw.NavigationPage):
+    """freedesktop-dms: collects the first user account."""
+    __gtype_name__ = "AccountPage"
+
+    FullName = Gtk.Template.Child()
+    Username = Gtk.Template.Child()
+    Password = Gtk.Template.Child()
+    Confirm = Gtk.Template.Child()
+    ErrorLabel = Gtk.Template.Child()
+    NextButton = Gtk.Template.Child()
+
+    def __init__(self, on_next):
+        super().__init__()
+        self._on_next = on_next
+        self._username_edited = False
+        self._setting_username = False
+        self.FullName.connect("changed", self._full_name_changed)
+        self.Username.connect("changed", self._username_changed)
+        self.Password.connect("changed", self._validate)
+        self.Confirm.connect("changed", self._validate)
+
+    def _full_name_changed(self, *args):
+        if not self._username_edited:
+            self._setting_username = True
+            self.Username.set_text(username_from_full_name(self.FullName.get_text()))
+            self._setting_username = False
+        self._validate()
+
+    def _username_changed(self, *args):
+        if not self._setting_username:
+            self._username_edited = True
+        self._validate()
+
+    def _error(self):
+        username = self.Username.get_text()
+        password = self.Password.get_text()
+        if ":" in self.FullName.get_text():
+            return _("The full name cannot contain “:”.")
+        if username and not USERNAME_RE.match(username):
+            return _("Usernames may only contain lowercase letters, digits, “-” and “_”, and must not start with a digit or “-”.")
+        if username in RESERVED_USERNAMES:
+            return _("This username is reserved.")
+        if password and self.Confirm.get_text() and password != self.Confirm.get_text():
+            return _("The passwords do not match.")
+        return None
+
+    def _validate(self, *args):
+        error = self._error()
+        self.ErrorLabel.set_label(error or "")
+        self.ErrorLabel.set_visible(error is not None)
+        complete = (self.Username.get_text() and self.Password.get_text()
+                    and self.Password.get_text() == self.Confirm.get_text())
+        self.NextButton.set_sensitive(bool(complete) and error is None)
+
+    def get_account(self):
+        full_name = self.FullName.get_text().strip() or self.Username.get_text()
+        return (full_name, self.Username.get_text(), self.Password.get_text())
+
+    @Gtk.Template.Callback()
+    def clicked_next(self, *args):
+        self._on_next(self.get_account())
+
 
 @Gtk.Template(resource_path="/org/gnome/os/proto-installer/disk-selector.ui")
 class DiskSelector(Adw.NavigationPage):
@@ -267,11 +351,12 @@ class InstallerApp(Adw.Application):
         self.install_action.connect('activate', self.on_activate_installer)
         self.add_action(self.install_action)
         self.om_mode = False
+        self.account = None
         self.mainloop = mainloop
 
     def _on_finished(self):
         self._status_content.Spinner.set_visible(False)
-        self._status_content.StatusPage.set_icon_name("checkmark-symbolic")
+        self._status_content.StatusPage.set_icon_name("object-select-symbolic")
         self._status_content.StatusPage.set_description(_("Installation finished."))
 
     def _on_error(self, message):
@@ -319,9 +404,18 @@ class InstallerApp(Adw.Application):
         self.win.add_css_class("devel")
         def on_try():
             self.quit()
-        def on_install():
+        def show_disks():
             self.win.Header.pack_end(self._install_button)
             self.win.NavigationView.push(disk_selector)
+        def on_account(account):
+            self.account = account
+            show_disks()
+        def on_install():
+            if self.oem_mode:
+                # OEM installs leave account creation to the end user.
+                show_disks()
+            else:
+                self.win.NavigationView.push(AccountPage(on_account))
         install_or_live = InstallOrLive(on_try, on_install)
         self.win.NavigationView.push(install_or_live)
         self.win.present()

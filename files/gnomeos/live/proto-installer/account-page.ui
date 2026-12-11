@@ -1,0 +1,73 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- freedesktop-dms: first user account, created by the installer daemon
+     (GNOME OS uses gnome-initial-setup for this). -->
+<interface>
+  <requires lib="gtk" version="4.12"/>
+  <requires lib="libadwaita" version="1.4"/>
+  <template class="AccountPage" parent="AdwNavigationPage">
+    <property name="title" translatable="yes">Create your account</property>
+    <property name="child">
+      <object class="AdwStatusPage">
+        <property name="icon-name">avatar-default-symbolic</property>
+        <property name="title" translatable="yes">Create your account</property>
+        <property name="description" translatable="yes">This account can administer the installed system.</property>
+        <property name="child">
+          <object class="AdwClamp">
+            <property name="maximum-size">400</property>
+            <property name="child">
+              <object class="GtkBox">
+                <property name="orientation">vertical</property>
+                <property name="spacing">18</property>
+                <child>
+                  <object class="AdwPreferencesGroup">
+                    <child>
+                      <object class="AdwEntryRow" id="FullName">
+                        <property name="title" translatable="yes">Full name</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwEntryRow" id="Username">
+                        <property name="title" translatable="yes">Username</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwPasswordEntryRow" id="Password">
+                        <property name="title" translatable="yes">Password</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwPasswordEntryRow" id="Confirm">
+                        <property name="title" translatable="yes">Confirm password</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="ErrorLabel">
+                    <property name="wrap">True</property>
+                    <property name="visible">False</property>
+                    <style>
+                      <class name="error"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="NextButton">
+                    <property name="label" translatable="yes">Next</property>
+                    <property name="halign">center</property>
+                    <property name="sensitive">False</property>
+                    <signal name="clicked" handler="clicked_next"/>
+                    <style>
+                      <class name="pill"/>
+                      <class name="suggested-action"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </property>
+      </object>
+    </property>
+  </template>
+</interface>

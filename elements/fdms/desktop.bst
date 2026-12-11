@@ -42,5 +42,6 @@ depends:
 - core/baobab.bst
 - core/gnome-software.bst
 - sdk/adwaita-icon-theme.bst
+- fdms/desktop/adwaita-cursors.bst
 - sdk/glib-networking.bst
 - sdk/gsettings-desktop-schemas.bst
