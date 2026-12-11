@@ -5,7 +5,8 @@ Exec=/usr/lib/gnomeos-installer/installer.py
 Terminal=false
 Type=Application
 StartupNotify=true
-OnlyShowIn=GNOME;
+# freedesktop-dms: also list it in the niri/DMS launcher
+OnlyShowIn=GNOME;niri;
 Categories=System;GNOME;GTK;
 X-GNOME-UsesNotifications=true
 Actions=oem-install;

@@ -1,0 +1,16 @@
+# freedesktop-dms: open the installer when the live session starts.
+# GNOME OS does this through an XDG autostart file (OnlyShowIn=GNOME),
+# which niri does not process.
+[Unit]
+Description=freedesktop-dms installer (live session)
+ConditionPathExists=/run/gnomeos/is-live
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/gnomeos-installer/installer.py
+Restart=no
+
+[Install]
+WantedBy=graphical-session.target

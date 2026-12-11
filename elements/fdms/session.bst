@@ -27,3 +27,7 @@ config:
     install -Dm0755 fdms-live-setup fdms-greetd -t "%{install-root}%{libexecdir}"
     install -Dm0644 fdms-live-setup.service -t "%{install-root}%{indep-libdir}/systemd/system"
     install -Dm0644 greetd-fdms-live.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/fdms-live.conf"
+    # open the installer in the live session (see fdms-installer.service)
+    install -Dm0644 fdms-installer.service -t "%{install-root}%{indep-libdir}/systemd/user"
+    mkdir -p "%{install-root}%{indep-libdir}/systemd/user/graphical-session.target.wants"
+    ln -s ../fdms-installer.service "%{install-root}%{indep-libdir}/systemd/user/graphical-session.target.wants/fdms-installer.service"

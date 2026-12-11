@@ -113,6 +113,11 @@ GNOME OS gets its live user from GDM + gnome-initial-setup. Here,
 passwordless `live` user. greetd (`/usr/libexec/fdms-greetd`) then logs it
 straight into `niri-session`. Installed systems get the dms-greeter.
 
+The installer UI opens through the user unit `fdms-installer.service`
+(`graphical-session.target`, only when `/run/gnomeos/is-live` exists),
+because niri does not run GNOME OS's XDG autostart file. It is also
+listed in the DMS launcher.
+
 ## Default niri / DMS config
 
 Adapted from [zirconium-dev/zdots](https://github.com/zirconium-dev/zdots)
@@ -155,5 +160,5 @@ The `.transfer` files use `@sysupdate-url@`, which is filled from
   unlock, and the dm-verity unsealed keyring on this kernel.
 - `files/gnomeos/live` (the installer UI) is still GNOME-branded in places.
 - `deps-devel.bst` (devel sysext) still pulls the GNOME developer tools.
-- The GNOME installer is not yet launched from the live niri session.
+- The installer is not yet tested end to end (install, reboot, TPM unlock).
 - x86_64 only. The CachyOS packages are generic x86-64, even in the v3 repo.
