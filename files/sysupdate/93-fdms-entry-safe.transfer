@@ -1,0 +1,15 @@
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=@sysupdate-url@
+MatchPattern=fdms-entry-safe-%a_@v.conf
+
+[Target]
+Type=regular-file
+Path=/loader/entries
+PathRelativeTo=boot
+MatchPattern=fdms-safe_@v.conf
+Mode=0644
+InstancesMax=2

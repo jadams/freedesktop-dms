@@ -53,7 +53,7 @@ config:
 
     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
     cat <<EOF >/sysroot-devel/etc/extension-release.d/extension-release.devel_%{image-version}
-    ID="org.gnome.os"
+    ID="%{os-id}"
     VERSION_ID="${version_id}"
     CONFEXT_LEVEL="%{image-version}"
     GNOMEOS_COMMIT="%{commit}"
@@ -78,7 +78,7 @@ config:
 
     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
     cat <<EOF >/sysroot-devel/usr/lib/extension-release.d/extension-release.devel_%{image-version}
-    ID="org.gnome.os"
+    ID="%{os-id}"
     VERSION_ID="${version_id}"
     SYSEXT_LEVEL="%{image-version}"
     GNOMEOS_COMMIT="%{commit}"

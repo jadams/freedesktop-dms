@@ -26,6 +26,21 @@ MODULES=(
     drivers/phy/qualcomm
     drivers/ufs/host
     drivers/clk/qcom
+    # freedesktop-dms: built in on the freedesktop-sdk kernel but modular
+    # on linux-cachyos-eac (loop for the live ISO, USB boot media, TPM, ...)
+    drivers/block
+    drivers/cdrom
+    drivers/ata
+    drivers/virtio
+    drivers/usb/host
+    drivers/usb/storage
+    drivers/char/tpm
+    drivers/input/serio
+    crypto
+    lib/crypto
+    fs/isofs
+    fs/fat
+    fs/nls
 )
 
 MODULES_BY_NAME=(
@@ -64,9 +79,14 @@ install() {
 
     for mod in "${MODULES[@]}"; do
         if [ -d "/usr/lib/modules/${kernelver}/kernel/${mod}" ]; then
+            # freedesktop-dms: nouveau is left out of the initramfs. It pulls
+            # in ~110M of NVIDIA GSP firmware (linux-firmware ships two GSP
+            # versions), which does not fit the 240M ISO ESP. nouveau still
+            # loads from /usr after switch-root; nvidia-open users get the
+            # driver from the separate nvidia initrd.
             while IFS= read -r -d '' file; do
                 install_file "${file}"
-            done < <(find "/usr/lib/modules/${kernelver}/kernel/${mod}" -type f -print0)
+            done < <(find "/usr/lib/modules/${kernelver}/kernel/${mod}" -path '*/drm/nouveau' -prune -o -type f -print0)
         fi
     done
 

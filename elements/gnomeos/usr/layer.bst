@@ -41,10 +41,10 @@ config:
     case '%{arch}' in
       x86_64)
         version="$(ls -1 /lib/modules | head -n1)"
-        mkdir -p /sysroot/usr/lib/modules/"${version}"/kernel/drivers/video
-        cp /usr/lib/modules/"${version}"/kernel/drivers/video/nvidia*.ko* /sysroot/usr/lib/modules/"${version}"/kernel/drivers/video/
+        mkdir -p /sysroot/usr/lib/modules/"${version}"/extramodules
+        cp /usr/lib/modules/"${version}"/extramodules/nvidia*.ko* /sysroot/usr/lib/modules/"${version}"/extramodules/
         depmod -a -b /sysroot/usr "${version}"
-        rm -rf /sysroot/usr/lib/modules/"${version}"/kernel/drivers/video/nvidia*.ko*
+        rm -rf /sysroot/usr/lib/modules/"${version}"/extramodules/nvidia*.ko*
         ;;
     esac
 
@@ -83,7 +83,7 @@ config:
     mv -T /sysroot/etc /sysroot/usr/lib/confexts/gnomeos-base-config/etc
     mkdir -p /sysroot/usr/lib/confexts/gnomeos-base-config/etc/extension-release.d
     cat <<EOF >/sysroot/usr/lib/confexts/gnomeos-base-config/etc/extension-release.d/extension-release.gnomeos-base-config
-    ID="org.gnome.os"
+    ID="%{os-id}"
     CONFEXT_LEVEL="%{image-version}"
     EOF
 

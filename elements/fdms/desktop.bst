@@ -1,0 +1,42 @@
+# freedesktop-dms: the niri + DankMaterialShell desktop, replacing
+# core/meta-gnome-core-shell.bst and core/meta-gnome-core-apps.bst.
+kind: stack
+
+depends:
+# compositor + shell
+- fdms/desktop/niri.bst
+- sdk/xwayland-satellite.bst
+- fdms/desktop/quickshell.bst
+- fdms/desktop/dux-shell.bst
+- fdms/desktop/dux-search.bst
+- fdms/desktop/matugen.bst
+- fdms/desktop/iio-niri.bst
+- fdms/desktop/brightnessctl.bst
+- fdms/desktop/ddcutil.bst
+- fdms/desktop/xdg-terminal-exec.bst
+- fdms/desktop/xdg-native-messaging-proxy.bst
+- fdms/cli/cava.bst
+
+# login
+- fdms/session.bst
+- fdms/core/greetd.bst
+- fdms/desktop/dux-greeter.bst
+- fdms/core/pam-u2f.bst
+
+# apps / integration
+- fdms/desktop/foot.bst
+- fdms/config/default-icons.bst
+- fdms/desktop/fonts/jetbrains-mono.bst
+- fdms/desktop/fonts/jetbrains-mono-nerd-font.bst
+- fdms/desktop/fonts/maple-mono.bst
+- core/gvfs-daemon.bst
+- core/nautilus.bst
+- core/gnome-disk-utility.bst
+- core/gnome-text-editor.bst
+- core/loupe.bst
+- core/papers.bst
+- core/baobab.bst
+- core/gnome-software.bst
+- sdk/adwaita-icon-theme.bst
+- sdk/glib-networking.bst
+- sdk/gsettings-desktop-schemas.bst

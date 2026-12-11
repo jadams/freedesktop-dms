@@ -11,6 +11,8 @@ aliases:
   0pointer: https://0pointer.de/
   cantarell: https://cantarell.gnome.org/releases/
   corpit: https://www.corpit.ru/mjt/
+  cachyos: https://mirror.cachyos.org/repo/x86_64_v3/cachyos-v3/
+  cachyos_any: https://mirror.cachyos.org/repo/x86_64/cachyos/
   cpan: https://cpan.metacpan.org/
   crates: https://static.crates.io/
   dbmx: https://dbmx.net/
@@ -20,6 +22,7 @@ aliases:
   freedesktop_people: https://people.freedesktop.org/
   ftp_gnu_org: https://ftp.gnu.org/gnu/
   github_files: https://github.com/
+  golang-proxy: https://proxy.golang.org/
   gnome_downloads: https://download.gnome.org/sources/
   gnome_nightly: https://nightly.gnome.org/
   gnupg_ftp: https://www.gnupg.org/ftp/
@@ -50,16 +53,20 @@ aliases:
   gnome: https://gitlab.gnome.org/GNOME/
   gnome_gitlab: https://gitlab.gnome.org/
   inria: https://gitlab.inria.fr/
+  kde: https://invent.kde.org/
   kernel: https://git.kernel.org/pub/scm/
   lovelyhq: https://dev.lovelyhq.com/
   matrix: https://gitlab.matrix.org/
   netfilter: https://git.netfilter.org/
   openldap: https://git.openldap.org/openldap/
+  outfoxxed: https://git.outfoxxed.me/
   postmarketos: https://gitlab.postmarketos.org/
   purism: https://source.puri.sm/
+  qt: https://code.qt.io/qt/
   samba: https://git.samba.org/
   savannah: https://git.savannah.gnu.org/git/
   sipsolutions: https://git.sipsolutions.net/
+  sourcehut: https://git.sr.ht/
   thekelleys: http://thekelleys.org.uk/git/
   videolan: https://code.videolan.org/videolan/
   xiph: https://gitlab.xiph.org/xiph/

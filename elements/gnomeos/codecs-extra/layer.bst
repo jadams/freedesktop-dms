@@ -42,7 +42,7 @@ config:
     mkdir -p /output/usr/lib/extension-release.d
     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
     cat <<EOF >/output/usr/lib/extension-release.d/extension-release.codecs-extra_%{image-version}
-    ID="org.gnome.os"
+    ID="%{os-id}"
     VERSION_ID="${version_id}"
     SYSEXT_LEVEL="%{image-version}"
     GNOMEOS_COMMIT="%{commit}"
@@ -63,7 +63,7 @@ config:
     mkdir -p /output/etc/extension-release.d
     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
     cat <<EOF >/output/etc/extension-release.d/extension-release.codecs-extra_%{image-version}
-    ID="org.gnome.os"
+    ID="%{os-id}"
     VERSION_ID="${version_id}"
     CONFEXT_LEVEL="%{image-version}"
     GNOMEOS_COMMIT="%{commit}"

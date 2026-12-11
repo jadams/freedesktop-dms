@@ -31,7 +31,7 @@ variables:
 
   make-args: >-
     DEFAULT_LOADER='\\EFI\\systemd\\systemd-boot%{efi-arch}.efi'
-    EFIDIR=org.gnome.os
+    EFIDIR=%{os-id}
     ESPROOTDIR=efi/
     VENDOR_DB_FILE=boot-keys/VENDOR.esl
 

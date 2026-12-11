@@ -51,7 +51,7 @@ variables:
     -Dhsi=%{hsi_feature}
     -Dvendor_ids_dir='%{datadir}/hwdata'
     -Dumockdev_tests=disabled
-    -Defi_os_dir=org.gnome.os
+    -Defi_os_dir=%{os-id}
     -Dvalgrind=disabled
 
   hsi_feature: 'disabled'

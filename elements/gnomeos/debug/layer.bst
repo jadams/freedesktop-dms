@@ -33,7 +33,7 @@ config:
 
     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
     cat <<EOF >/sysroot/usr/lib/extension-release.d/extension-release.debug
-    ID="org.gnome.os"
+    ID="%{os-id}"
     VERSION_ID="${version_id}"
     SYSEXT_LEVEL="%{image-version}"
     GNOMEOS_COMMIT="%{commit}"

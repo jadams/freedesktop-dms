@@ -30,9 +30,17 @@ sources:
   track: 'v*-signed'
   directory: microsoft_objects
   ref: v1.6.5-signed-0-g798cdc513e0c192fe90e99637105748ed3bb4ca5
+# freedesktop-dms: CachyOS EAC CA, which signs the prebuilt linux-cachyos-eac
+# vmlinuz. It is enrolled into db so firmware/shim accepts that kernel.
+- kind: remote
+  url: cachyos_any:cachyos-eac-signing-key-1-2-any.pkg.tar.zst
+  ref: aa7af8efed0ac20818a0fc423221507242376abab3249bac41524ddf3b4bc48d
+  directory: cachyos-eac-signing-key
 
 build-depends:
 - freedesktop-sdk.bst:components/sbsigntools-maybe.bst
+- freedesktop-sdk.bst:components/tar.bst
+- freedesktop-sdk.bst:components/zstd.bst
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
 
 variables:
@@ -118,6 +126,16 @@ config:
         fi
       done
     done
+
+    # freedesktop-dms: CachyOS EAC CA goes into db (both variants)
+  - |
+    mkdir cachyos-ca
+    zstd -dc cachyos-eac-signing-key/*.pkg.tar.zst | tar -x -C cachyos-ca --no-same-owner
+    ca=cachyos-ca/usr/share/cachyos-eac/cachyos-eac-ca.der
+    test -f "${ca}"
+    sbsiglist --owner '%{gnomeos-keys-uuid}' --type x509 "${ca}" --output cachyos-eac-ca.esl
+    cat cachyos-eac-ca.esl >>DB.esl
+    cat cachyos-eac-ca.esl >>DB-mic.esl
 
     # Sign the signature lists
   - sbvarsign --attrs "%{var-attrs}" --key PK.key --cert PK.crt PK PK.esl --output PK.auth

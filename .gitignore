@@ -40,3 +40,6 @@ files/boot-keys/private-key/
 files/boot-keys/VENDOR.der
 current-secure-vm/
 secure-vm-repo/
+
+# freedesktop-dms: just recipes check out here
+/out/

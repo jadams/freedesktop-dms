@@ -35,9 +35,9 @@ config:
     case '%{arch}' in
       x86_64)
         version="$(ls -1 /lib/modules | head -n1)"
-        mkdir -p %{install-root}/usr/lib/modules/"${version}"/kernel/drivers/video
-        cp /usr/lib/modules/"${version}"/kernel/drivers/video/nvidia*.ko* %{install-root}/usr/lib/modules/"${version}"/kernel/drivers/video/
+        mkdir -p %{install-root}/usr/lib/modules/"${version}"/extramodules
+        cp /usr/lib/modules/"${version}"/extramodules/nvidia*.ko* %{install-root}/usr/lib/modules/"${version}"/extramodules/
         depmod -a -b %{install-root}/usr "${version}"
-        rm -rf %{install-root}/usr/lib/modules/"${version}"/kernel/drivers/video/nvidia*.ko*
+        rm -rf %{install-root}/usr/lib/modules/"${version}"/extramodules/nvidia*.ko*
         ;;
     esac

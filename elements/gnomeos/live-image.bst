@@ -31,16 +31,16 @@ config:
     cp /usr/lib/repart.iso.d/*.conf definitions/
 
   - |
-    for extra in /sysroot/efi/EFI/Linux/gnomeos_*.efi.extra.d/*; do
-      case "${extra}" in
-        */live.addon.efi)
-          # Keep root=live:gnomeos
-          ;;
-        *)
-          rm -rf "${extra}"
-          ;;
-      esac
-    done
+    # freedesktop-dms: the ISO boots the live entry. The installed-system
+    # entries are kept under /fdms-install so the installer can copy them
+    # to the target ESP.
+    v='%{image-version}'
+    mkdir -p /sysroot/efi/fdms-install/entries
+    mv /sysroot/efi/loader/entries/*.conf /sysroot/efi/fdms-install/entries/
+    # The NVIDIA initrd does not fit the 240M ISO ESP; NVIDIA support is
+    # installed afterwards with `updatectl enable nvidia-driver`.
+    mv "/sysroot/efi/fdms-extra/fdms-live_${v}.conf" /sysroot/efi/loader/entries/
+    rm -rf /sysroot/efi/fdms-extra
 
   - |
     # Let's make a removable media ESP. We need to remove the
@@ -48,7 +48,7 @@ config:
     # https://github.com/rhboot/shim/blob/main/README.fallback
 
     # BOOT/BOOTX64.EFI will boot instead
-    rm -rf /sysroot/efi/EFI/org.gnome.os
+    rm -rf /sysroot/efi/EFI/%{os-id}
     # We build shim only for x86_64 and aarch64
     case "%{arch}" in
       x86_64|aarch64)
@@ -87,7 +87,7 @@ config:
         --el-torito=yes \
         --el-torito-volume="%{installer-volume-id}" \
         --el-torito-system=LINUX \
-        --el-torito-publisher=GNOME \
+        --el-torito-publisher=%{os-name} \
         --sector-size=512 \
         --definitions=definitions \
         --empty=create \

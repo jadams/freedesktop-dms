@@ -4,8 +4,8 @@ sources:
 - kind: remote
   # Find the latest version from here https://www.nvidia.com/en-us/drivers/unix/ 
   # or https://download.nvidia.com/XFree86/Linux-x86_64/latest.txt for the "production" branch
-  url: nvidia:XFree86/Linux-x86_64/620.70.06/NVIDIA-Linux-x86_64-620.70.06.run
-  ref: 29118e3abd08c07559bcca3d9c76238d039490af0362a2e5bcfcbe7204afd4b1
+  url: nvidia:XFree86/Linux-x86_64/620.85.02/NVIDIA-Linux-x86_64-620.85.02.run
+  ref: 7e4d8a1e690ca3d4b9bd5650d19450b864ef970eb4d0a8b3a74dfcb84395e534
 - kind: local
   path: files/nvidia-config/modprobe.conf
   directory: local-config
@@ -18,8 +18,6 @@ build-depends:
 - buildsystems/make.bst
 - freedesktop-sdk.bst:components/gzip.bst
 - freedesktop-sdk.bst:components/tar.bst
-- filename: freedesktop-sdk.bst:components/linux.bst
-  strict: true
 
 variables:
   strip-binaries: ''
@@ -40,27 +38,15 @@ config:
 
   - |
     base_name="$(basename *.run .run)"
-    cd "${base_name}/kernel-open"
-    kernel_version=$(basename /usr/lib/modules/*)
-    cat <<EOF >>Kbuild
-    EXTRA_CFLAGS+=-Wno-error=incompatible-pointer-types
-    EOF
-    make KERNEL_UNAME="${kernel_version}"
-
-  - |
-    base_name="$(basename *.run .run)"
     cd "${base_name}"
     tar jxf nvidia-persistenced-init.tar.bz2
     # FIXME: we can make a new user and create the nodes from udev instead
     sed 's/__USER__/root/g' nvidia-persistenced-init/systemd/nvidia-persistenced.service.template >nvidia-persistenced.service
 
   install-commands:
-  # Kernel Modules
-  - |
-    base_name="$(basename *.run .run)"
-    cd "${base_name}/kernel-open"
-    kernel_version=$(basename /usr/lib/modules/*)
-    make -j1 KERNEL_UNAME="${kernel_version}" modules_install INSTALL_MOD_PATH='%{install-root}%{prefix}'
+  # Kernel modules are NOT built here: linux-cachyos-eac enforces its own
+  # build-time module signing key, so the prebuilt modules come from
+  # fdms/kernel/linux-cachyos-eac-nvidia-open.bst (same driver version).
 
   # Components names are taken from the .manifest file inside the archive
   # installer
@@ -128,10 +114,10 @@ config:
     install -Dm644 -t '%{install-root}%{indep-libdir}/systemd/system' nvidia-persistenced.service
     install -d -m755 '%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants/'
     ln -s ../nvidia-persistenced.service '%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants/'
-    install -d -m755 '%{install-root}%{indep-libdir}/systemd/system/gdm.service.wants'
-    install -d -m755 '%{install-root}%{indep-libdir}/systemd/system/gdm.service.d'
-    ln -s ../nvidia-persistenced.service '%{install-root}%{indep-libdir}/systemd/system/gdm.service.wants/'
-    cat <<EOF >'%{install-root}%{indep-libdir}/systemd/system/gdm.service.d/nvidia-persistenced.conf'
+    install -d -m755 '%{install-root}%{indep-libdir}/systemd/system/greetd.service.wants'
+    install -d -m755 '%{install-root}%{indep-libdir}/systemd/system/greetd.service.d'
+    ln -s ../nvidia-persistenced.service '%{install-root}%{indep-libdir}/systemd/system/greetd.service.wants/'
+    cat <<EOF >'%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/nvidia-persistenced.conf'
     [Unit]
     After=nvidia-persistenced.service
     After=sysext-reload.service

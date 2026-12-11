@@ -6,9 +6,8 @@ depends:
 - core-deps/systemd-hwdb.bst
 - core-deps/xdg-desktop-portal-gnome.bst
 - core-deps/xdg-desktop-portal-gtk.bst
-- core/meta-gnome-core-apps.bst
 - core/meta-gnome-core-os-services.bst
-- core/meta-gnome-core-shell.bst
+- fdms/desktop.bst
 - core/systemd-presets.bst
 - gnomeos-deps/NetworkManager-openconnect.bst
 - gnomeos-deps/NetworkManager-openvpn.bst
@@ -19,7 +18,6 @@ depends:
 - gnomeos-deps/firewalld.bst
 - gnomeos-deps/flathub-config.bst
 - gnomeos-deps/fprintd.bst
-- gnomeos-deps/gnome-mimeapps.bst
 - gnomeos-deps/hidraw-udev.bst
 - gnomeos-deps/ibus-anthy.bst
 - gnomeos-deps/ibus-hangul.bst
@@ -110,6 +108,4 @@ depends:
 - channel == "nightly":
     depends:
       (>):
-      - incubator/meta-gnome-incubator-apps.bst
       - gnomeos-deps/flathub-beta-config.bst
-      - gnomeos-deps/gnome-nightly-config.bst

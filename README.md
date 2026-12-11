@@ -1,3 +1,5 @@
+> **freedesktop-dms fork:** see [FREEDESKTOP-DMS.md](FREEDESKTOP-DMS.md) for what differs from upstream GNOME OS.
+
 [![CVE reports](https://img.shields.io/badge/Release--contents-CVE%20Reports-blue?labelColor=grey&color=green)](https://gnome.pages.gitlab.gnome.org/gnome-build-meta/release-contents.html)
 
 # GNOME Build Metadata

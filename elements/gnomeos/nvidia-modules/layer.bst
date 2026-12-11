@@ -32,7 +32,7 @@ config:
         ;;
     esac
     cat <<EOF >sysroot-nvidia-modules/usr/lib/extension-release.d/extension-release.nvidia-modules_%{image-version}
-    ID=org.gnome.os
+    ID=%{os-id}
     VERSION_ID=${version_id}
     SYSEXT_LEVEL=%{image-version}
     SYSEXT_SCOPE=initrd system

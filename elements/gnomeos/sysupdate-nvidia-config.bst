@@ -12,7 +12,7 @@ config:
   build-commands:
   - |
     for fname in *; do
-      sed -i s/@sysupdate-branch@/%{sysupdate-branch}/ $fname
+      sed -i -e "s|@sysupdate-url@|%{sysupdate-url}|" -e "s|@sysupdate-branch@|%{sysupdate-branch}|" $fname
     done
   install-commands:
   - |

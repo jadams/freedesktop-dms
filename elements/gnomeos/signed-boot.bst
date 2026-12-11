@@ -1,3 +1,22 @@
+# freedesktop-dms: Type #1 Boot Loader Specification entries instead of a UKI.
+#
+# The CachyOS EAC kernel is Authenticode-signed by CachyOS and must be booted
+# unmodified (EAC v2 trusts that signature), so it cannot be wrapped into our
+# own signed UKI. systemd-boot (signed with our DB key) loads it through the
+# firmware/shim verification against the CachyOS EAC CA that efi-keys.bst
+# enrolls into db.
+#
+# Trade-off vs. GNOME OS: the kernel command line (incl. usrhash) and the
+# initrd are not signed, and there are no signed PCR policies. TPM unlock is
+# bound to PCR 7 instead (see files/secure-repart-config/main/50-root.conf).
+#
+# Layout produced under /efi:
+#   fdms/fdms_<ver>.vmlinuz       CachyOS-signed kernel, untouched
+#   fdms/fdms_<ver>.initrd        our initramfs
+#   fdms/fdms_<ver>.ucode         CPU microcode (x86_64)
+#   loader/entries/fdms_<ver>.conf        default entry
+#   loader/entries/fdms-safe_<ver>.conf   safe mode
+#   fdms-extra/fdms-live_<ver>.conf       live ISO entry (moved by live-image.bst)
 kind: manual
 
 build-depends:
@@ -11,11 +30,8 @@ build-depends:
   config:
     location: /usr-image
 - freedesktop-sdk.bst:components/jq.bst
-- freedesktop-sdk.bst:components/systemd-ukify.bst
-- freedesktop-sdk.bst:components/systemd.bst
-- freedesktop-sdk.bst:components/sbsigntools-maybe.bst
-- freedesktop-sdk.bst:components/tpm2-tss.bst
-- freedesktop-sdk.bst:components/util-linux.bst
+- freedesktop-sdk.bst:components/sed.bst
+- freedesktop-sdk.bst:components/gawk.bst
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
 
 (?):
@@ -27,6 +43,9 @@ build-depends:
 
 variables:
   strip-binaries: ''
+  compress-debug-sections: ''
+  # lockdown/sig_enforce are forced by the CachyOS EAC kernel config anyway,
+  # they are kept here so the intent is explicit.
   kcmdline: >-
     rw
     quiet splash
@@ -34,6 +53,7 @@ variables:
     mount.usrfstype=erofs
     systemd.verity_usr_options=panic-on-corruption
     lockdown=integrity
+    module.sig_enforce=1
     systemd.firstboot=no
     rootflags=x-systemd.device-timeout=900
     zswap.max_pool_percent=35
@@ -42,187 +62,59 @@ variables:
 config:
   install-commands:
   - |
-    set -x
+    set -ex
 
     roothash=$(jq -r '(.[] | select(.type | match("^usr-.*-verity$"))).roothash' /usr-image/mini.repart.json)
+    kver="$(ls -1 /usr/lib/modules | head -n1)"
+    . /etc/os-release
+    title="${PRETTY_NAME:-${NAME}}"
+    ver='%{image-version}'
 
-    version="$(ls -1 /usr/lib/modules | head -n1)"
+    esp='%{install-root}/efi'
+    install -Dm644 "/usr/lib/modules/${kver}/vmlinuz" "${esp}/fdms/fdms_${ver}.vmlinuz"
+    install -Dm644 "/usr/lib/modules/${kver}/initramfs.img" "${esp}/fdms/fdms_${ver}.initrd"
 
-    mkdir -p "%{install-root}/efi/EFI/Linux/gnomeos_%{image-version}.efi.extra.d"
+    initrds="initrd /fdms/fdms_${ver}.initrd"
+    if [ -f /usr/lib/firmware/microcode.cpio ]; then
+      install -Dm644 /usr/lib/firmware/microcode.cpio "${esp}/fdms/fdms_${ver}.ucode"
+      # microcode must come first
+      initrds="initrd /fdms/fdms_${ver}.ucode
+    ${initrds}"
+    fi
 
-    cat <<EOF >sbat.txt
-    sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md
-    uki,1,UKI,uki,1,https://www.freedesktop.org/software/systemd/man/systemd-stub.html
-    EOF
+    write_entry() {
+      # $1: output path, $2: title suffix, $3: sort-key, $4: extra cmdline
+      mkdir -p "$(dirname "$1")"
+      {
+        echo "title ${title}${2}"
+        echo "version ${ver}"
+        echo "sort-key ${3}"
+        echo "linux /fdms/fdms_${ver}.vmlinuz"
+        echo "${initrds}" | sed 's/^ *//'
+        echo "options %{kcmdline} usrhash=${roothash}${4:+ $4}"
+      } > "$1"
+    }
 
-    cat <<EOF >ukify-apparmor.conf
-    [UKI]
-    SecureBootPrivateKey=VENDOR.key
-    SecureBootCertificate=VENDOR.crt
-    Cmdline=security=apparmor
-    SBAT=@sbat.txt
-    EOF
+    write_entry "${esp}/loader/entries/fdms_${ver}.conf" "" "fdms-1" ""
+    write_entry "${esp}/loader/entries/fdms-safe_${ver}.conf" " (safe mode)" "fdms-2-safe" "gnomeos.safe-mode=1"
+    write_entry "${esp}/fdms-extra/fdms-live_${ver}.conf" " (live)" "fdms-0-live" "root=live:gnomeos"
 
-    ukify build \
-      --config=ukify-apparmor.conf \
-      --output="%{install-root}/efi/EFI/Linux/gnomeos_%{image-version}.efi.extra.d/apparmor.addon.efi"
+    cat "${esp}/loader/entries/fdms_${ver}.conf"
 
-    cat <<EOF >ukify-live.conf
-    [UKI]
-    SecureBootPrivateKey=VENDOR.key
-    SecureBootCertificate=VENDOR.crt
-    Cmdline=root=live:gnomeos
-    SBAT=@sbat.txt
-    EOF
-
-    ukify build \
-      --config=ukify-live.conf \
-      --output="%{install-root}/efi/EFI/Linux/gnomeos_%{image-version}.efi.extra.d/live.addon.efi"
-
-    cat <<EOF >ukify-nvidia.conf
-    [UKI]
-    SecureBootPrivateKey=VENDOR.key
-    SecureBootCertificate=VENDOR.crt
-    Cmdline=gnomeos.nvidia-mode=1
-    SBAT=@sbat.txt
-    EOF
-
-    ukify build \
-      --config=ukify-nvidia.conf \
-      --output="%{install-root}/efi/EFI/Linux/gnomeos_%{image-version}.efi.extra.d/nvidia.addon.efi"
-
-    cat <<EOF >ukify-safe-mode.conf
-    [UKI]
-    Profile=TITLE=Safe mode
-    Cmdline=%{kcmdline} usrhash=${roothash} gnomeos.safe-mode=1
-    EOF
-
-    ukify build \
-      --config=ukify-safe-mode.conf \
-      --output="profile-safe-mode.efi"
-
+  - |
+    # The nvidia entry adds the nvidia initrd (see gnomeos/nvidia-modules/initrd.bst)
     case '%{arch}' in
       x86_64)
-        MICROCODE=("/usr/lib/firmware/microcode.cpio")
-        DEVICETREES=()
-      ;;
-      aarch64)
-        MICROCODE=()
-        DEVICETREES=(
-        "/usr/lib/modules/${version}/dtbs/qcom/qcm6490-fairphone-fp5.dtb"
-        "/usr/lib/modules/${version}/dtbs/qcom/sdm845-oneplus-enchilada.dtb"
-        "/usr/lib/modules/${version}/dtbs/rockchip/rk3588-rock-5b.dtb"
-        )
-      ;;
-      riscv64)
-        MICROCODE=()
-        DEVICETREES=(
-        "/usr/lib/modules/${version}/dtbs/spacemit/k3-pico-itx.dtb"
-        "/usr/lib/modules/${version}/dtbs/sophgo/sg2042-milkv-pioneer.dtb"
-        )
-      ;;
-      *)
-        MICROCODE=()
-        DEVICETREES=()
+        ver='%{image-version}'
+        esp='%{install-root}/efi'
+        sed -e "s|^title \(.*\)$|title \1 (NVIDIA)|" \
+            -e "s|^sort-key .*|sort-key fdms-0-nvidia|" \
+            -e "s|^options \(.*\)$|options \1 gnomeos.nvidia-mode=1|" \
+            "${esp}/loader/entries/fdms_${ver}.conf" > nvidia.conf
+        # append the nvidia initrd after the last initrd line
+        awk -v extra="initrd /fdms/fdms-nvidia_${ver}.initrd" '
+          { lines[NR]=$0; if ($0 ~ /^initrd /) last=NR }
+          END { for (i=1;i<=NR;i++) { print lines[i]; if (i==last) print extra } }' \
+          nvidia.conf > "${esp}/fdms-extra/fdms-nvidia_${ver}.conf"
       ;;
     esac
-
-    # There is one main PCR key system-tpm2-pcr. It is used with 3 different
-    # policyref:
-    #  * initrd: To unlock only during initrd.
-    #  * fstab: To unlock during early boot.
-    #  * (no name): To unlock when the system is running.
-    #
-    # There are also 2 legacy keys without any policyref, only
-    # useful for migration:
-    #  * legacy-tpm2-pcr: The old initrd key, replaced with policyref "initrd".
-    #  * legacy-fstab-tpm2-pcr: The old fstab key, replaced with policyref "fstab".
-    #
-    # Any installation done before introcution of the system-key is
-    # using the legacy-tpm2-pcr key and will use it until LUKS2 tpm2
-    # keyslots get re-enroll. This key will need to live until we
-    # release stable.  legacy-fstab-tpm2-pcr has only been manually
-    # used by advanced users.
-    #
-    # Our security model allows for an attacker to replace the rootfs
-    # with a maliciously crafted one. This means that it's only safe to
-    # unlock the real rootfs's encryption keys while in the initrd, before
-    # we reach the leave-initrd pcrphase. For more details, including a
-    # walkthrough of how such an attack would work, check out:
-    # https://gitlab.gnome.org/GNOME/gnome-build-meta/-/issues/928
-    #
-    # The fstab policyref is typically for /etc/fstab entries, but
-    # this should only be used for things that cannot take control of
-    # the system. So for example /etc cannot be mounted like that. But
-    # /home can.
-    #
-    # It is important that cryptenroll and repart use policyref=initrd.
-    cat <<EOF >ukify.conf
-    [UKI]
-    OSRelease=@/etc/os-release
-    Cmdline=%{kcmdline} usrhash=${roothash}
-    Uname=${version}
-    SignInitrdPCRs=yes
-    PCRPKey=system-tpm2-pcr-public.pem
-    SecureBootPrivateKey=VENDOR.key
-    SecureBootCertificate=VENDOR.crt
-    Linux=/usr/lib/modules/${version}/vmlinuz
-    Initrd=/usr/lib/modules/${version}/initramfs.img
-    ${MICROCODE:+Microcode=}${MICROCODE[@]}
-    ${DEVICETREES:+DeviceTreeAuto=}${DEVICETREES[@]}
-
-    [PCRSignature:initrd-legacy]
-    PCRPrivateKey=legacy-tpm2-pcr-private.pem
-    PCRPublicKey=legacy-tpm2-pcr-public.pem
-    PolicyRef=
-    Phases=enter-initrd
-
-    [PCRSignature:initrd]
-    PCRPrivateKey=system-tpm2-pcr-private.pem
-    PCRPublicKey=system-tpm2-pcr-public.pem
-    PolicyRef=initrd
-    Phases=enter-initrd
-
-    [PCRSignature:fstab-legacy]
-    PCRPrivateKey=legacy-fstab-tpm2-pcr-private.pem
-    PCRPublicKey=legacy-fstab-tpm2-pcr-public.pem
-    PolicyRef=
-    Phases=enter-initrd:leave-initrd
-
-    [PCRSignature:fstab]
-    PCRPrivateKey=system-tpm2-pcr-private.pem
-    PCRPublicKey=system-tpm2-pcr-public.pem
-    PolicyRef=fstab
-    Phases=enter-initrd:leave-initrd
-
-    [PCRSignature:system]
-    PCRPrivateKey=system-tpm2-pcr-private.pem
-    PCRPublicKey=system-tpm2-pcr-public.pem
-    PolicyRef=
-    Phases=enter-initrd:leave-initrd
-           enter-initrd:leave-initrd:sysinit
-           enter-initrd:leave-initrd:sysinit:ready
-    EOF
-
-    ukify build \
-      --config=ukify.conf \
-      --output="%{install-root}/efi/EFI/Linux/gnomeos_%{image-version}.efi" \
-      --join-profile="profile-safe-mode.efi"
-
-sources:
-- kind: local
-  path: files/boot-keys/VENDOR.key
-- kind: local
-  path: files/boot-keys/VENDOR.crt
-- kind: local
-  path: files/boot-keys/legacy-tpm2-pcr-public.pem
-- kind: local
-  path: files/boot-keys/legacy-tpm2-pcr-private.pem
-- kind: local
-  path: files/boot-keys/legacy-fstab-tpm2-pcr-public.pem
-- kind: local
-  path: files/boot-keys/legacy-fstab-tpm2-pcr-private.pem
-- kind: local
-  path: files/boot-keys/system-tpm2-pcr-public.pem
-- kind: local
-  path: files/boot-keys/system-tpm2-pcr-private.pem

@@ -8,7 +8,7 @@ sources:
 - kind: local
   path: files/kmscon/80-kmscon.preset
 - kind: local
-  path: files/kmscon/gdm-kmscon.conf
+  path: files/kmscon/greetd-kmscon.conf
 - kind: local
   path: files/kmscon/kmscon.conf
 
@@ -37,7 +37,7 @@ config:
       install -Dm644 -t "%{install-root}%{indep-libdir}/systemd/system-preset" 80-kmscon.preset
 
     - |
-      install -Dm644 gdm-kmscon.conf "%{install-root}%{indep-libdir}/systemd/system/gdm.service.d/kmscon.conf"
+      install -Dm644 greetd-kmscon.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/kmscon.conf"
 
     - |
       install -Dm644 -t "%{install-root}%{sysconfdir}/kmscon" kmscon.conf

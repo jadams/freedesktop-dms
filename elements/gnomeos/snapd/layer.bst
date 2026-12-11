@@ -53,7 +53,7 @@ config:
 
     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
     cat <<EOF >/sysroot-snapd/usr/lib/extension-release.d/extension-release.snapd_%{image-version}
-    ID="org.gnome.os"
+    ID="%{os-id}"
     VERSION_ID="${version_id}"
     SYSEXT_LEVEL="%{image-version}"
     GNOMEOS_COMMIT="%{commit}"
@@ -74,7 +74,7 @@ config:
 
     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
     cat <<EOF >/sysroot-snapd/etc/extension-release.d/extension-release.snapd_%{image-version}
-    ID="org.gnome.os"
+    ID="%{os-id}"
     VERSION_ID="${version_id}"
     CONFEXT_LEVEL="%{image-version}"
     GNOMEOS_COMMIT="%{commit}"

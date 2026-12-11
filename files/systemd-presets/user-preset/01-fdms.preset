@@ -1,0 +1,5 @@
+# freedesktop-dms desktop session (niri + DankMaterialShell)
+enable dms.service
+enable foot-server.service
+enable iio-niri.service
+enable dsearch.service

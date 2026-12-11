@@ -10,9 +10,10 @@ conf_data = configuration_data({
 })
 
 if get_option('mode') == 'sysupdate'
-    commits_url = 'https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/' + get_option('commit')
+    # FIXME(freedesktop-dms): point at the fork's public repository
+    commits_url = 'https://example.invalid/freedesktop-dms/-/commits/' + get_option('commit')
 
-    conf_data.set('ISSUE_NAME', 'GNOME OS')
+    conf_data.set('ISSUE_NAME', 'freedesktop-dms')
     conf_data.set('VARIANT_ID', get_option('variant'))
     conf_data.set('IMAGE_VERSION', get_option('image-version'))
     conf_data.set('GNOMEOS_COMMIT', get_option('commit'))
@@ -20,10 +21,10 @@ if get_option('mode') == 'sysupdate'
     conf_data.set('GNOMEOS_COMMITS_URL', commits_url)
     if get_option('variant') == 'devel'
       conf_data.set('VARIANT', 'Development')
-      conf_data.set('FULL_NAME', 'GNOME OS Development')
+      conf_data.set('FULL_NAME', 'freedesktop-dms Development')
     elif get_option('variant') == 'user'
       conf_data.set('VARIANT', 'User')
-      conf_data.set('FULL_NAME', 'GNOME OS')
+      conf_data.set('FULL_NAME', 'freedesktop-dms')
     endif
 
     configure_file(

@@ -5,4 +5,4 @@ sources:
   path: files/boot-keys/gnomeos-certificate.pem
 
 config:
-  target: '%{datadir}/voa/org.gnome.os/kernel-keyring/dm-verity/x509'
+  target: '%{datadir}/voa/%{os-id}/kernel-keyring/dm-verity/x509'
