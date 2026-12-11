@@ -1,6 +1,6 @@
 SUBSYSTEM!="block", GOTO="gnomeos_iso_end"
 
-KERNEL!="sr*", ENV{ID_FS_PUBLISHER_ID}=="GNOME", ENV{ID_FS_LABEL}=="GNOME-OS-*", SYMLINK+="gnomeos-installer/gpt", ENV{GNOMEOS_INSTALLER}="1"
+KERNEL!="sr*", ENV{ID_FS_PUBLISHER_ID}=="freedesktop-dms", ENV{ID_FS_LABEL}=="FDMS-*", SYMLINK+="gnomeos-installer/gpt", ENV{GNOMEOS_INSTALLER}="1"
 
 ENV{DEVTYPE}!="partition", GOTO="gnomeos_iso_end"
 
