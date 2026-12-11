@@ -86,7 +86,11 @@ up in this order:
    `gnomeos/initramfs/signed-modules.bst`, lockdown comes from the command
    line). The build fails if any option it expects is missing.
 4. `fdms-config.sh`: no module compression (the signing step compresses),
-   and `DEFAULT_HOSTNAME="(none)"` instead of `cachyos`.
+   `DEFAULT_HOSTNAME="(none)"` instead of `cachyos`, and
+   `CONFIG_LSM="landlock,lockdown,yama,integrity,apparmor,bpf"`. AppArmor must
+   come before BPF, or auditd cannot enable auditing. Don't use
+   freedesktop-sdk's list here: CachyOS builds LoadPin in enforcing mode, and
+   that list would turn it on and block module loading from `/usr`.
 
 The kernel is built with `LLVM=1`, so `gnomeos-deps/nvidia-drivers.bst`
 builds NVIDIA kernel-open with LLVM too. Its driver version is independent of

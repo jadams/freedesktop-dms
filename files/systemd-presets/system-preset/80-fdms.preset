@@ -2,3 +2,5 @@ enable greetd.service
 enable colord.service
 enable accounts-daemon.service
 enable fdms-remove-live-user.service
+# seatd comes with libseat (a niri dependency); sessions go through logind
+disable seatd.service

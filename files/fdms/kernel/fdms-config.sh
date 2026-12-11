@@ -25,3 +25,13 @@ scripts/config -d SQUASHFS_CHOICE_DECOMP_BY_MOUNT
 # fdsdk-config.sh wants CRYPTO_ARC4 (iwd uses it through AF_ALG), which
 # CachyOS hides behind this.
 scripts/config -e CRYPTO_USER_API_ENABLE_OBSOLETE
+
+# LSM order: CachyOS's list ("landlock,lockdown,yama,integrity,bpf") with
+# AppArmor added before bpf. security=apparmor (apparmor.addon.efi) would
+# otherwise append it after bpf, and audit_log_subj_ctx() asks the first
+# lsmprop_to_secctx hook in LSM order: the BPF LSM's default stub returns
+# -EOPNOTSUPP and auditd cannot enable auditing.
+# Do not copy freedesktop-sdk's list: CachyOS builds LoadPin with
+# SECURITY_LOADPIN_ENFORCE (plus IPE, SafeSetID), which that list would
+# activate, and LoadPin then refuses modules from /usr.
+scripts/config --set-str LSM "landlock,lockdown,yama,integrity,apparmor,bpf"
