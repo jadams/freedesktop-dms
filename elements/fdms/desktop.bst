@@ -6,6 +6,9 @@ depends:
 # compositor + shell
 - fdms/desktop/niri.bst
 - sdk/xwayland-satellite.bst
+# Xwayland itself: xwayland-satellite spawns it. GNOME OS got it through
+# mutter, which is no longer in the image.
+- freedesktop-sdk.bst:components/xwayland.bst
 - fdms/desktop/quickshell.bst
 - fdms/desktop/dux-shell.bst
 - fdms/desktop/dux-search.bst
