@@ -46,7 +46,15 @@ variables:
   compress-debug-sections: ''
   # lockdown/sig_enforce are forced by the CachyOS EAC kernel config anyway,
   # they are kept here so the intent is explicit.
+  #
+  # system.hostname credential: the CachyOS kernel has
+  # CONFIG_DEFAULT_HOSTNAME="cachyos", and systemd keeps a kernel hostname
+  # that is already set instead of applying os-release DEFAULT_HOSTNAME.
+  # The credential ranks below /etc/hostname (unlike systemd.hostname=), so
+  # a hostname set with hostnamectl still wins. Keep in sync with
+  # DEFAULT_HOSTNAME in files/os-release/os-release.sysupdate.in.
   kcmdline: >-
+    systemd.set_credential=system.hostname:fdms-????-????
     rw
     quiet splash
     mount.usrflags=ro

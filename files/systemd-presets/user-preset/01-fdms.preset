@@ -3,3 +3,4 @@ enable dms.service
 enable foot-server.service
 enable iio-niri.service
 enable dsearch.service
+enable fdms-user-defaults.service

@@ -19,6 +19,7 @@ depends:
 
 # login
 - fdms/session.bst
+- fdms/niri-defaults.bst
 - fdms/core/greetd.bst
 - fdms/desktop/dux-greeter.bst
 - fdms/core/pam-u2f.bst

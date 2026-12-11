@@ -1,0 +1,7 @@
+#!/bin/sh
+# freedesktop-dms: seed a user's home with the default niri + DMS config
+# (adapted from zirconium-dev/zdots). Existing files are never overwritten.
+set -eu
+cp -r --update=none --no-preserve=mode,ownership /usr/share/fdms/user-defaults/. "${HOME}/"
+mkdir -p "${HOME}/.local/state/fdms"
+touch "${HOME}/.local/state/fdms/user-defaults-applied"

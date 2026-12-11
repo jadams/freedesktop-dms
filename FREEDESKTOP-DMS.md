@@ -55,6 +55,9 @@ constraints shape the whole boot chain:
   systemd-boot (signed with our DB key) then loads the kernel through
   firmware/shim verification. The kernel carries SBAT, so shim accepts it.
 - **Lockdown is forced** (`LOCK_DOWN_KERNEL_FORCE_INTEGRITY`).
+- **Default hostname "cachyos"** is compiled in. The BLS entries pass the
+  `system.hostname` credential (`fdms-????-????`) so systemd replaces it.
+  `/etc/hostname` still takes precedence.
 - **Lockstep versions:** kernel, headers, nvidia-open and the NVIDIA userspace
   (`gnomeos-deps/nvidia-drivers.bst`, which now builds userspace only) must
   always move together. Run `just bump-kernel`.
@@ -110,6 +113,20 @@ GNOME OS gets its live user from GDM + gnome-initial-setup. Here,
 passwordless `live` user. greetd (`/usr/libexec/fdms-greetd`) then logs it
 straight into `niri-session`. Installed systems get the dms-greeter.
 
+## Default niri / DMS config
+
+Adapted from [zirconium-dev/zdots](https://github.com/zirconium-dev/zdots)
+(Apache-2.0) in `elements/fdms/niri-defaults.bst`:
+- `/usr/share/fdms/niri/fdms.kdl`: system binds, layout, input and window
+  rules.
+- `/usr/share/fdms/user-defaults/`: `~/.config/niri/config.kdl` (includes
+  the system file, DMS's `dms/*.kdl` and an optional `local.kdl`), DMS
+  settings, and GTK/Qt/foot colours.
+
+The user unit `fdms-user-defaults.service` copies the user part into `$HOME`
+once, before niri starts. It never overwrites files, unlike zirconium's
+chezmoi setup.
+
 ## Testing in a VM
 
 niri refuses software (llvmpipe) rendering, so a plain virtio-vga VM,
@@ -138,9 +155,5 @@ The `.transfer` files use `@sysupdate-url@`, which is filled from
   unlock, and the dm-verity unsealed keyring on this kernel.
 - `files/gnomeos/live` (the installer UI) is still GNOME-branded in places.
 - `deps-devel.bst` (devel sysext) still pulls the GNOME developer tools.
-- The hostname shows as `cachyos` (the kernel's `CONFIG_DEFAULT_HOSTNAME`)
-  instead of the os-release `DEFAULT_HOSTNAME`.
-- niri starts with its upstream default config (alacritty/fuzzel/swaylock
-  binds). A DMS-flavoured niri config still has to be shipped.
 - The GNOME installer is not yet launched from the live niri session.
 - x86_64 only. The CachyOS packages are generic x86-64, even in the v3 repo.
