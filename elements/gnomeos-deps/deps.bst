@@ -19,10 +19,6 @@ depends:
 - gnomeos-deps/flathub-config.bst
 - gnomeos-deps/fprintd.bst
 - gnomeos-deps/hidraw-udev.bst
-- gnomeos-deps/ibus-anthy.bst
-- gnomeos-deps/ibus-hangul.bst
-- gnomeos-deps/ibus-libpinyin.bst
-- gnomeos-deps/ibus-typing-booster.bst
 - gnomeos-deps/iio-sensor-proxy.bst
 - gnomeos-deps/journald-config.bst
 - gnomeos-deps/kmscon.bst
@@ -48,18 +44,28 @@ depends:
 - gnomeos-deps/wpa-supplicant-config.bst
 - gnomeos-deps/wsdd.bst
 - gnomeos-deps/zswap-generator.bst
-- sdk-platform.bst
+# freedesktop-dms: instead of sdk-platform.bst (GNOME's whole Flatpak
+# platform: Yelp, gjs/mozjs, WebKitGTK, ...). The freedesktop-sdk platform
+# keeps all codecs and GStreamer plugin packs; the GNOME libraries the
+# desktop needs come in as dependencies.
+- freedesktop-sdk.bst:platform.bst
+- sdk/adwaita-fonts.bst
+- sdk/cantarell-fonts.bst
+- sdk/gst-plugin-gtk4.bst
+- sdk/pinentry.bst
+# Pulled in by gnome-software on GNOME OS, which freedesktop-dms drops
+- core-deps/fwupd.bst
+- freedesktop-sdk.bst:components/tpm2-tss.bst
+- freedesktop-sdk.bst:components/desktop-file-utils.bst
 - freedesktop-sdk-extra.bst:components/android-udev-rules.bst
 - freedesktop-sdk-extra.bst:components/distrobox.bst
 - freedesktop-sdk-extra.bst:components/dnsmasq.bst
-- freedesktop-sdk-extra.bst:components/fish.bst
 - freedesktop-sdk-extra.bst:components/mokutil.bst
 - freedesktop-sdk-extra.bst:components/nss-mdns.bst
 - freedesktop-sdk-extra.bst:components/nvme-cli.bst
 - freedesktop-sdk-extra.bst:components/opensc.bst
 - freedesktop-sdk-extra.bst:components/spice-vdagent.bst
 - freedesktop-sdk-extra.bst:components/toolbox.bst
-- freedesktop-sdk-extra.bst:components/words.bst
 - freedesktop-sdk-extra.bst:components/zram-generator.bst
 - freedesktop-sdk.bst:components/bash-completion.bst
 - freedesktop-sdk.bst:components/bash-config.bst

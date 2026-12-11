@@ -18,6 +18,7 @@ depends:
 - fdms/desktop/ddcutil.bst
 - fdms/desktop/xdg-terminal-exec.bst
 - fdms/desktop/xdg-native-messaging-proxy.bst
+- fdms/desktop/satty.bst
 - fdms/cli/cava.bst
 
 # login
@@ -28,6 +29,8 @@ depends:
 - fdms/core/pam-u2f.bst
 
 # apps / integration
+# Ghostty is the default terminal (see xdg-terminals.list in fdms/session.bst)
+- fdms/desktop/ghostty.bst
 - fdms/desktop/foot.bst
 - fdms/config/default-icons.bst
 - fdms/desktop/fonts/jetbrains-mono.bst
@@ -35,12 +38,14 @@ depends:
 - fdms/desktop/fonts/maple-mono.bst
 - core/gvfs-daemon.bst
 - core/nautilus.bst
+- fdms/desktop/xdg-terminal-exec-nautilus.bst
 - core/gnome-disk-utility.bst
-- core/gnome-text-editor.bst
-- core/loupe.bst
-- core/papers.bst
-- core/baobab.bst
-- core/gnome-software.bst
+- fdms/desktop/input-remapper.bst
+- fdms/desktop/cardwire.bst
+
+# system
+# tuned also provides power-profiles-daemon's D-Bus API (tuned-ppd) for DMS
+- fdms/core/tuned.bst
 - sdk/adwaita-icon-theme.bst
 - fdms/desktop/adwaita-cursors.bst
 - sdk/glib-networking.bst

@@ -39,3 +39,5 @@ config:
     ln -s ../fdms-remove-live-user.service "%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants/fdms-remove-live-user.service"
     # dsearch only for real users, not the greeter
     install -Dm0644 dsearch-fdms.conf "%{install-root}%{indep-libdir}/systemd/user/dsearch.service.d/fdms.conf"
+    # default terminal for xdg-terminal-exec (niri's Mod+T, Nautilus, DMS)
+    install -Dm0644 xdg-terminals.list -t "%{install-root}%{datadir}/xdg-terminal-exec"

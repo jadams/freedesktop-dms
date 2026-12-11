@@ -3,14 +3,21 @@
 A fork of [gnome-build-meta](https://gitlab.gnome.org/GNOME/gnome-build-meta)
 (GNOME OS) that keeps its image-based design: immutable erofs `/usr` with
 dm-verity, A/B `systemd-sysupdate`, and signed sysexts. On top of that it
-changes three things:
+changes two things:
 
-| GNOME OS | freedesktop-dms |
+| GNOME OS | freedesktop-dms (`cachyos-source` branch) |
 |---|---|
 | GNOME Shell + GDM | [niri](https://github.com/YaLTeR/niri) + DankMaterialShell (packaged as `dux-shell`), greetd + `dms-greeter` |
-| freedesktop-sdk kernel, rebuilt and re-signed | **prebuilt** `linux-cachyos-eac` from the CachyOS repos |
-| NVIDIA kmods built from the `.run` | **prebuilt** `linux-cachyos-eac-nvidia-open` |
-| Signed UKI | Type #1 BLS entries that boot CachyOS's own signed `vmlinuz` |
+| freedesktop-sdk kernel | the **CachyOS kernel built from source** (`linux-cachyos`: EEVDF + CachyOS tweaks, Clang ThinLTO, x86-64-v3) |
+
+Everything else in the boot chain is GNOME OS's: a signed UKI with signed
+PCR policies, modules signed with our own key, NVIDIA kernel-open built
+from the `.run`, and the apparmor/nvidia/live UKI addons.
+
+The `main` branch instead boots the **prebuilt**, CachyOS-signed
+`linux-cachyos-eac` through Type #1 BLS entries, in the hope that EAC
+trusts it. This branch gives that up: EAC Linux v2 only accepts kernels
+signed with a key on Epic's list, so a self-built kernel will not pass.
 
 The desktop elements come from
 [zirconium-hawaii](https://github.com/zirconium-dev/zirconium-hawaii), which
@@ -18,8 +25,8 @@ is a bootc image and not a sysupdate one.
 
 ## Layout
 
-- `elements/fdms/kernel/`: the prebuilt CachyOS EAC kernel, headers and
-  nvidia-open. `components/linux.bst` in the freedesktop-sdk junction is
+- `elements/fdms/kernel/linux-cachyos.bst` + `files/fdms/kernel/`: the
+  CachyOS kernel. `components/linux.bst` in the freedesktop-sdk junction is
   overridden to point at it.
 - `elements/fdms/desktop.bst`: the desktop stack that replaces
   `core/meta-gnome-core-{shell,apps}.bst` in `gnomeos-deps/deps.bst`.
@@ -27,8 +34,30 @@ is a bootc image and not a sysupdate one.
   zirconium-hawaii (niri, quickshell, DMS, Qt 6, greetd, …).
 - `elements/fdms/session.bst`, `files/fdms/`: greetd/greeter PAM and config.
 - `elements/gnomeos/` keeps its upstream name to keep the diff small. Its
-  boot chain (`signed-boot.bst`, `live-image.bst`, `update-images*.bst`,
-  `efi-keys.bst`) has been reworked as described below.
+  boot chain is upstream's, apart from the rebranding.
+
+## Package set
+
+The desktop matches zirconium's core/desktop set (see
+`zirconium-hawaii/SOFTWARE.md`):
+- **From zirconium:** niri, xwayland-satellite, quickshell, DMS
+  (dux-shell, dux-greeter, dux-search), matugen, cava, foot, iio-niri, satty,
+  input-remapper, cardwire, tuned (also provides the power-profiles-daemon
+  API via tuned-ppd), xdg-terminal-exec(-nautilus), the fonts.
+- **Ghostty** (from projectbluefin/dakota, built with Zig) is the default
+  terminal: it heads `/usr/share/xdg-terminal-exec/xdg-terminals.list`, which
+  niri's Mod+T, Nautilus and DMS go through. New users get DMS's own Ghostty
+  config (`theme = dankcolors`, themed by matugen). foot stays as a fallback.
+- **Kept from GNOME OS:** Nautilus, GNOME Disks, the portals, NetworkManager
+  (+ VPN plugins), firewalld, fprintd, flatpak, cups, fwupd, all codecs and
+  GStreamer plugin packs.
+- **Left out on purpose:**
+  - GNOME Software, Text Editor, Loupe, Papers and Baobab (install them as
+    Flatpaks).
+  - GNOME's Flatpak platform (`sdk-platform.bst`: Yelp, gjs/mozjs).
+  - The ibus input-method engines, fish and words.
+  - Homebrew and CLI tools (fastfetch, fzf, gum, chezmoi, ...). Homebrew
+    installs to `/home`, so it can be set up after installation.
 
 ## Building
 
@@ -38,70 +67,43 @@ just iso                # out/iso/disk.iso
 just update-images      # out/update-images/ (sysupdate folder)
 ```
 
-## The CachyOS EAC kernel
+## The CachyOS kernel
 
-`linux-cachyos-eac` is CachyOS's kernel for Easy Anti-Cheat Linux v2. Its
-constraints shape the whole boot chain:
+`elements/fdms/kernel/linux-cachyos.bst` builds the pre-patched source tree
+that CachyOS publishes for each release
+(`github.com/CachyOS/linux/releases`, e.g. `cachyos-7.3.8-1`). It follows the
+layout of freedesktop-sdk's `components/linux.bst`, so module signing, the
+UKI, `kernel-devel` and the NVIDIA build work unchanged. The config is built
+up in this order:
 
-- **Module signing is forced** (`MODULE_SIG_FORCE`). Modules are signed with a
-  throwaway key generated at build time, and MOK keys are not trusted. Nothing
-  can be rebuilt or re-signed, so:
-  - `gnomeos/initramfs/signed-modules.bst` copies the modules unchanged.
-  - NVIDIA modules must come from `linux-cachyos-eac-nvidia-open`.
-  - DKMS and out-of-tree modules cannot load.
-- **`vmlinuz` is Authenticode-signed** by the CachyOS EAC CA. It is booted
-  unmodified so EAC can trust it. `efi-keys.bst` enrolls
-  `cachyos-eac-ca.der` into `db` next to our own DB certificate.
-  systemd-boot (signed with our DB key) then loads the kernel through
-  firmware/shim verification. The kernel carries SBAT, so shim accepts it.
-- **Lockdown is forced** (`LOCK_DOWN_KERNEL_FORCE_INTEGRITY`).
-- **Default hostname "cachyos"** is compiled in. The BLS entries pass the
-  `system.hostname` credential (`fdms-????-????`) so systemd replaces it.
-  `/etc/hostname` still takes precedence.
-- **Lockstep versions:** kernel, headers, nvidia-open and the NVIDIA userspace
-  (`gnomeos-deps/nvidia-drivers.bst`, which now builds userspace only) must
-  always move together. Run `just bump-kernel`.
-- **Mirror churn:** `mirror.cachyos.org` only keeps the latest package.
-  `archive.cachyos.org` is set as a mirror in `include/mirrors.yml`, but it is
-  pruned. Expect fetches to fail after a CachyOS update until you bump.
+1. `files/fdms/kernel/config-cachyos`: CachyOS's `linux-cachyos/config`.
+2. `cachyos-config.sh`: the options the PKGBUILD's `prepare()` applies, fixed
+   to the default scheduler (EEVDF, as CachyOS ships it), Clang ThinLTO, x86-64-v3 (`GENERIC_CPU` + `X86_64_VERSION=3`),
+   1000 Hz, full tickless, full preemption, -O3, THP always.
+3. `fdsdk-config.sh` + `config-utils.sh`: copied from the freedesktop-sdk
+   junction (MIT). Everything GNOME OS relies on, including module signing
+   against `/keys/linux-module-cert.crt` (modules are signed afterwards in
+   `gnomeos/initramfs/signed-modules.bst`, lockdown comes from the command
+   line). The build fails if any option it expects is missing.
+4. `fdms-config.sh`: no module compression (the signing step compresses),
+   and `DEFAULT_HOSTNAME="(none)"` instead of `cachyos`.
 
-## Boot chain: what differs from GNOME OS
+The kernel is built with `LLVM=1`, so `gnomeos-deps/nvidia-drivers.bst`
+builds NVIDIA kernel-open with LLVM too. Its driver version is independent of
+the kernel again.
 
-`gnomeos/signed-boot.bst` installs these into the ESP:
-
-```
-/fdms/fdms_<ver>.vmlinuz                    CachyOS-signed kernel, untouched
-/fdms/fdms_<ver>.initrd                     our initramfs
-/fdms/fdms_<ver>.ucode                      microcode
-/fdms/fdms-nvidia_<ver>.initrd              (nvidia-driver feature) nvidia-open modules and GSP firmware
-/loader/entries/fdms_<ver>[+tries].conf     default entry (boot counting on update)
-/loader/entries/fdms-safe_<ver>.conf        safe mode
-/loader/entries/fdms-nvidia_<ver>[+tries].conf  (nvidia-driver feature) sorts first, adds gnomeos.nvidia-mode=1
-```
-
-**Security trade-offs compared with the UKI:**
-- The kernel command line, including `usrhash=`, and the initrd are not
-  signed.
-- There are no signed PCR policies and no pcrlock. Instead, the installer and
-  `files/secure-repart-config/main/50-root.conf` bind the LUKS root key to
-  **PCR 7**, the Secure Boot state.
-- The AppArmor addon is gone.
-
-Sysext dm-verity signatures go through `dm_verity.keyring_unsealed=1` and the
-key in `voa/freedesktop-dms/`, as in GNOME OS. The EAC kernel also checks
-the platform keyring (`DM_VERITY_VERIFY_ROOTHASH_SIG_PLATFORM_KEYRING`).
-
-**NVIDIA:** the NVIDIA initrd does not fit the 240 MB ESP on the ISO. Install,
-then run `updatectl enable nvidia-driver` (or `systemd-sysupdate features
---enable nvidia-driver`) and update.
+**Bumping:** change the tarball URL and `ref` in `linux-cachyos.bst`, update
+`config-cachyos` from the same linux-cachyos commit, and check that
+`cachyos-config.sh` still matches the PKGBUILD's `prepare()`. When
+freedesktop-sdk is bumped, refresh the copied `fdsdk-config.sh`.
 
 ## Initramfs differences
 
 `files/gnomeos/generate-initramfs/modules/50-kmod/module.sh`:
 - **Adds** `drivers/block`, `cdrom`, `ata`, `virtio`, `usb/{host,storage}`, `char/tpm`,
   `crypto`, `fs/{isofs,fat,nls}`. The freedesktop-sdk kernel builds these in;
-  linux-cachyos-eac ships them as modules. Without `loop.ko`, the live ISO
-  cannot find `/usr`.
+  the CachyOS config ships many of them as modules. Without `loop.ko`, the
+  live ISO cannot find `/usr`.
 - **Drops** `drm/nouveau`. It pulls in ~110 MB of GSP firmware, and the
   initrd then does not fit the 240 MB ISO ESP. nouveau loads from `/usr`
   after switch-root.
@@ -166,9 +168,9 @@ The `.transfer` files use `@sysupdate-url@`, which is filled from
 
 ## Known gaps / TODO
 
-- Not yet verified on hardware: EAC acceptance of this boot chain, TPM PCR 7
-  unlock, and the dm-verity unsealed keyring on this kernel.
+- Not yet verified on hardware: TPM unlock and NVIDIA on this kernel.
 - The installer keeps its GNOME icon and internal `org.gnome.Installer` names.
 - `deps-devel.bst` (devel sysext) still pulls the GNOME developer tools.
 - The installer is not yet tested end to end (install, reboot, TPM unlock).
-- x86_64 only. The CachyOS packages are generic x86-64, even in the v3 repo.
+- x86_64 only, and the kernel needs an x86-64-v3 CPU (Haswell / Zen 1 or
+  newer).

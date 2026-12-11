@@ -11,8 +11,6 @@ aliases:
   0pointer: https://0pointer.de/
   cantarell: https://cantarell.gnome.org/releases/
   corpit: https://www.corpit.ru/mjt/
-  cachyos: https://mirror.cachyos.org/repo/x86_64_v3/cachyos-v3/
-  cachyos_any: https://mirror.cachyos.org/repo/x86_64/cachyos/
   cpan: https://cpan.metacpan.org/
   crates: https://static.crates.io/
   dbmx: https://dbmx.net/
@@ -22,6 +20,11 @@ aliases:
   freedesktop_people: https://people.freedesktop.org/
   ftp_gnu_org: https://ftp.gnu.org/gnu/
   github_files: https://github.com/
+  # freedesktop-dms: Ghostty and Zig (fdms/desktop/ghostty.bst)
+  codeberg_files: https://codeberg.org/
+  ghostty_deps: https://deps.files.ghostty.org/
+  ghostty_releases: https://release.files.ghostty.org/
+  ziglang: https://ziglang.org/
   golang-proxy: https://proxy.golang.org/
   gnome_downloads: https://download.gnome.org/sources/
   gnome_nightly: https://nightly.gnome.org/
