@@ -1,0 +1,16 @@
+[Transfer]
+ProtectVersion=%A
+Features=apparmor
+
+[Source]
+Type=url-file
+Path=@sysupdate-url@
+MatchPattern=gnomeos-apparmor-%a_@v.efi gnomeos-apparmor-%a_@v.efi.xz
+
+[Target]
+Type=regular-file
+Path=/EFI/Linux
+PathRelativeTo=boot
+MatchPattern=gnomeos_@v.efi.extra.d/apparmor.addon.efi
+Mode=0600
+InstancesMax=2

@@ -13,14 +13,6 @@ build-depends:
     location: "%{install-root}"
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
 
-(?):
-- arch == "x86_64":
-    build-depends:
-      (>):
-      - filename: gnomeos/nvidia-modules/initrd.bst
-        config:
-          location: /nvidia-initrd
-
 config:
   commands:
   - |
@@ -35,20 +27,11 @@ config:
   - |
     set -x
 
-    # freedesktop-dms: Type #1 boot entry pieces (see gnomeos/signed-boot.bst)
-    v='%{image-version}'
-    a='%{systemd-arch}'
-    cp "/signed-boot/efi/fdms/fdms_${v}.vmlinuz" "%{install-root}/fdms-kernel-${a}_${v}.vmlinuz"
-    cp "/signed-boot/efi/fdms/fdms_${v}.initrd" "%{install-root}/fdms-initrd-${a}_${v}.img"
-    if [ -f "/signed-boot/efi/fdms/fdms_${v}.ucode" ]; then
-      cp "/signed-boot/efi/fdms/fdms_${v}.ucode" "%{install-root}/fdms-ucode-${a}_${v}.cpio"
-    fi
-    cp "/signed-boot/efi/loader/entries/fdms_${v}.conf" "%{install-root}/fdms-entry-${a}_${v}.conf"
-    cp "/signed-boot/efi/loader/entries/fdms-safe_${v}.conf" "%{install-root}/fdms-entry-safe-${a}_${v}.conf"
+    cp "/signed-boot/efi/EFI/Linux/gnomeos_%{image-version}.efi" "%{install-root}/gnomeos-%{systemd-arch}_%{image-version}.efi"
+    cp "/signed-boot/efi/EFI/Linux/gnomeos_%{image-version}.efi.extra.d/apparmor.addon.efi" "%{install-root}/gnomeos-apparmor-%{systemd-arch}_%{image-version}.efi"
     case '%{arch}' in
       x86_64)
-        cp "/signed-boot/efi/fdms-extra/fdms-nvidia_${v}.conf" "%{install-root}/fdms-entry-nvidia-${a}_${v}.conf"
-        cp /nvidia-initrd/nvidia-initrd.img "%{install-root}/fdms-nvidia-initrd-${a}_${v}.img"
+        cp "/signed-boot/efi/EFI/Linux/gnomeos_%{image-version}.efi.extra.d/nvidia.addon.efi" "%{install-root}/gnomeos-nvidia-%{systemd-arch}_%{image-version}.addon.efi"
       ;;
     esac
 

@@ -41,10 +41,10 @@ config:
     case '%{arch}' in
       x86_64)
         version="$(ls -1 /lib/modules | head -n1)"
-        mkdir -p /sysroot/usr/lib/modules/"${version}"/extramodules
-        cp /usr/lib/modules/"${version}"/extramodules/nvidia*.ko* /sysroot/usr/lib/modules/"${version}"/extramodules/
+        mkdir -p /sysroot/usr/lib/modules/"${version}"/kernel/drivers/video
+        cp /usr/lib/modules/"${version}"/kernel/drivers/video/nvidia*.ko* /sysroot/usr/lib/modules/"${version}"/kernel/drivers/video/
         depmod -a -b /sysroot/usr "${version}"
-        rm -rf /sysroot/usr/lib/modules/"${version}"/extramodules/nvidia*.ko*
+        rm -rf /sysroot/usr/lib/modules/"${version}"/kernel/drivers/video/nvidia*.ko*
         ;;
     esac
 

@@ -18,9 +18,15 @@ build-depends:
 - buildsystems/make.bst
 - freedesktop-sdk.bst:components/gzip.bst
 - freedesktop-sdk.bst:components/tar.bst
+# freedesktop-dms: the CachyOS kernel is built with Clang/LLVM, so are its
+# out-of-tree modules (see %{kbuild-llvm})
+- freedesktop-sdk.bst:components/llvm.bst
+- filename: freedesktop-sdk.bst:components/linux.bst
+  strict: true
 
 variables:
   strip-binaries: ''
+  kbuild-llvm: CC=clang LD=ld.lld LLVM=1 LLVM_IAS=1
 
 environment-nocache:
 - MAKEFLAGS
@@ -38,15 +44,27 @@ config:
 
   - |
     base_name="$(basename *.run .run)"
+    cd "${base_name}/kernel-open"
+    kernel_version=$(basename /usr/lib/modules/*)
+    cat <<EOF >>Kbuild
+    EXTRA_CFLAGS+=-Wno-error=incompatible-pointer-types
+    EOF
+    make %{kbuild-llvm} KERNEL_UNAME="${kernel_version}"
+
+  - |
+    base_name="$(basename *.run .run)"
     cd "${base_name}"
     tar jxf nvidia-persistenced-init.tar.bz2
     # FIXME: we can make a new user and create the nodes from udev instead
     sed 's/__USER__/root/g' nvidia-persistenced-init/systemd/nvidia-persistenced.service.template >nvidia-persistenced.service
 
   install-commands:
-  # Kernel modules are NOT built here: linux-cachyos-eac enforces its own
-  # build-time module signing key, so the prebuilt modules come from
-  # fdms/kernel/linux-cachyos-eac-nvidia-open.bst (same driver version).
+  # Kernel Modules
+  - |
+    base_name="$(basename *.run .run)"
+    cd "${base_name}/kernel-open"
+    kernel_version=$(basename /usr/lib/modules/*)
+    make -j1 %{kbuild-llvm} KERNEL_UNAME="${kernel_version}" modules_install INSTALL_MOD_PATH='%{install-root}%{prefix}'
 
   # Components names are taken from the .manifest file inside the archive
   # installer

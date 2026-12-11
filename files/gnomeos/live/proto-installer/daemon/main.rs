@@ -189,7 +189,6 @@ async fn do_install_handle_errors(obj_server: &zbus::ObjectServer, conn : &Conne
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn pcrlock_unlock(what: &str) -> Result<(), InstallerError> {
     let cmd = Command::new("/usr/lib/systemd/systemd-pcrlock")
         .arg(format!("unlock-{what}"))
@@ -210,7 +209,6 @@ async fn remove_policy() -> Result<(), InstallerError> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn make_policy() -> Result<(), InstallerError> {
     try_join!(
         pcrlock_unlock("firmware-config"),
@@ -265,9 +263,7 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(), 
         encrypt = "key-file+tpm2".to_string();
         discard = "Discard=yes\n".to_string();
         volume_name = "VolumeName=root\n".to_string();
-        // freedesktop-dms: Type #1 boot entries carry no signed PCR policy,
-        // so bind to the Secure Boot state (PCR 7) instead.
-        policyref = "TPM2PCRs=7\n".to_string();
+        policyref = "TPM2PublicKeyPolicyRef=initrd\n".to_string();
     } else {
         encrypt = "off".to_string();
         discard = "".to_string();
@@ -281,8 +277,7 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(), 
          Type=esp\n\
          Format=vfat\n\
          CopyFiles=/usr/share/factory/efi:/\n\
-         CopyFiles=/var/lib/gnomeos/installer-esp/fdms:/fdms\n\
-         CopyFiles=/var/lib/gnomeos/installer-esp/fdms-install/entries:/loader/entries\n\
+         CopyFiles=/var/lib/gnomeos/installer-esp/EFI/Linux/gnomeos_%A.efi:/EFI/Linux/gnomeos_%A.efi\n\
          CopyFiles=/var/lib/gnomeos/install-credentials:/loader/credentials\n\
          SizeMinBytes=500M\n\
          SizeMaxBytes=1G\n"
@@ -454,10 +449,9 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
 
     debug!("marked device for udev");
 
-    // freedesktop-dms: no pcrlock policy. With Type #1 entries the kernel
-    // (measured into PCR 4) changes on every update and pcrlock has no
-    // prediction for it, so the root volume is bound to PCR 7 only.
-    let _ = has_pcrlock;
+    if has_tpm2 && has_pcrlock && !oem_install {
+        make_policy().await?;
+    }
 
     debug!("made pcrlock policy");
 

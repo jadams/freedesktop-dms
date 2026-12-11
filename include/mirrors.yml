@@ -1,11 +1,4 @@
 mirrors:
-- name: cachyos_archive
-  aliases:
-    # mirror.cachyos.org only keeps the latest version of each package
-    cachyos:
-    - https://archive.cachyos.org/archive/cachyos-v3/
-    cachyos_any:
-    - https://archive.cachyos.org/archive/cachyos/
 - name: kernel_org
   aliases:
     ftp_gnu_org:

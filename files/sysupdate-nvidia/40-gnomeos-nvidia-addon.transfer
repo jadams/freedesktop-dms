@@ -5,12 +5,12 @@ Features=nvidia-driver
 [Source]
 Type=url-file
 Path=@sysupdate-url@
-MatchPattern=fdms-nvidia-initrd-%a_@v.img fdms-nvidia-initrd-%a_@v.img.zst
+MatchPattern=gnomeos-nvidia-%a_@v.addon.efi gnomeos-nvidia-%a_@v.addon.efi.xz
 
 [Target]
 Type=regular-file
-Path=/fdms
+Path=/EFI/Linux
 PathRelativeTo=boot
-MatchPattern=fdms-nvidia_@v.initrd
-Mode=0644
+MatchPattern=gnomeos_@v.efi.extra.d/nvidia.addon.efi
+Mode=0444
 InstancesMax=2

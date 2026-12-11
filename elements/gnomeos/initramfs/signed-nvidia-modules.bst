@@ -1,23 +1,30 @@
-# freedesktop-dms: prebuilt (CachyOS-signed) nvidia-open modules plus the
-# firmware and modprobe configuration from the userspace driver.
 kind: manual
 
 build-depends:
-- filename: fdms/kernel/linux-cachyos-eac-nvidia-open.bst
-  strict: true
 - filename: gnomeos-deps/nvidia-drivers-modules.bst
   strict: true
+- freedesktop-sdk.bst:components/findutils.bst
+- freedesktop-sdk.bst:components/sign-file.bst
+- freedesktop-sdk.bst:components/zstd.bst
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
 
 variables:
   strip-binaries: ''
-  compress-debug-sections: ''
 
 config:
   install-commands:
   - |
     mkdir -p "%{install-root}/usr/lib"
-    cp -a -T /usr/lib/modules "%{install-root}/usr/lib/modules"
+    cp -rT /usr/lib/modules "%{install-root}/usr/lib/modules"
+
+  - |
+    openssl x509 -inform PEM -outform DER -in "linux-module-cert.crt" -out "linux-module-cert.cer"
+
+  - |
+    find '%{install-root}/usr/lib/modules' -type f -name "*.ko.zst" -exec unzstd --rm {} ';'
+
+  - |
+    find '%{install-root}/usr/lib/modules' -type f -name "*.ko" -exec sign-file sha512 MODULES.key linux-module-cert.cer {} ';' -exec zstd --rm {} ';'
 
   - |
     install -Dm644 -t '%{install-root}%{indep-libdir}/modprobe.d' '%{indep-libdir}/modprobe.d/nvidia.conf'
@@ -25,3 +32,9 @@ config:
 
   - |
     cp -rT /usr/lib/firmware '%{install-root}%{indep-libdir}/firmware'
+
+sources:
+- kind: local
+  path: files/boot-keys/MODULES.key
+- kind: local
+  path: files/boot-keys/modules/linux-module-cert.crt

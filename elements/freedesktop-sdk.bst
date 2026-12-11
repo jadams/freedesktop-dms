@@ -57,8 +57,8 @@ config:
 
     components/linux-module-cert.bst: gnomeos/linux-module-cert.bst
 
-    # freedesktop-dms: prebuilt CachyOS EAC kernel instead of the fdsdk kernel
-    components/linux.bst: fdms/kernel/linux-cachyos-eac.bst
+    # freedesktop-dms: CachyOS kernel built from source instead of the fdsdk kernel
+    components/linux.bst: fdms/kernel/linux-cachyos.bst
     components/_private/systemd-base.bst: core-deps/systemd-base.bst
     components/systemd.bst: core-deps/systemd.bst
     components/systemd-ukify.bst: core-deps/systemd-ukify.bst

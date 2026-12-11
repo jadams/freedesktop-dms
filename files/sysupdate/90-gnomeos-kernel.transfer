@@ -1,0 +1,19 @@
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=@sysupdate-url@
+MatchPattern=gnomeos-%a_@v.efi gnomeos-%a_@v.efi.xz
+
+[Target]
+Type=regular-file
+Path=/EFI/Linux
+PathRelativeTo=boot
+MatchPattern=gnomeos_@v+@l-@d.efi \
+             gnomeos_@v+@l.efi \
+             gnomeos_@v.efi
+Mode=0600
+TriesLeft=3
+TriesDone=0
+InstancesMax=2

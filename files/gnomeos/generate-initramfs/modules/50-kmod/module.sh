@@ -27,7 +27,7 @@ MODULES=(
     drivers/ufs/host
     drivers/clk/qcom
     # freedesktop-dms: built in on the freedesktop-sdk kernel but modular
-    # on linux-cachyos-eac (loop for the live ISO, USB boot media, TPM, ...)
+    # with the CachyOS config (loop for the live ISO, USB boot media, TPM, ...)
     drivers/block
     drivers/cdrom
     drivers/ata

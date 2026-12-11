@@ -31,16 +31,16 @@ config:
     cp /usr/lib/repart.iso.d/*.conf definitions/
 
   - |
-    # freedesktop-dms: the ISO boots the live entry. The installed-system
-    # entries are kept under /fdms-install so the installer can copy them
-    # to the target ESP.
-    v='%{image-version}'
-    mkdir -p /sysroot/efi/fdms-install/entries
-    mv /sysroot/efi/loader/entries/*.conf /sysroot/efi/fdms-install/entries/
-    # The NVIDIA initrd does not fit the 240M ISO ESP; NVIDIA support is
-    # installed afterwards with `updatectl enable nvidia-driver`.
-    mv "/sysroot/efi/fdms-extra/fdms-live_${v}.conf" /sysroot/efi/loader/entries/
-    rm -rf /sysroot/efi/fdms-extra
+    for extra in /sysroot/efi/EFI/Linux/gnomeos_*.efi.extra.d/*; do
+      case "${extra}" in
+        */live.addon.efi)
+          # Keep root=live:gnomeos
+          ;;
+        *)
+          rm -rf "${extra}"
+          ;;
+      esac
+    done
 
   - |
     # Let's make a removable media ESP. We need to remove the

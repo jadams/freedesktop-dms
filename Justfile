@@ -35,7 +35,3 @@ iso:
 update-images:
     just bst build gnomeos/update-images.bst
     just bst artifact checkout gnomeos/update-images.bst --directory out/update-images
-
-# Bump linux-cachyos-eac, its headers, nvidia-open and the NVIDIA userspace in lockstep
-bump-kernel:
-    ./utils/bump-cachyos.sh
