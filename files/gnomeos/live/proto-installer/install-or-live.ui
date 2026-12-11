@@ -12,7 +12,7 @@
             <property name="spacing">10</property>
             <child>
               <object class="GtkButton">
-                <property name="label" translatable="yes">Try GNOME OS</property>
+                <property name="label" translatable="yes">Try freedesktop-dms</property>
                 <signal name="clicked" handler="clicked_try"/>
                 <style>
                   <class name="pill"/>
@@ -31,8 +31,8 @@
           </object>
         </property>
         <property name="description" translatable="yes">Your current session is not yet saved on disk.
-You can choose to install now, or continue trying GNOME OS and install later.</property>
-        <property name="title" translatable="yes">Welcome to GNOME OS!</property>
+You can choose to install now, or continue trying freedesktop-dms and install later.</property>
+        <property name="title" translatable="yes">Welcome to freedesktop-dms!</property>
         <style/>
       </object>
     </property>

@@ -2,7 +2,7 @@
 <interface>
   <requires lib="libadwaita" version="1.6"/>
   <template class="EraseDiskAlertDialog" parent="AdwAlertDialog">
-    <property name="body" translatable="yes">The selected disk contains data. Installing GNOME OS on this disk will erase it. GNOME OS Installer does not yet support multi-booting.</property>
+    <property name="body" translatable="yes">The selected disk contains data. Installing freedesktop-dms on this disk will erase it. The freedesktop-dms installer does not yet support multi-booting.</property>
     <property name="heading" translatable="yes">Erase Disk?</property>
     <property name="default-response">cancel</property>
     <property name="close-response">cancel</property>

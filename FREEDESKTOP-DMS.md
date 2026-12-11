@@ -158,7 +158,7 @@ The `.transfer` files use `@sysupdate-url@`, which is filled from
 
 - Not yet verified on hardware: EAC acceptance of this boot chain, TPM PCR 7
   unlock, and the dm-verity unsealed keyring on this kernel.
-- `files/gnomeos/live` (the installer UI) is still GNOME-branded in places.
+- The installer keeps its GNOME icon and internal `org.gnome.Installer` names.
 - `deps-devel.bst` (devel sysext) still pulls the GNOME developer tools.
 - The installer is not yet tested end to end (install, reboot, TPM unlock).
 - x86_64 only. The CachyOS packages are generic x86-64, even in the v3 repo.

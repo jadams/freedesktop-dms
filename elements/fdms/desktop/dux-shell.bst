@@ -554,5 +554,12 @@ config:
     install -Dpm0644 -t "%{install-root}%{indep-libdir}/pam.d/" quickshell/assets/pam/fprint
     install -Dpm0644 -t "%{install-root}%{indep-libdir}/pam.d/" quickshell/assets/pam/u2f
     install -Dm0644 -t "%{install-root}%{indep-libdir}/systemd/user/" assets/systemd/dms.service
+    # freedesktop-dms: record the release line (major.minor, as DMS's
+    # ChangelogService uses it) so fdms-user-defaults can mark this
+    # version's "What's New" dialog as seen for new users.
+    line="$(git describe --tags --abbrev=0 | sed -E 's/^v//; s/^([0-9]+\.[0-9]+).*/\1/')"
+    echo "${line}" | grep -Eq '^[0-9]+\.[0-9]+$'
+    install -dm0755 "%{install-root}%{datadir}/fdms"
+    echo "${line}" > "%{install-root}%{datadir}/fdms/dms-release-line"
   - |
     %{install-extra}
