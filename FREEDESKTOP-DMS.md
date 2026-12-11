@@ -128,6 +128,33 @@ along with that root, so it is locked at once, and
 `fdms-remove-live-user.service` deletes it on the first boot of the
 installed system.
 
+## Extensions on the ISO (snapd, AppArmor, NVIDIA)
+
+GNOME OS ships these only through sysupdate. The freedesktop-dms ISO carries
+them so they work from the first boot:
+
+- **Fourth ISO partition `fdms-extensions`** (erofs,
+  `files/secure-repart-config/iso/30-extensions.conf`). It holds the snapd
+  sysext and confext and the `nvidia-modules`/`nvidia-runtime` sysexts. It
+  sits outside the ESP, so the 240 MB ESP limit for DVD booting still holds.
+- **AppArmor:** the live UKI keeps `apparmor.addon.efi`. The AppArmor parser
+  and `apparmor.service` come with the snapd sysext.
+- **NVIDIA:** `gnomeos-generator` looks for an NVIDIA display controller
+  (PCI vendor `0x10de`, class `0x03`) in the live session. If it finds one,
+  it blacklists nouveau before udev coldplug and creates
+  `/run/gnomeos/nvidia-gpu`.
+- **Live session:** `fdms-live-extensions.service` mounts the partition and
+  links the images into `/run/extensions` and `/run/confexts` (NVIDIA only
+  when detected). It then refreshes sysext/confext, loads `nvidia_drm` and
+  starts AppArmor/snapd.
+- **Installer:** copies the images to the target's `/var/lib/extensions` and
+  `/var/lib/confexts` under the names sysupdate uses. It also puts
+  `apparmor.addon.efi` (and, with NVIDIA, `nvidia.addon.efi` plus
+  `nvidia-modules.raw`) into the target UKI's `extra.d`, and enables the
+  `snapd`, `apparmor` (and `nvidia-driver`) features in
+  `/etc/sysupdate.d/*.feature.d/`. It then re-points the live merge at the
+  installed copies so the USB stick can be removed.
+
 ## Default niri / DMS config
 
 Adapted from [zirconium-dev/zdots](https://github.com/zirconium-dev/zdots)

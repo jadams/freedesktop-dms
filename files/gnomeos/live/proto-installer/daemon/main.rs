@@ -254,7 +254,128 @@ async fn make_policy() -> Result<(), InstallerError> {
     Ok(())
 }
 
-async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(), InstallerError> {
+// freedesktop-dms: extensions shipped on the live ISO (fdms-extensions
+// partition, mounted by fdms-live-extensions.service) and UKI addons the ISO
+// keeps in its ESP under /fdms-addons. They are installed enabled: snapd and
+// AppArmor always, the NVIDIA driver when gnomeos-generator found an NVIDIA
+// GPU.
+const LIVE_EXTENSIONS : &str = "/run/fdms/live-extensions";
+const LIVE_ADDONS : &str = "/var/lib/gnomeos/installer-esp/fdms-addons";
+
+fn has_nvidia_gpu() -> bool {
+    std::path::Path::new("/run/gnomeos/nvidia-gpu").exists()
+}
+
+/// Image on the ISO, named like the sysupdate source files:
+/// "<name>-<arch>_<version>.raw".
+fn live_extension(name : &str) -> Option<std::path::PathBuf> {
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x86-64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    let version = image_version().ok()?;
+    let path = std::path::Path::new(LIVE_EXTENSIONS).join(format!("{name}-{arch}_{version}.raw"));
+    path.exists().then_some(path)
+}
+
+fn image_version() -> Result<String, InstallerError> {
+    let os_release = std::fs::read_to_string("/usr/lib/os-release")?;
+    os_release.lines()
+        .find_map(|l| l.strip_prefix("IMAGE_VERSION="))
+        .map(|v| v.trim_matches('"').to_string())
+        .ok_or(GenericInstallError::new("IMAGE_VERSION missing from os-release").into())
+}
+
+/// UKI addons and the NVIDIA initrd extension for the target ESP.
+fn esp_extra_copy_files(nvidia : bool) -> String {
+    let extra_d = "/EFI/Linux/gnomeos_%A.efi.extra.d";
+    let mut lines = String::new();
+    let mut add = |source : std::path::PathBuf, target : &str| {
+        if source.exists() {
+            lines.push_str(&format!("CopyFiles={}:{extra_d}/{target}\n", source.display()));
+        } else {
+            warn!("{} is missing, not installing it", source.display());
+        }
+    };
+    add(std::path::Path::new(LIVE_ADDONS).join("apparmor.addon.efi"), "apparmor.addon.efi");
+    if nvidia {
+        add(std::path::Path::new(LIVE_ADDONS).join("nvidia.addon.efi"), "nvidia.addon.efi");
+        if let Some(modules) = live_extension("nvidia-modules") {
+            add(modules, "nvidia-modules.raw");
+        }
+    }
+    lines
+}
+
+/// Copy the extensions onto the installed root (the live root has already
+/// been moved to the target disk) and enable their sysupdate features.
+async fn install_extensions(nvidia : bool) -> Result<(), InstallerError> {
+    let version = image_version()?;
+    let mut images : Vec<(&str, &str, &str)> = vec![
+        // (image on the ISO, target directory, name as sysupdate installs it)
+        ("snapd", "/var/lib/extensions", "snapd"),
+        ("snapd-confext", "/var/lib/confexts", "snapd"),
+    ];
+    let mut features = vec!["snapd", "apparmor"];
+    if nvidia {
+        images.push(("nvidia-modules", "/var/lib/extensions", "nvidia-modules"));
+        images.push(("nvidia-runtime", "/var/lib/extensions", "nvidia-runtime"));
+        features.push("nvidia-driver");
+    }
+
+    for (name, dir, target) in images {
+        let source = match live_extension(name) {
+            Some(source) => source,
+            None => {
+                warn!("extension {name} is not on the live medium, skipping");
+                continue;
+            }
+        };
+        tokio::fs::create_dir_all(dir).await?;
+        let dest = std::path::Path::new(dir).join(format!("{target}_{version}.raw"));
+        tokio::fs::copy(&source, &dest).await?;
+        debug!("installed {}", dest.display());
+    }
+
+    for feature in features {
+        let dir = format!("/etc/sysupdate.d/{feature}.feature.d");
+        tokio::fs::create_dir_all(&dir).await?;
+        tokio::fs::write(format!("{dir}/50-freedesktop-dms.conf"), "[Feature]\nEnabled=yes\n").await?;
+    }
+
+    // Switch the live merge over to the installed copies, so the live medium
+    // can be detached (remove_loop) and removed.
+    for dir in ["/run/extensions", "/run/confexts"] {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.filter_map(|e| e.ok()) {
+                let target = std::fs::read_link(entry.path()).unwrap_or_default();
+                if target.starts_with(LIVE_EXTENSIONS) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+    for tool in ["systemd-sysext", "systemd-confext"] {
+        match Command::new(tool).arg("refresh").status().await {
+            Ok(status) if status.success() => (),
+            other => warn!("{tool} refresh failed: {other:?}"),
+        }
+    }
+    let _ = Command::new("umount").args(["--lazy", LIVE_EXTENSIONS]).status().await;
+    Ok(())
+}
+
+/// GPT partition UUID of a block device, via /dev/disk/by-partuuid.
+fn partition_uuid(device : &str) -> Option<String> {
+    let device = std::fs::canonicalize(device).ok()?;
+    std::fs::read_dir("/dev/disk/by-partuuid").ok()?
+        .filter_map(|e| e.ok())
+        .find(|e| std::fs::canonicalize(e.path()).ok().as_ref() == Some(&device))
+        .and_then(|e| e.file_name().into_string().ok())
+}
+
+async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool, nvidia : bool) -> Result<(), InstallerError> {
     let encrypt : String;
     let discard : String;
     let volume_name : String;
@@ -271,17 +392,33 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(), 
         policyref = "".to_string();
     }
 
+    let extra_copy_files = esp_extra_copy_files(nvidia);
     let mut esp = std::fs::File::create(path.join("10-esp.conf"))?;
-    esp.write_all(
+    esp.write_all(format!(
         "[Partition]\n\
          Type=esp\n\
          Format=vfat\n\
          CopyFiles=/usr/share/factory/efi:/\n\
          CopyFiles=/var/lib/gnomeos/installer-esp/EFI/Linux/gnomeos_%A.efi:/EFI/Linux/gnomeos_%A.efi\n\
+         {extra_copy_files}\
          CopyFiles=/var/lib/gnomeos/install-credentials:/loader/credentials\n\
          SizeMinBytes=500M\n\
          SizeMaxBytes=1G\n"
-    .as_bytes())?;
+    ).as_bytes())?;
+    // freedesktop-dms: CopyBlocks=auto resolves the block device behind /usr,
+    // which fails once sysexts are merged (/usr is then an overlayfs). Copy
+    // from the live medium's partitions instead (see 90-gnomeos-iso.rules).
+    // The partition UUIDs must be kept: usrhash= finds the usr and verity
+    // partitions through UUIDs derived from the root hash, and only
+    // CopyBlocks=auto carries them over by itself.
+    let copy_source = |link : &str| -> String {
+        match partition_uuid(link) {
+            Some(uuid) => format!("{link}\nUUID={uuid}"),
+            None => "auto".to_string(),
+        }
+    };
+    let verity_source = copy_source("/dev/gnomeos-installer/usr-verity");
+    let usr_source = copy_source("/dev/gnomeos-installer/usr");
     let mut verity_a = std::fs::File::create(path.join("20-usr-verity-A.conf"))?;
     verity_a.write_all(format!(
         "[Partition]\n\
@@ -290,7 +427,7 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(), 
          # verity for 4G, algo sha256, block size 512 and hash size 512 is 275M\n\
          SizeMinBytes=275M\n\
          SizeMaxBytes=275M\n\
-         CopyBlocks=auto\n"
+         CopyBlocks={verity_source}\n"
     ).as_bytes())?;
 
     let mut usr_a = std::fs::File::create(path.join("21-usr-A.conf"))?;
@@ -300,7 +437,7 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(), 
          Label=fdms_usr_%A\n\
          SizeMinBytes=4G\n\
          SizeMaxBytes=4G\n\
-         CopyBlocks=auto\n"
+         CopyBlocks={usr_source}\n"
     ).as_bytes())?;
 
     let mut verity_b = std::fs::File::create(path.join("30-usr-verity-B.conf"))?;
@@ -403,7 +540,8 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
     let repart_d = tempfile::tempdir()?;
     let repart_d_path = repart_d.path().to_str().ok_or(GenericInstallError::new("bad path for repart.d"))?;
 
-    write_repart_d(repart_d.path(), has_tpm2).await?;
+    let nvidia = has_nvidia_gpu();
+    write_repart_d(repart_d.path(), has_tpm2, nvidia).await?;
     debug!("generated repart.d configuration");
 
     let mut dry_run = Command::new("systemd-repart");
@@ -532,6 +670,9 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
 
         // FIXME: We need to wait for the disk partitions to propagate, otherwise we get weird errors.
         tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+
+        install_extensions(nvidia).await?;
+        debug!("installed extensions (nvidia: {nvidia})");
 
         try_join!(
             enable_efi(conn),

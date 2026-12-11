@@ -7,7 +7,12 @@ build-depends:
 - freedesktop-sdk.bst:components/dosfstools.bst
 - freedesktop-sdk.bst:components/mtools.bst
 - freedesktop-sdk.bst:components/util-linux.bst
+- freedesktop-sdk.bst:components/erofs-utils.bst
 - gnomeos/repart-config-iso.bst
+# freedesktop-dms: extensions shipped on the ISO (see 30-extensions.conf)
+- filename: gnomeos/snapd/image.bst
+  config:
+    location: '/sysroot/fdms-extensions'
 - filename: gnomeos/usr/image.bst
   config:
     location: '/usr-image'
@@ -21,6 +26,17 @@ build-depends:
   config:
     location: '/sysroot'
 
+(?):
+- arch == "x86_64":
+    build-depends:
+      (>):
+      - filename: gnomeos/nvidia-modules/image.bst
+        config:
+          location: '/sysroot/fdms-extensions'
+      - filename: gnomeos/nvidia-runtime/image.bst
+        config:
+          location: '/sysroot/fdms-extensions'
+
 variables:
   repart-seed: 9473a621-1617-4679-87e5-031afef28359
 
@@ -31,16 +47,28 @@ config:
     cp /usr/lib/repart.iso.d/*.conf definitions/
 
   - |
+    # freedesktop-dms: the installer copies the apparmor addon (always) and
+    # the nvidia addon (NVIDIA GPUs only) from here to the target's extra.d.
+    mkdir -p /sysroot/efi/fdms-addons
     for extra in /sysroot/efi/EFI/Linux/gnomeos_*.efi.extra.d/*; do
       case "${extra}" in
         */live.addon.efi)
           # Keep root=live:gnomeos
+          ;;
+        */apparmor.addon.efi)
+          # freedesktop-dms: AppArmor is on in the live session too (snapd)
+          cp "${extra}" /sysroot/efi/fdms-addons/
+          ;;
+        */nvidia.addon.efi)
+          # The live session detects NVIDIA itself (gnomeos-generator)
+          mv "${extra}" /sysroot/efi/fdms-addons/
           ;;
         *)
           rm -rf "${extra}"
           ;;
       esac
     done
+    ls -la /sysroot/fdms-extensions /sysroot/efi/fdms-addons
 
   - |
     # Let's make a removable media ESP. We need to remove the

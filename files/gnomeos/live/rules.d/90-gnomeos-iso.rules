@@ -6,5 +6,11 @@ ENV{DEVTYPE}!="partition", GOTO="gnomeos_iso_end"
 
 IMPORT{parent}="GNOMEOS_INSTALLER"
 ENV{GNOMEOS_INSTALLER}=="1", ENV{ID_PART_ENTRY_TYPE}=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b", SYMLINK+="gnomeos-installer/esp"
+# freedesktop-dms: snapd/nvidia sysexts shipped on the ISO (see fdms-live-extensions)
+ENV{GNOMEOS_INSTALLER}=="1", ENV{ID_PART_ENTRY_NAME}=="fdms-extensions", SYMLINK+="gnomeos-installer/extensions"
+# The installer copies /usr from these (CopyBlocks=auto cannot see through
+# the sysext overlay on /usr)
+ENV{GNOMEOS_INSTALLER}=="1", ENV{ID_PART_ENTRY_NAME}=="fdms_usr_v_*", SYMLINK+="gnomeos-installer/usr-verity", GOTO="gnomeos_iso_end"
+ENV{GNOMEOS_INSTALLER}=="1", ENV{ID_PART_ENTRY_NAME}=="fdms_usr_*", SYMLINK+="gnomeos-installer/usr"
 
 LABEL="gnomeos_iso_end"

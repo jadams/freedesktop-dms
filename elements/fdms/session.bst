@@ -26,6 +26,11 @@ config:
     # live ISO session (see fdms-live-setup.service)
     install -Dm0755 fdms-live-setup fdms-greetd -t "%{install-root}%{libexecdir}"
     install -Dm0644 fdms-live-setup.service -t "%{install-root}%{indep-libdir}/systemd/system"
+    # live ISO: merge the snapd/NVIDIA extensions from the ISO (see fdms-live-extensions)
+    install -Dm0755 fdms-live-extensions -t "%{install-root}%{libexecdir}"
+    install -Dm0644 fdms-live-extensions.service -t "%{install-root}%{indep-libdir}/systemd/system"
+    mkdir -p "%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants"
+    ln -s ../fdms-live-extensions.service "%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants/fdms-live-extensions.service"
     install -Dm0644 greetd-fdms-live.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/fdms-live.conf"
     # open the installer in the live session (see fdms-installer.service)
     install -Dm0644 fdms-installer.service -t "%{install-root}%{indep-libdir}/systemd/user"

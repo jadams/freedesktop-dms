@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <dirent.h>
 
 #include "kernel-cmdline.h"
 #include "kmsg.h"
@@ -158,6 +159,63 @@ static bool mark_live() {
                 return false;
         }
 
+        return true;
+}
+
+/*
+ * freedesktop-dms: the live ISO has no nvidia addon on its command line, so
+ * detect NVIDIA display controllers (vendor 0x10de, PCI class 0x03xxxx)
+ * directly. Generators run before udev coldplug, so blacklisting nouveau here
+ * still takes effect. fdms-live-extensions.service merges the NVIDIA sysexts
+ * when /run/gnomeos/nvidia-gpu exists, and the installer enables the
+ * nvidia-driver feature for it.
+ */
+static bool read_sysfs_line(const char *dir, const char *name, char *buf, size_t size) {
+        char path[512];
+        _cleanup_(fclosep) FILE* file = NULL;
+
+        snprintf(path, sizeof(path), "/sys/bus/pci/devices/%s/%s", dir, name);
+        file = fopen(path, "r");
+        if (!file)
+                return false;
+        if (!fgets(buf, size, file))
+                return false;
+        buf[strcspn(buf, "\n")] = '\0';
+        return true;
+}
+
+static bool has_nvidia_gpu(void) {
+        DIR *dir;
+        struct dirent *entry;
+        bool found = false;
+
+        dir = opendir("/sys/bus/pci/devices");
+        if (!dir)
+                return false;
+        while (!found && (entry = readdir(dir))) {
+                char vendor[32], class[32];
+
+                if (entry->d_name[0] == '.')
+                        continue;
+                if (!read_sysfs_line(entry->d_name, "vendor", vendor, sizeof(vendor)) ||
+                    !read_sysfs_line(entry->d_name, "class", class, sizeof(class)))
+                        continue;
+                if (strcmp(vendor, "0x10de") == 0 && strncmp(class, "0x03", 4) == 0)
+                        found = true;
+        }
+        closedir(dir);
+        return found;
+}
+
+static bool mark_nvidia_gpu(void) {
+        _cleanup_(closep) int fd = -EBADF;
+
+        mkdir("/run/gnomeos", 0777);
+        fd = open("/run/gnomeos/nvidia-gpu", O_CREAT|O_WRONLY|O_TRUNC, 0644);
+        if (fd < 0) {
+                kmsg(3, "Cannot create /run/gnomeos/nvidia-gpu: %s\n", STRERROR(errno));
+                return false;
+        }
         return true;
 }
 
@@ -353,6 +411,13 @@ int main(int argc, char *argv[]) {
         if (!is_safe && is_nvidia)
                 if (!handle_nvidia(argv[1]))
                                 return 1;
+
+        if (is_live && !is_safe && !is_nvidia && has_nvidia_gpu()) {
+                if (!handle_nvidia(argv[1]))
+                        return 1;
+                if (!mark_nvidia_gpu())
+                        return 1;
+        }
 
         return 0;
 }
