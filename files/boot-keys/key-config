@@ -1,8 +1,7 @@
-Key-Type: DSA
-Key-Length: 1024
-Subkey-Type: ELG-E
-Subkey-Length: 1024
-Name-Real: GNOME OS
+Key-Type: ECDSA
+Key-Curve: nistp384
+Key-Usage: sign
+Name-Real: freedesktop-dms
 Expire-Date: 0
 %no-protection
 %commit

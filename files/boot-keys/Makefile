@@ -42,28 +42,33 @@ system-tpm2-pcr-private.pem:
 	cp snakeoil/SECURE_BOOT_SYSTEM_TPM_PCR_KEY $@
 else
 # Also no IMPORT_MODE=local
-legacy-tpm2-pcr-private.pem:
-	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $@
-legacy-fstab-tpm2-pcr-private.pem:
-	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $@
-system-tpm2-pcr-private.pem:
-	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $@
+legacy-tpm2-pcr-private.pem legacy-fstab-tpm2-pcr-private.pem system-tpm2-pcr-private.pem:
+	openssl genpkey $(TPM_PCR_KEY_ALGO) -out $@
 endif
 
 legacy-tpm2-pcr-public.pem: legacy-tpm2-pcr-private.pem
-	openssl rsa -pubout -in $< -out $@
+	openssl pkey -pubout -in $< -out $@
 
 legacy-fstab-tpm2-pcr-public.pem: legacy-fstab-tpm2-pcr-private.pem
-	openssl rsa -pubout -in $< -out $@
+	openssl pkey -pubout -in $< -out $@
 
 system-tpm2-pcr-public.pem: system-tpm2-pcr-private.pem
-	openssl rsa -pubout -in $< -out $@
+	openssl pkey -pubout -in $< -out $@
 
 extra-db/.keep extra-kek/.keep:
 	[ -d $(dir $@) ] || mkdir -p $(dir $@)
 	touch $@
 
-KEY_ID=GNOME
+KEY_ID=freedesktop-dms
+# freedesktop-dms key strength (only used when generating new keys):
+# - UEFI firmware and shim only verify RSA; 4096 is the largest size that
+#   firmware commonly accepts.
+# - TPM PCR policy keys are loaded into the TPM, so the TPM must support the
+#   curve (P-384 is optional in the TPM 2.0 spec; check with
+#   `tpm2_getcap ecc-curves`). Use TPM_PCR_KEY_ALGO="-algorithm RSA -pkeyopt
+#   rsa_keygen_bits:2048" for TPMs without P-384.
+FIRMWARE_KEY_ALGO ?= rsa:4096
+TPM_PCR_KEY_ALGO ?= -algorithm EC -pkeyopt ec_paramgen_curve:P-384
 
 ifeq ($(IMPORT_MODE),import)
 %.crt:
@@ -110,8 +115,14 @@ generate-keys: VENDOR.der
 VENDOR.der: VENDOR.crt
 	openssl x509 -inform pem -outform der -in $< -out $@
 else
-%.crt %.key:
-	openssl req -new -x509 -newkey rsa:2048 -subj "/CN=$(KEY_ID) $(basename $(notdir $@)) key/" -keyout "$(basename $@).key" -out "$(basename $@).crt" -days 3650 -nodes -sha256
+# Verified by UEFI firmware (PK, KEK, DB) or by shim (VENDOR): RSA only.
+$(foreach KEY,PK PK_MIC KEK KEK_MIC DB VENDOR,$(KEY).crt $(KEY).key):
+	openssl req -new -x509 -newkey $(FIRMWARE_KEY_ALGO) -subj "/CN=$(KEY_ID) $(basename $(notdir $@)) key/" -keyout "$(basename $@).key" -out "$(basename $@).crt" -days 3650 -nodes -sha256
+
+# Verified by the kernel (module signatures, dm-verity root hash signatures
+# of sysexts), which has CONFIG_CRYPTO_ECDSA=y.
+MODULES.crt MODULES.key SYSEXT.crt SYSEXT.key:
+	openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -subj "/CN=$(KEY_ID) $(basename $(notdir $@)) key/" -keyout "$(basename $@).key" -out "$(basename $@).crt" -days 3650 -nodes -sha384
 endif
 
 private-key:
