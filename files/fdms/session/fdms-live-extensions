@@ -47,6 +47,11 @@ fi
 
 systemd-sysext refresh
 systemd-confext refresh
+# ldconfig.service already ran against the bare /usr; without this the NVIDIA
+# libraries (EGL, GBM, NVML, libnvidia-cfg for nvidia-persistenced) under
+# /usr/lib/x86_64-linux-gnu/GL/default/lib are not in ld.so.cache and niri
+# cannot bring up EGL on the GPU.
+ldconfig
 
 if "${nvidia}"; then
     # udev coldplug already ran (nouveau is blacklisted by the generator)
@@ -60,3 +65,15 @@ systemctl daemon-reload
 systemd-sysusers || true
 systemd-tmpfiles --create >/dev/null 2>&1 || true
 systemctl start --no-block apparmor.service snapd.apparmor.service snapd.socket || true
+
+if "${nvidia}"; then
+    # On an installed system the sysext is merged early and greetd pulls in
+    # nvidia-persistenced, which (as root) creates /dev/nvidiactl and
+    # /dev/nvidia0. Here greetd's job was queued before the merge, so do it
+    # ourselves: the compositor runs unprivileged and nvidia-modprobe is not
+    # setuid, so without these nodes niri cannot open the GPU.
+    nvidia-modprobe -c 0 -u || echo "nvidia-modprobe failed" >&2
+    udevadm settle --timeout=30 || true
+    timeout 60 systemctl start nvidia-persistenced.service || echo "nvidia-persistenced failed" >&2
+    ls -l /dev/nvidia* /dev/dri >&2 || true
+fi
