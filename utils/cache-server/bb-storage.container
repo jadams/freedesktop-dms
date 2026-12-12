@@ -1,0 +1,19 @@
+[Unit]
+Description=freedesktop-dms BuildStream cache (storage)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=ghcr.io/buildbarn/bb-storage:20261209T120734Z-66f3bda
+Network=host
+Volume=/var/lib/fdms-cache/config:/config:ro
+Volume=/var/lib/fdms-cache/pki:/pki:ro
+Volume=/var/lib/fdms-cache/storage:/storage
+Exec=/config/storage.jsonnet
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

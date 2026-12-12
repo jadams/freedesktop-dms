@@ -6,6 +6,9 @@
 #   FDMS_BOOT_KEYS      output of utils/export-ci-keys.sh
 #   OCI_S3_ACCESS_KEY   Oracle "Customer secret key" (S3 compatibility) id
 #   OCI_S3_SECRET_KEY   ... and its secret
+#   FDMS_CACHE_CLIENT   CA + CI client certificate for the artifact cache
+#                       (utils/cache-server/README.md); optional but without it
+#                       every run builds from scratch
 # Optional repository variables:
 #   FDMS_RUNNER         runner label, e.g. "self-hosted" (default ubuntu-24.04)
 #   KEEP_VERSIONS       sysupdate versions kept in the bucket (default 2)
@@ -85,6 +88,9 @@ jobs:
           fi
 
       - name: BuildStream configuration
+        env:
+          # utils/cache-server/README.md; without it every run builds from scratch
+          FDMS_CACHE_CLIENT: ${{ secrets.FDMS_CACHE_CLIENT }}
         run: |
           BST_CACHE="${BST_CACHE:-$HOME/.cache/buildstream}"
           mkdir -p "${BST_CACHE}"
@@ -102,18 +108,60 @@ jobs:
           logging:
             message-format: '[%{wallclock}][%{elapsed}][%{key}][%{element}] %{action} %{message}'
           EOF
+          mkdir -p "${RUNNER_TEMP}/fdms-cache"
+          if [ -n "${FDMS_CACHE_CLIENT}" ]; then
+            printf '%s' "${FDMS_CACHE_CLIENT}" | base64 -d | tar -xJf - -C "${RUNNER_TEMP}/fdms-cache"
+            chmod 600 "${RUNNER_TEMP}"/fdms-cache/*
+            for remote in "index 11002" "storage 11001"; do
+              set -- ${remote}
+              cat >> "${RUNNER_TEMP}/cache-servers" <<EOF
+            - url: https://129.80.160.37:$2
+              type: $1
+              push: true
+              auth:
+                server-cert: /root/.config/fdms-cache/ca.crt
+                client-cert: /root/.config/fdms-cache/client-ci.crt
+                client-key: /root/.config/fdms-cache/client-ci.key
+          EOF
+            done
+            { echo "artifacts:"; echo "  servers:"; cat "${RUNNER_TEMP}/cache-servers"; } >> "${RUNNER_TEMP}/buildstream.conf"
+          else
+            echo "::warning::FDMS_CACHE_CLIENT is not set; building without the shared artifact cache"
+          fi
+          # The images themselves are large, change every build and are
+          # published to the bucket, so they are built without pushing.
+          sed 's/push: true/push: false/' "${RUNNER_TEMP}/buildstream.conf" > "${RUNNER_TEMP}/buildstream-nopush.conf"
+          cat "${RUNNER_TEMP}/buildstream.conf"
           cat > "${RUNNER_TEMP}/bst" <<'EOF'
           #!/bin/bash
           exec docker run --rm --privileged --device /dev/fuse --network=host \
             -v "${GITHUB_WORKSPACE}:/pwd" -w /pwd \
             -v "${BST_CACHE}:/root/.cache/buildstream:rw" \
-            -v "${RUNNER_TEMP}/buildstream.conf:/root/.config/buildstream.conf:ro" \
+            -v "${RUNNER_TEMP}/${BST_CONFIG:-buildstream.conf}:/root/.config/buildstream.conf:ro" \
+            -v "${RUNNER_TEMP}/fdms-cache:/root/.config/fdms-cache:ro" \
             "${BST_IMAGE}" bst --colors "$@"
           EOF
           chmod +x "${RUNNER_TEMP}/bst"
           echo "${RUNNER_TEMP}" >> "$GITHUB_PATH"
 
+      - name: Build everything below the images (shared through the cache)
+        run: |
+          # The images, the UKI (it embeds the usr image's root hash) and
+          # everything built from them are left for the next steps.
+          targets=(gnome-build-meta.bst:gnomeos/update-images.bst)
+          if [ "${{ inputs.iso }}" = true ]; then
+            targets+=(gnome-build-meta.bst:gnomeos/live-image.bst)
+          fi
+          bst show --deps all --format '%{name}' "${targets[@]}" 2>/dev/null |
+            sed 's/\x1b\[[0-9;]*m//g' | grep '\.bst$' |
+            grep -vE '^gnome-build-meta\.bst:gnomeos/((.*/)?image|signed-boot|live-image)\.bst$|update-images' \
+            > "${RUNNER_TEMP}/deps.txt"
+          wc -l < "${RUNNER_TEMP}/deps.txt"
+          xargs -a "${RUNNER_TEMP}/deps.txt" bst build
+
       - name: Build sysupdate images
+        env:
+          BST_CONFIG: buildstream-nopush.conf
         run: |
           bst build gnome-build-meta.bst:gnomeos/update-images.bst
           bst artifact checkout --hardlinks gnome-build-meta.bst:gnomeos/update-images.bst --directory update-images
@@ -133,6 +181,8 @@ jobs:
 
       - name: Build installer ISO
         if: inputs.iso
+        env:
+          BST_CONFIG: buildstream-nopush.conf
         run: |
           bst build gnome-build-meta.bst:gnomeos/live-image.bst
           bst artifact checkout --hardlinks gnome-build-meta.bst:gnomeos/live-image.bst --directory iso

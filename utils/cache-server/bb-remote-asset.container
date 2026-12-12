@@ -1,0 +1,19 @@
+[Unit]
+Description=freedesktop-dms BuildStream cache (remote-asset)
+After=network-online.target bb-storage.service
+Wants=network-online.target bb-storage.service
+
+[Container]
+Image=ghcr.io/buildbarn/bb-remote-asset:20261209T003011Z-14fbab0
+Network=host
+Volume=/var/lib/fdms-cache/config:/config:ro
+Volume=/var/lib/fdms-cache/pki:/pki:ro
+Volume=/var/lib/fdms-cache/storage:/storage
+Exec=/config/remote-asset.jsonnet
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

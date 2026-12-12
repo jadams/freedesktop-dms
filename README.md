@@ -208,6 +208,15 @@ qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -m 8G -smp 4 \
 In LXD, Secure Boot has to be off (`-c boot.mode=uefi-nosecureboot`),
 because the ISO is signed with our own keys.
 
+## Artifact cache
+
+Built artifacts are shared between CI and local builds through a private
+Buildbarn cache on Oracle Cloud (`utils/cache-server/`, client certificates
+only). `just bst` uses it when `~/.config/fdms-cache/client-local.crt` exists
+(`utils/buildstream-cache.conf`); CI uses it through the `FDMS_CACHE_CLIENT`
+secret. With the cache, a push only rebuilds what changed, which keeps CI
+within GitHub's 6-hour job limit.
+
 ## Updates
 
 The `.transfer` files use `@sysupdate-url@`, filled from `sysupdate-url`

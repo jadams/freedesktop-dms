@@ -11,6 +11,13 @@ bst *ARGS:
     set -euo pipefail
     mkdir -p "$HOME/.cache/buildstream"
     touch "$HOME/.config/buildstream.conf"
+    # Shared artifact cache (utils/cache-server/README.md): used when the
+    # client certificate is in ~/.config/fdms-cache
+    cache=()
+    if [ -f "$HOME/.config/fdms-cache/client-local.crt" ]; then
+        cache=(-v "$HOME/.config/fdms-cache:/root/.config/fdms-cache:ro"
+               -v "$PWD/utils/buildstream-cache.conf:/root/.config/buildstream-cache.conf:ro")
+    fi
     podman run --rm $([ -t 0 ] && echo -it) \
         --privileged \
         --device /dev/fuse \
@@ -19,8 +26,11 @@ bst *ARGS:
         -v "{{base_dir}}":/pwd \
         -v "$HOME/.config/buildstream.conf:/root/.config/buildstream.conf" \
         -v "$HOME/.cache/buildstream:/root/.cache/buildstream:rw" \
+        "${cache[@]}" \
         -w /pwd \
-        "{{bst_image}}" bst --colors {{ARGS}}
+        "{{bst_image}}" bst --colors \
+        $([ ${#cache[@]} -gt 0 ] && echo --config /root/.config/buildstream-cache.conf) \
+        {{ARGS}}
 
 # Generate a fresh set of secure boot / module / sysext keys (never commit the .key files)
 generate-keys:
