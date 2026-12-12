@@ -1,0 +1,15 @@
+[Unit]
+Description=Merge the extensions shipped on the live medium
+ConditionKernelCommandLine=root=live:gnomeos
+ConditionKernelCommandLine=!gnomeos.safe-mode=1
+After=systemd-udev-trigger.service local-fs.target systemd-sysext.service systemd-confext.service
+Before=greetd.service display-manager.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/fdms-live-extensions
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

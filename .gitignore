@@ -1,0 +1,45 @@
+# Ignore Python local cache across repo
+**/__pycache__/
+
+# Ignore BuildStream local state
+.bst
+.bst2
+
+# Never commit project.refs
+project.refs
+
+# Produced by the gnomeos build scripts
+ostree-gpg/
+ostree-repo/
+
+**/*.DS_STORE
+logs/
+*.img
+*.raw
+
+# Ignore the default checkout directory
+checkout/
+
+overlay/gnome-build-meta/files/boot-keys/*.key
+overlay/gnome-build-meta/files/boot-keys/*.crt
+overlay/gnome-build-meta/files/boot-keys/*.pem
+overlay/gnome-build-meta/files/boot-keys/modules/*.crt
+overlay/gnome-build-meta/files/boot-keys/extra-db/*.crt
+overlay/gnome-build-meta/files/boot-keys/extra-db/*.owner
+overlay/gnome-build-meta/files/boot-keys/extra-db-mic/*.crt
+overlay/gnome-build-meta/files/boot-keys/extra-db-mic/*.owner
+overlay/gnome-build-meta/files/boot-keys/extra-db-mic/*.cer
+overlay/gnome-build-meta/files/boot-keys/extra-kek/*.crt
+overlay/gnome-build-meta/files/boot-keys/extra-kek/*.owner
+overlay/gnome-build-meta/files/boot-keys/extra-kek-mic/*.crt
+overlay/gnome-build-meta/files/boot-keys/extra-kek-mic/*.owner
+overlay/gnome-build-meta/files/boot-keys/extra-kek-mic/*.cer
+overlay/gnome-build-meta/files/boot-keys/import-pubring.gpg
+overlay/gnome-build-meta/files/boot-keys/import-pubring.pgp
+overlay/gnome-build-meta/files/boot-keys/private-key/
+overlay/gnome-build-meta/files/boot-keys/VENDOR.der
+current-secure-vm/
+secure-vm-repo/
+
+# freedesktop-dms: just recipes check out here
+/out/

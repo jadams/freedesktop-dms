@@ -1,0 +1,452 @@
+From 3ccf607df5677df1f0d587227b92fdd4ccc2e3c4 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 15:32:03 -0500
+Subject: [PATCH 1/7] Brand the OS as freedesktop-dms
+
+Replace the hard-coded GNOME OS identity with project variables (os-id,
+os-name) and use them everywhere the identity reaches the system:
+os-release, sysext/confext extension-release IDs, the shim/EFI directory,
+the dm-verity keyring path, the fwupd EFI directory and the ISO volume
+label and publisher. The usr partitions are labelled fdms_usr_* instead of
+gnomeos_usr_*.
+
+Element and file names (gnomeos/*, gnomeos.* kernel arguments) are kept
+to keep this patch small.
+---
+ elements/core-deps/fwupd.bst                           |  2 +-
+ elements/gnomeos-deps/shim.bst                         |  2 +-
+ elements/gnomeos/codecs-extra/layer.bst                |  4 ++--
+ elements/gnomeos/debug/layer.bst                       |  2 +-
+ elements/gnomeos/devel/layer.bst                       |  4 ++--
+ elements/gnomeos/initramfs/sysext-key.bst              |  2 +-
+ elements/gnomeos/live-image.bst                        |  4 ++--
+ elements/gnomeos/nvidia-modules/layer.bst              |  2 +-
+ elements/gnomeos/nvidia-runtime/layer.bst              |  2 +-
+ elements/gnomeos/signed-boot-common.bst                | 10 +++++-----
+ elements/gnomeos/snapd/layer.bst                       |  4 ++--
+ elements/gnomeos/usr/layer.bst                         |  2 +-
+ .../generate-initramfs/modules/50-sysext/module.sh     |  2 +-
+ files/gnomeos/live/rules.d/90-gnomeos-iso.rules        |  2 +-
+ files/gnomeos/live/rules.d/90-gnomeos-pab.rules        |  4 ++--
+ files/os-release/meson.build                           |  8 ++++----
+ files/os-release/os-release.sysupdate.in               |  8 +++-----
+ files/secure-repart-config/iso/20-usr-verity.conf      |  2 +-
+ files/secure-repart-config/iso/21-usr.conf             |  2 +-
+ files/secure-repart-config/main/20-usr-verity-A.conf   |  2 +-
+ files/secure-repart-config/main/21-usr-A.conf          |  2 +-
+ files/secure-repart-config/main/30-usr-verity-B.conf   |  2 +-
+ files/secure-repart-config/main/31-usr-B.conf          |  2 +-
+ files/secure-repart-config/mini/10-usr.conf            |  2 +-
+ files/secure-repart-config/mini/20-usr-verity.conf     |  2 +-
+ project.conf                                           |  5 ++++-
+ 26 files changed, 43 insertions(+), 42 deletions(-)
+
+diff --git a/elements/core-deps/fwupd.bst b/elements/core-deps/fwupd.bst
+index 8c3839cd7..25e9c6b30 100644
+--- a/elements/core-deps/fwupd.bst
++++ b/elements/core-deps/fwupd.bst
+@@ -51,7 +51,7 @@ variables:
+     -Dhsi=%{hsi_feature}
+     -Dvendor_ids_dir='%{datadir}/hwdata'
+     -Dumockdev_tests=disabled
+-    -Defi_os_dir=org.gnome.os
++    -Defi_os_dir=%{os-id}
+     -Dvalgrind=disabled
+ 
+   hsi_feature: 'disabled'
+diff --git a/elements/gnomeos-deps/shim.bst b/elements/gnomeos-deps/shim.bst
+index 7a0df70da..425627355 100644
+--- a/elements/gnomeos-deps/shim.bst
++++ b/elements/gnomeos-deps/shim.bst
+@@ -31,7 +31,7 @@ variables:
+ 
+   make-args: >-
+     DEFAULT_LOADER='\\EFI\\systemd\\systemd-boot%{efi-arch}.efi'
+-    EFIDIR=org.gnome.os
++    EFIDIR=%{os-id}
+     ESPROOTDIR=efi/
+     VENDOR_DB_FILE=boot-keys/VENDOR.esl
+ 
+diff --git a/elements/gnomeos/codecs-extra/layer.bst b/elements/gnomeos/codecs-extra/layer.bst
+index 14699394d..b0395a14e 100644
+--- a/elements/gnomeos/codecs-extra/layer.bst
++++ b/elements/gnomeos/codecs-extra/layer.bst
+@@ -42,7 +42,7 @@ config:
+     mkdir -p /output/usr/lib/extension-release.d
+     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
+     cat <<EOF >/output/usr/lib/extension-release.d/extension-release.codecs-extra_%{image-version}
+-    ID="org.gnome.os"
++    ID="%{os-id}"
+     VERSION_ID="${version_id}"
+     SYSEXT_LEVEL="%{image-version}"
+     GNOMEOS_COMMIT="%{commit}"
+@@ -63,7 +63,7 @@ config:
+     mkdir -p /output/etc/extension-release.d
+     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
+     cat <<EOF >/output/etc/extension-release.d/extension-release.codecs-extra_%{image-version}
+-    ID="org.gnome.os"
++    ID="%{os-id}"
+     VERSION_ID="${version_id}"
+     CONFEXT_LEVEL="%{image-version}"
+     GNOMEOS_COMMIT="%{commit}"
+diff --git a/elements/gnomeos/debug/layer.bst b/elements/gnomeos/debug/layer.bst
+index ead8ea6b8..28db241d3 100644
+--- a/elements/gnomeos/debug/layer.bst
++++ b/elements/gnomeos/debug/layer.bst
+@@ -33,7 +33,7 @@ config:
+ 
+     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
+     cat <<EOF >/sysroot/usr/lib/extension-release.d/extension-release.debug
+-    ID="org.gnome.os"
++    ID="%{os-id}"
+     VERSION_ID="${version_id}"
+     SYSEXT_LEVEL="%{image-version}"
+     GNOMEOS_COMMIT="%{commit}"
+diff --git a/elements/gnomeos/devel/layer.bst b/elements/gnomeos/devel/layer.bst
+index 49331c128..2948f0330 100644
+--- a/elements/gnomeos/devel/layer.bst
++++ b/elements/gnomeos/devel/layer.bst
+@@ -53,7 +53,7 @@ config:
+ 
+     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
+     cat <<EOF >/sysroot-devel/etc/extension-release.d/extension-release.devel_%{image-version}
+-    ID="org.gnome.os"
++    ID="%{os-id}"
+     VERSION_ID="${version_id}"
+     CONFEXT_LEVEL="%{image-version}"
+     GNOMEOS_COMMIT="%{commit}"
+@@ -78,7 +78,7 @@ config:
+ 
+     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
+     cat <<EOF >/sysroot-devel/usr/lib/extension-release.d/extension-release.devel_%{image-version}
+-    ID="org.gnome.os"
++    ID="%{os-id}"
+     VERSION_ID="${version_id}"
+     SYSEXT_LEVEL="%{image-version}"
+     GNOMEOS_COMMIT="%{commit}"
+diff --git a/elements/gnomeos/initramfs/sysext-key.bst b/elements/gnomeos/initramfs/sysext-key.bst
+index 71a2fb8ab..f027affa8 100644
+--- a/elements/gnomeos/initramfs/sysext-key.bst
++++ b/elements/gnomeos/initramfs/sysext-key.bst
+@@ -5,4 +5,4 @@ sources:
+   path: files/boot-keys/gnomeos-certificate.pem
+ 
+ config:
+-  target: '%{datadir}/voa/org.gnome.os/kernel-keyring/dm-verity/x509'
++  target: '%{datadir}/voa/%{os-id}/kernel-keyring/dm-verity/x509'
+diff --git a/elements/gnomeos/live-image.bst b/elements/gnomeos/live-image.bst
+index 460c842b4..73579d82b 100644
+--- a/elements/gnomeos/live-image.bst
++++ b/elements/gnomeos/live-image.bst
+@@ -48,7 +48,7 @@ config:
+     # https://github.com/rhboot/shim/blob/main/README.fallback
+ 
+     # BOOT/BOOTX64.EFI will boot instead
+-    rm -rf /sysroot/efi/EFI/org.gnome.os
++    rm -rf /sysroot/efi/EFI/%{os-id}
+     # We build shim only for x86_64 and aarch64
+     case "%{arch}" in
+       x86_64|aarch64)
+@@ -87,7 +87,7 @@ config:
+         --el-torito=yes \
+         --el-torito-volume="%{installer-volume-id}" \
+         --el-torito-system=LINUX \
+-        --el-torito-publisher=GNOME \
++        --el-torito-publisher=%{os-name} \
+         --sector-size=512 \
+         --definitions=definitions \
+         --empty=create \
+diff --git a/elements/gnomeos/nvidia-modules/layer.bst b/elements/gnomeos/nvidia-modules/layer.bst
+index 022d79b2a..856c94431 100644
+--- a/elements/gnomeos/nvidia-modules/layer.bst
++++ b/elements/gnomeos/nvidia-modules/layer.bst
+@@ -32,7 +32,7 @@ config:
+         ;;
+     esac
+     cat <<EOF >sysroot-nvidia-modules/usr/lib/extension-release.d/extension-release.nvidia-modules_%{image-version}
+-    ID=org.gnome.os
++    ID=%{os-id}
+     VERSION_ID=${version_id}
+     SYSEXT_LEVEL=%{image-version}
+     SYSEXT_SCOPE=initrd system
+diff --git a/elements/gnomeos/nvidia-runtime/layer.bst b/elements/gnomeos/nvidia-runtime/layer.bst
+index 8e663853f..ad4522f8c 100644
+--- a/elements/gnomeos/nvidia-runtime/layer.bst
++++ b/elements/gnomeos/nvidia-runtime/layer.bst
+@@ -56,7 +56,7 @@ config:
+ 
+     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
+     cat <<EOF >/sysroot-nvidia-runtime/usr/lib/extension-release.d/extension-release.nvidia-runtime_%{image-version}
+-    ID="org.gnome.os"
++    ID="%{os-id}"
+     VERSION_ID="${version_id}"
+     SYSEXT_LEVEL="%{image-version}"
+     GNOMEOS_COMMIT="%{commit}"
+diff --git a/elements/gnomeos/signed-boot-common.bst b/elements/gnomeos/signed-boot-common.bst
+index 75294ee12..92af6a7f5 100644
+--- a/elements/gnomeos/signed-boot-common.bst
++++ b/elements/gnomeos/signed-boot-common.bst
+@@ -51,15 +51,15 @@ config:
+   - |
+     case '%{arch}' in
+       x86_64|aarch64)
+-        sbsign --key DB.key --cert DB.crt --output "%{install-root}/efi/EFI/org.gnome.os/shim%{efi-arch}.efi" "/efi/EFI/org.gnome.os/shim%{efi-arch}.efi"
+-        sbsign --key DB.key --cert DB.crt --output "%{install-root}/efi/EFI/org.gnome.os/mm%{efi-arch}.efi" "/efi/EFI/org.gnome.os/mm%{efi-arch}.efi"
++        sbsign --key DB.key --cert DB.crt --output "%{install-root}/efi/EFI/%{os-id}/shim%{efi-arch}.efi" "/efi/EFI/%{os-id}/shim%{efi-arch}.efi"
++        sbsign --key DB.key --cert DB.crt --output "%{install-root}/efi/EFI/%{os-id}/mm%{efi-arch}.efi" "/efi/EFI/%{os-id}/mm%{efi-arch}.efi"
+         sbsign --key DB.key --cert DB.crt --output "%{install-root}/efi/EFI/BOOT/fb%{efi-arch}.efi" "/efi/EFI/BOOT/fb%{efi-arch}.efi"
+-        cp "%{install-root}/efi/EFI/org.gnome.os/mm%{efi-arch}.efi" "%{install-root}/efi/EFI/BOOT/mm%{efi-arch}.efi"
+-        cp "%{install-root}/efi/EFI/org.gnome.os/shim%{efi-arch}.efi" "%{install-root}/efi/EFI/BOOT/BOOT$(echo "%{efi-arch}" | tr a-z A-Z).EFI"
++        cp "%{install-root}/efi/EFI/%{os-id}/mm%{efi-arch}.efi" "%{install-root}/efi/EFI/BOOT/mm%{efi-arch}.efi"
++        cp "%{install-root}/efi/EFI/%{os-id}/shim%{efi-arch}.efi" "%{install-root}/efi/EFI/BOOT/BOOT$(echo "%{efi-arch}" | tr a-z A-Z).EFI"
+         ;;
+       *)
+         # Verify we are in a case without shim
+-        ! [ -d "%{install-root}/efi/EFI/org.gnome.os ]
++        ! [ -d "%{install-root}/efi/EFI/%{os-id} ]
+         ! [ -d "%{install-root}/efi/EFI/BOOT ]
+         # Use systemd boot as fallback loader
+         mkdir -p "%{install-root}/efi/EFI/BOOT"
+diff --git a/elements/gnomeos/snapd/layer.bst b/elements/gnomeos/snapd/layer.bst
+index ee8412081..85b9f21de 100644
+--- a/elements/gnomeos/snapd/layer.bst
++++ b/elements/gnomeos/snapd/layer.bst
+@@ -53,7 +53,7 @@ config:
+ 
+     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
+     cat <<EOF >/sysroot-snapd/usr/lib/extension-release.d/extension-release.snapd_%{image-version}
+-    ID="org.gnome.os"
++    ID="%{os-id}"
+     VERSION_ID="${version_id}"
+     SYSEXT_LEVEL="%{image-version}"
+     GNOMEOS_COMMIT="%{commit}"
+@@ -74,7 +74,7 @@ config:
+ 
+     commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
+     cat <<EOF >/sysroot-snapd/etc/extension-release.d/extension-release.snapd_%{image-version}
+-    ID="org.gnome.os"
++    ID="%{os-id}"
+     VERSION_ID="${version_id}"
+     CONFEXT_LEVEL="%{image-version}"
+     GNOMEOS_COMMIT="%{commit}"
+diff --git a/elements/gnomeos/usr/layer.bst b/elements/gnomeos/usr/layer.bst
+index b5e8675e5..1c85af2de 100644
+--- a/elements/gnomeos/usr/layer.bst
++++ b/elements/gnomeos/usr/layer.bst
+@@ -83,7 +83,7 @@ config:
+     mv -T /sysroot/etc /sysroot/usr/lib/confexts/gnomeos-base-config/etc
+     mkdir -p /sysroot/usr/lib/confexts/gnomeos-base-config/etc/extension-release.d
+     cat <<EOF >/sysroot/usr/lib/confexts/gnomeos-base-config/etc/extension-release.d/extension-release.gnomeos-base-config
+-    ID="org.gnome.os"
++    ID="%{os-id}"
+     CONFEXT_LEVEL="%{image-version}"
+     EOF
+ 
+diff --git a/files/gnomeos/generate-initramfs/modules/50-sysext/module.sh b/files/gnomeos/generate-initramfs/modules/50-sysext/module.sh
+index a0c8d4ccf..7b121da6c 100644
+--- a/files/gnomeos/generate-initramfs/modules/50-sysext/module.sh
++++ b/files/gnomeos/generate-initramfs/modules/50-sysext/module.sh
+@@ -1,3 +1,3 @@
+ install() {
+-    install_files /usr/share/voa/org.gnome.os/kernel-keyring/dm-verity/x509/gnomeos-certificate.pem
++    install_files /usr/share/voa/freedesktop-dms/kernel-keyring/dm-verity/x509/gnomeos-certificate.pem
+ }
+diff --git a/files/gnomeos/live/rules.d/90-gnomeos-iso.rules b/files/gnomeos/live/rules.d/90-gnomeos-iso.rules
+index b759ba9ad..39b9e16c6 100644
+--- a/files/gnomeos/live/rules.d/90-gnomeos-iso.rules
++++ b/files/gnomeos/live/rules.d/90-gnomeos-iso.rules
+@@ -1,6 +1,6 @@
+ SUBSYSTEM!="block", GOTO="gnomeos_iso_end"
+ 
+-KERNEL!="sr*", ENV{ID_FS_PUBLISHER_ID}=="GNOME", ENV{ID_FS_LABEL}=="GNOME-OS-*", SYMLINK+="gnomeos-installer/gpt", ENV{GNOMEOS_INSTALLER}="1"
++KERNEL!="sr*", ENV{ID_FS_PUBLISHER_ID}=="freedesktop-dms", ENV{ID_FS_LABEL}=="FDMS-*", SYMLINK+="gnomeos-installer/gpt", ENV{GNOMEOS_INSTALLER}="1"
+ 
+ ENV{DEVTYPE}!="partition", GOTO="gnomeos_iso_end"
+ 
+diff --git a/files/gnomeos/live/rules.d/90-gnomeos-pab.rules b/files/gnomeos/live/rules.d/90-gnomeos-pab.rules
+index d88651b3f..94638c488 100644
+--- a/files/gnomeos/live/rules.d/90-gnomeos-pab.rules
++++ b/files/gnomeos/live/rules.d/90-gnomeos-pab.rules
+@@ -9,8 +9,8 @@ IMPORT{parent}="GNOMEOS_PAB_INSTALL"
+ ENV{GNOMEOS_PAB_INSTALL}!="1", GOTO="gnomeos_pab_end"
+ 
+ TAG+="systemd"
+-ENV{ID_FS_TYPE}=="DM_verity_hash", , ENV{ID_PART_ENTRY_NAME}=="gnomeos_usr_v_*", SYMLINK+="gnomeos-pab-install/verity"
+-ENV{ID_FS_TYPE}=="squashfs|erofs", ENV{ID_PART_ENTRY_NAME}=="gnomeos_usr_*", SYMLINK+="gnomeos-pab-install/usr"
++ENV{ID_FS_TYPE}=="DM_verity_hash", , ENV{ID_PART_ENTRY_NAME}=="fdms_usr_v_*", SYMLINK+="gnomeos-pab-install/verity"
++ENV{ID_FS_TYPE}=="squashfs|erofs", ENV{ID_PART_ENTRY_NAME}=="fdms_usr_*", SYMLINK+="gnomeos-pab-install/usr"
+ ENV{ID_FS_TYPE}=="crypto_LUKS", ENV{ID_PART_ENTRY_NAME}=="root", SYMLINK+="gnomeos-pab-install/root-luks"
+ ENV{ID_PART_ENTRY_TYPE}=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b", SYMLINK+="gnomeos-pab-install/esp"
+ 
+diff --git a/files/os-release/meson.build b/files/os-release/meson.build
+index dc9ebc911..025de3c74 100644
+--- a/files/os-release/meson.build
++++ b/files/os-release/meson.build
+@@ -10,9 +10,9 @@ conf_data = configuration_data({
+ })
+ 
+ if get_option('mode') == 'sysupdate'
+-    commits_url = 'https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/' + get_option('commit')
++    commits_url = 'https://github.com/jadams/freedesktop-dms/commits/' + get_option('commit')
+ 
+-    conf_data.set('ISSUE_NAME', 'GNOME OS')
++    conf_data.set('ISSUE_NAME', 'freedesktop-dms')
+     conf_data.set('VARIANT_ID', get_option('variant'))
+     conf_data.set('IMAGE_VERSION', get_option('image-version'))
+     conf_data.set('GNOMEOS_COMMIT', get_option('commit'))
+@@ -20,10 +20,10 @@ if get_option('mode') == 'sysupdate'
+     conf_data.set('GNOMEOS_COMMITS_URL', commits_url)
+     if get_option('variant') == 'devel'
+       conf_data.set('VARIANT', 'Development')
+-      conf_data.set('FULL_NAME', 'GNOME OS Development')
++      conf_data.set('FULL_NAME', 'freedesktop-dms Development')
+     elif get_option('variant') == 'user'
+       conf_data.set('VARIANT', 'User')
+-      conf_data.set('FULL_NAME', 'GNOME OS')
++      conf_data.set('FULL_NAME', 'freedesktop-dms')
+     endif
+ 
+     configure_file(
+diff --git a/files/os-release/os-release.sysupdate.in b/files/os-release/os-release.sysupdate.in
+index 6a8cfab0d..58f92a224 100644
+--- a/files/os-release/os-release.sysupdate.in
++++ b/files/os-release/os-release.sysupdate.in
+@@ -1,18 +1,16 @@
+-NAME="GNOME OS"
++NAME="freedesktop-dms"
+ VERSION="@SDK_BRANCH@"
+ VERSION_ID="@SDK_BRANCH@"
+-ID="org.gnome.os"
++ID="freedesktop-dms"
+ ID_LIKE="org.freedesktop.platform"
+ PRETTY_NAME="@FULL_NAME@ @SDK_BRANCH@"
+-BUG_REPORT_URL="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/issues/new"
+-HOME_URL="https://www.gnome.org/"
+ VARIANT="@VARIANT@ (sysupdate)"
+ VARIANT_ID="su-@VARIANT_ID@"
+ IMAGE_VERSION="@IMAGE_VERSION@"
+ SYSEXT_LEVEL="@IMAGE_VERSION@"
+ CONFEXT_LEVEL="@IMAGE_VERSION@"
+ IMAGE_ID="@VARIANT_ID@"
+-DEFAULT_HOSTNAME="gnomeos-????-????"
++DEFAULT_HOSTNAME="fdms-????-????"
+ GNOMEOS_COMMIT="@GNOMEOS_COMMIT@"
+ GNOMEOS_COMMIT_DATE="@GNOMEOS_COMMIT_DATE@"
+ GNOMEOS_COMMITS_URL="@GNOMEOS_COMMITS_URL@"
+diff --git a/files/secure-repart-config/iso/20-usr-verity.conf b/files/secure-repart-config/iso/20-usr-verity.conf
+index 75419eefb..a4a295c81 100644
+--- a/files/secure-repart-config/iso/20-usr-verity.conf
++++ b/files/secure-repart-config/iso/20-usr-verity.conf
+@@ -1,5 +1,5 @@
+ [Partition]
+ Type=usr-verity
+-Label=gnomeos_usr_v_%A
++Label=fdms_usr_v_%A
+ CopyBlocks=/mini.usr-verity.raw
+ SplitName=usr-verity
+diff --git a/files/secure-repart-config/iso/21-usr.conf b/files/secure-repart-config/iso/21-usr.conf
+index 656f9706f..55c59d8bf 100644
+--- a/files/secure-repart-config/iso/21-usr.conf
++++ b/files/secure-repart-config/iso/21-usr.conf
+@@ -1,5 +1,5 @@
+ [Partition]
+ Type=usr
+-Label=gnomeos_usr_%A
++Label=fdms_usr_%A
+ CopyBlocks=/mini.usr.raw
+ SplitName=usr
+diff --git a/files/secure-repart-config/main/20-usr-verity-A.conf b/files/secure-repart-config/main/20-usr-verity-A.conf
+index 8d288a11b..e49fa7cdd 100644
+--- a/files/secure-repart-config/main/20-usr-verity-A.conf
++++ b/files/secure-repart-config/main/20-usr-verity-A.conf
+@@ -1,6 +1,6 @@
+ [Partition]
+ Type=usr-verity
+-Label=gnomeos_usr_v_%A
++Label=fdms_usr_v_%A
+ # verity for 4G, algo sha256, block size 512 and hash size 512 is 275M
+ SizeMinBytes=275M
+ SizeMaxBytes=275M
+diff --git a/files/secure-repart-config/main/21-usr-A.conf b/files/secure-repart-config/main/21-usr-A.conf
+index 5ac56d77e..d0b8a01df 100644
+--- a/files/secure-repart-config/main/21-usr-A.conf
++++ b/files/secure-repart-config/main/21-usr-A.conf
+@@ -1,6 +1,6 @@
+ [Partition]
+ Type=usr
+-Label=gnomeos_usr_%A
++Label=fdms_usr_%A
+ SizeMinBytes=4G
+ SizeMaxBytes=4G
+ SplitName=usr
+diff --git a/files/secure-repart-config/main/30-usr-verity-B.conf b/files/secure-repart-config/main/30-usr-verity-B.conf
+index 82435dddb..274ff474c 100644
+--- a/files/secure-repart-config/main/30-usr-verity-B.conf
++++ b/files/secure-repart-config/main/30-usr-verity-B.conf
+@@ -1,6 +1,6 @@
+ [Partition]
+ Type=usr-verity
+-Label=gnomeos_usr_v_empty
++Label=fdms_usr_v_empty
+ # verity for 4G, algo sha256, block size 512 and hash size 512 is 275M
+ SizeMinBytes=275M
+ SizeMaxBytes=275M
+diff --git a/files/secure-repart-config/main/31-usr-B.conf b/files/secure-repart-config/main/31-usr-B.conf
+index b7987c155..3b210ec26 100644
+--- a/files/secure-repart-config/main/31-usr-B.conf
++++ b/files/secure-repart-config/main/31-usr-B.conf
+@@ -1,5 +1,5 @@
+ [Partition]
+ Type=usr
+-Label=gnomeos_usr_empty
++Label=fdms_usr_empty
+ SizeMinBytes=4G
+ SizeMaxBytes=4G
+diff --git a/files/secure-repart-config/mini/10-usr.conf b/files/secure-repart-config/mini/10-usr.conf
+index 9bf6448bf..26d3eff31 100644
+--- a/files/secure-repart-config/mini/10-usr.conf
++++ b/files/secure-repart-config/mini/10-usr.conf
+@@ -1,6 +1,6 @@
+ [Partition]
+ Type=usr
+-Label=gnomeos_usr_%A
++Label=fdms_usr_%A
+ Verity=data
+ VerityMatchKey=usr
+ CopyFiles=/usr:/
+diff --git a/files/secure-repart-config/mini/20-usr-verity.conf b/files/secure-repart-config/mini/20-usr-verity.conf
+index 78ecc6ac0..07fdd3509 100644
+--- a/files/secure-repart-config/mini/20-usr-verity.conf
++++ b/files/secure-repart-config/mini/20-usr-verity.conf
+@@ -1,6 +1,6 @@
+ [Partition]
+ Type=usr-verity
+-Label=gnomeos_usr_v_%A
++Label=fdms_usr_v_%A
+ Verity=hash
+ VerityMatchKey=usr
+ SplitName=usr-verity
+diff --git a/project.conf b/project.conf
+index 6dc03a951..9cc5d9cfc 100644
+--- a/project.conf
++++ b/project.conf
+@@ -225,12 +225,15 @@ split-rules:
+ variables:
+   branch: master
+   branch-nice-name: Nightly #Should be %{branch} if not master
+-  installer-volume-id: "GNOME-OS-%{branch-nice-name}-%{arch}"
++  installer-volume-id: "FDMS-%{branch-nice-name}-%{arch}"
+   qualifier: ''
+   flatpak-branch: '%{branch}%{qualifier}'
+   # should be nightly in master, gnome-xx when released
+   # update to the next version once it becomes oldstable
+   sysupdate-branch: nightly
++  # freedesktop-dms identity
++  os-id: freedesktop-dms
++  os-name: freedesktop-dms
+   runstatedir: "/run"
+ 
+   efi-arch: ''
+-- 
+2.56.1
+

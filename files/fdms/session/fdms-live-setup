@@ -1,0 +1,25 @@
+#!/bin/sh
+# freedesktop-dms: see fdms-live-setup.service
+set -eu
+
+if ! getent passwd live >/dev/null; then
+    useradd --create-home --comment "Live User" --groups wheel live
+    passwd --delete live
+fi
+
+mkdir -p /run/greetd
+cat >/run/greetd/live.toml <<TOML
+[general]
+service = "greetd-spawn"
+
+[terminal]
+vt = 1
+
+[initial_session]
+user = "live"
+command = "niri-session"
+
+[default_session]
+user = "greeter"
+command = "/usr/bin/dms-greeter --command niri"
+TOML

@@ -1,0 +1,79 @@
+#!/bin/bash
+# freedesktop-dms: merge the sysexts/confexts shipped on the live ISO's
+# fdms-extensions partition: snapd (with AppArmor) always, the NVIDIA driver
+# when gnomeos-generator found an NVIDIA GPU (/run/gnomeos/nvidia-gpu).
+# The images stay on the ISO; /run/extensions and /run/confexts only hold
+# symlinks. The installer copies them to the target (see installer-daemon).
+set -euo pipefail
+
+dev=/dev/gnomeos-installer/extensions
+mnt=/run/fdms/live-extensions
+
+if ! udevadm wait --timeout=60 "${dev}"; then
+    echo "No extensions partition on the live medium, skipping." >&2
+    exit 0
+fi
+
+mkdir -p "${mnt}"
+mountpoint -q "${mnt}" || mount -t erofs -o ro,nodev,nosuid "${dev}" "${mnt}"
+
+. /usr/lib/os-release
+version="${IMAGE_VERSION}"
+case "$(uname -m)" in
+    x86_64) arch=x86-64 ;;
+    aarch64) arch=arm64 ;;
+    *) arch="$(uname -m)" ;;
+esac
+
+link() {
+    # $1: image on the ISO, $2: directory, $3: link name (as sysupdate names it)
+    if [ -e "${mnt}/$1" ]; then
+        mkdir -p "$2"
+        ln -sfn "${mnt}/$1" "$2/$3"
+    else
+        echo "Missing ${mnt}/$1" >&2
+    fi
+}
+
+link "snapd-${arch}_${version}.raw" /run/extensions "snapd_${version}.raw"
+link "snapd-confext-${arch}_${version}.raw" /run/confexts "snapd_${version}.raw"
+
+nvidia=false
+if [ -e /run/gnomeos/nvidia-gpu ]; then
+    nvidia=true
+    link "nvidia-modules-${arch}_${version}.raw" /run/extensions "nvidia-modules_${version}.raw"
+    link "nvidia-runtime-${arch}_${version}.raw" /run/extensions "nvidia-runtime_${version}.raw"
+fi
+
+systemd-sysext refresh
+systemd-confext refresh
+# ldconfig.service already ran against the bare /usr; without this the NVIDIA
+# libraries (EGL, GBM, NVML, libnvidia-cfg for nvidia-persistenced) under
+# /usr/lib/x86_64-linux-gnu/GL/default/lib are not in ld.so.cache and niri
+# cannot bring up EGL on the GPU.
+ldconfig
+
+if "${nvidia}"; then
+    # udev coldplug already ran (nouveau is blacklisted by the generator)
+    modprobe nvidia_drm || echo "Loading nvidia_drm failed" >&2
+fi
+
+# The images were merged after early boot: load their units, users and
+# tmpfiles (snap-confine's AppArmor profile needs /var/lib/snapd/apparmor),
+# then start what they would have pulled in.
+systemctl daemon-reload
+systemd-sysusers || true
+systemd-tmpfiles --create >/dev/null 2>&1 || true
+systemctl start --no-block apparmor.service snapd.apparmor.service snapd.socket || true
+
+if "${nvidia}"; then
+    # On an installed system the sysext is merged early and greetd pulls in
+    # nvidia-persistenced, which (as root) creates /dev/nvidiactl and
+    # /dev/nvidia0. Here greetd's job was queued before the merge, so do it
+    # ourselves: the compositor runs unprivileged and nvidia-modprobe is not
+    # setuid, so without these nodes niri cannot open the GPU.
+    nvidia-modprobe -c 0 -u || echo "nvidia-modprobe failed" >&2
+    udevadm settle --timeout=30 || true
+    timeout 60 systemctl start nvidia-persistenced.service || echo "nvidia-persistenced failed" >&2
+    ls -l /dev/nvidia* /dev/dri >&2 || true
+fi

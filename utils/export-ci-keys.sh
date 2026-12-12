@@ -1,0 +1,47 @@
+#!/bin/bash
+# freedesktop-dms: generate this distro's own signing keys (if the local ones
+# are still GNOME's public snakeoil keys) and pack everything CI needs into a
+# single base64 blob for the FDMS_BOOT_KEYS GitHub Actions secret.
+#
+#   utils/export-ci-keys.sh > fdms-boot-keys.b64
+#   # GitHub → Settings → Secrets and variables → Actions → New repository
+#   # secret: name FDMS_BOOT_KEYS, value = contents of fdms-boot-keys.b64
+#   shred -u fdms-boot-keys.b64
+#
+# The keys stay in overlay/gnome-build-meta/files/boot-keys (gitignored) so local builds sign with the
+# same keys as CI. Back that directory up somewhere offline: losing it means
+# installed systems can no longer verify updates.
+set -euo pipefail
+
+cd "$(dirname "$0")/../overlay/gnome-build-meta/files/boot-keys"
+
+if [ ! -f DB.crt ] || cmp -s DB.crt snakeoil/SECURE_BOOT_DB_CRT; then
+    echo "Generating new keys in overlay/gnome-build-meta/files/boot-keys (replacing snakeoil keys)" >&2
+    make clean >/dev/null
+    make generate-keys >&2
+fi
+
+if cmp -s DB.crt snakeoil/SECURE_BOOT_DB_CRT; then
+    echo "DB.crt is still the snakeoil key, refusing to export" >&2
+    exit 1
+fi
+
+files=(
+    ./*.key ./*.crt ./*.pem import-pubring.pgp
+    modules/linux-module-cert.crt
+    extra-db extra-kek
+    private-key/pubring.kbx private-key/trustdb.gpg private-key/gpg.conf
+    private-key/private-keys-v1.d
+)
+for f in "${files[@]}"; do
+    [ -e "$f" ] || { echo "missing $f" >&2; exit 1; }
+done
+
+blob=$(tar --sort=name -cJf - "${files[@]}" | base64 -w0)
+size=${#blob}
+echo "FDMS_BOOT_KEYS is ${size} bytes (GitHub limit: 49152)" >&2
+if [ "${size}" -ge 49152 ]; then
+    echo "too large for a GitHub secret" >&2
+    exit 1
+fi
+printf '%s\n' "${blob}"

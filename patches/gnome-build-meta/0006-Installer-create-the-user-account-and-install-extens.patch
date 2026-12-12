@@ -1,0 +1,805 @@
+From f7b1eb6a3a6c5c08e59808c564651b371f40dbff Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 15:32:03 -0500
+Subject: [PATCH 6/7] Installer: create the user account and install extensions
+
+GNOME OS leaves account creation to gnome-initial-setup, which is not part
+of freedesktop-dms. Add an account page (full name, user name, password)
+and create the user on the installed root.
+
+Also copy the extensions shipped on the ISO to the target and enable their
+sysupdate features, copy the apparmor/nvidia UKI addons, keep the usr
+partition UUIDs (usrhash relies on them) and rebrand the installer.
+---
+ .../live/proto-installer/account-page.ui      |  73 +++++
+ .../live/proto-installer/daemon/main.rs       | 290 ++++++++++++++++--
+ .../live/proto-installer/erase-disk.ui        |   2 +-
+ .../live/proto-installer/gresources.xml       |   1 +
+ .../live/proto-installer/install-or-live.ui   |   6 +-
+ .../live/proto-installer/installer-window.ui  |   2 +-
+ .../gnomeos/live/proto-installer/installer.py | 104 ++++++-
+ .../org.gnome.Installer-autostart.desktop.in  |   4 +-
+ .../org.gnome.Installer.desktop.in            |   7 +-
+ .../org.gnome.Installer1.policy               |   6 +-
+ 10 files changed, 454 insertions(+), 41 deletions(-)
+ create mode 100644 files/gnomeos/live/proto-installer/account-page.ui
+
+diff --git a/files/gnomeos/live/proto-installer/account-page.ui b/files/gnomeos/live/proto-installer/account-page.ui
+new file mode 100644
+index 000000000..d0c7eb1a9
+--- /dev/null
++++ b/files/gnomeos/live/proto-installer/account-page.ui
+@@ -0,0 +1,73 @@
++<?xml version='1.0' encoding='UTF-8'?>
++<!-- freedesktop-dms: first user account, created by the installer daemon
++     (GNOME OS uses gnome-initial-setup for this). -->
++<interface>
++  <requires lib="gtk" version="4.12"/>
++  <requires lib="libadwaita" version="1.4"/>
++  <template class="AccountPage" parent="AdwNavigationPage">
++    <property name="title" translatable="yes">Create your account</property>
++    <property name="child">
++      <object class="AdwStatusPage">
++        <property name="icon-name">avatar-default-symbolic</property>
++        <property name="title" translatable="yes">Create your account</property>
++        <property name="description" translatable="yes">This account can administer the installed system.</property>
++        <property name="child">
++          <object class="AdwClamp">
++            <property name="maximum-size">400</property>
++            <property name="child">
++              <object class="GtkBox">
++                <property name="orientation">vertical</property>
++                <property name="spacing">18</property>
++                <child>
++                  <object class="AdwPreferencesGroup">
++                    <child>
++                      <object class="AdwEntryRow" id="FullName">
++                        <property name="title" translatable="yes">Full name</property>
++                      </object>
++                    </child>
++                    <child>
++                      <object class="AdwEntryRow" id="Username">
++                        <property name="title" translatable="yes">Username</property>
++                      </object>
++                    </child>
++                    <child>
++                      <object class="AdwPasswordEntryRow" id="Password">
++                        <property name="title" translatable="yes">Password</property>
++                      </object>
++                    </child>
++                    <child>
++                      <object class="AdwPasswordEntryRow" id="Confirm">
++                        <property name="title" translatable="yes">Confirm password</property>
++                      </object>
++                    </child>
++                  </object>
++                </child>
++                <child>
++                  <object class="GtkLabel" id="ErrorLabel">
++                    <property name="wrap">True</property>
++                    <property name="visible">False</property>
++                    <style>
++                      <class name="error"/>
++                    </style>
++                  </object>
++                </child>
++                <child>
++                  <object class="GtkButton" id="NextButton">
++                    <property name="label" translatable="yes">Next</property>
++                    <property name="halign">center</property>
++                    <property name="sensitive">False</property>
++                    <signal name="clicked" handler="clicked_next"/>
++                    <style>
++                      <class name="pill"/>
++                      <class name="suggested-action"/>
++                    </style>
++                  </object>
++                </child>
++              </object>
++            </property>
++          </object>
++        </property>
++      </object>
++    </property>
++  </template>
++</interface>
+diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
+index aae9b34b3..5574bc7a7 100644
+--- a/files/gnomeos/live/proto-installer/daemon/main.rs
++++ b/files/gnomeos/live/proto-installer/daemon/main.rs
+@@ -173,9 +173,9 @@ impl std::fmt::Display for InstallerError {
+     }
+ }
+ 
+-async fn do_install_handle_errors(obj_server: &zbus::ObjectServer, conn : &Connection, device: String, recovery_passphrase : String, oem_install : bool, has_tpm2 : bool, has_pcrlock : bool) -> zbus::Result<()> {
++async fn do_install_handle_errors(obj_server: &zbus::ObjectServer, conn : &Connection, device: String, recovery_passphrase : String, oem_install : bool, account : Option<UserAccount>, has_tpm2 : bool, has_pcrlock : bool) -> zbus::Result<()> {
+     debug!("installation started");
+-    match do_install(conn, device, recovery_passphrase, oem_install, has_tpm2, has_pcrlock).await {
++    match do_install(conn, device, recovery_passphrase, oem_install, account, has_tpm2, has_pcrlock).await {
+         Err(err) => {
+             warn!("installation failed: {err}");
+             obj_server.interface("/org/gnome/Installer").await?.installation_failed(err.to_string()).await?
+@@ -254,7 +254,128 @@ async fn make_policy() -> Result<(), InstallerError> {
+     Ok(())
+ }
+ 
+-async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(), InstallerError> {
++// freedesktop-dms: extensions shipped on the live ISO (fdms-extensions
++// partition, mounted by fdms-live-extensions.service) and UKI addons the ISO
++// keeps in its ESP under /fdms-addons. They are installed enabled: snapd and
++// AppArmor always, the NVIDIA driver when gnomeos-generator found an NVIDIA
++// GPU.
++const LIVE_EXTENSIONS : &str = "/run/fdms/live-extensions";
++const LIVE_ADDONS : &str = "/var/lib/gnomeos/installer-esp/fdms-addons";
++
++fn has_nvidia_gpu() -> bool {
++    std::path::Path::new("/run/gnomeos/nvidia-gpu").exists()
++}
++
++/// Image on the ISO, named like the sysupdate source files:
++/// "<name>-<arch>_<version>.raw".
++fn live_extension(name : &str) -> Option<std::path::PathBuf> {
++    let arch = match std::env::consts::ARCH {
++        "x86_64" => "x86-64",
++        "aarch64" => "arm64",
++        other => other,
++    };
++    let version = image_version().ok()?;
++    let path = std::path::Path::new(LIVE_EXTENSIONS).join(format!("{name}-{arch}_{version}.raw"));
++    path.exists().then_some(path)
++}
++
++fn image_version() -> Result<String, InstallerError> {
++    let os_release = std::fs::read_to_string("/usr/lib/os-release")?;
++    os_release.lines()
++        .find_map(|l| l.strip_prefix("IMAGE_VERSION="))
++        .map(|v| v.trim_matches('"').to_string())
++        .ok_or(GenericInstallError::new("IMAGE_VERSION missing from os-release").into())
++}
++
++/// UKI addons and the NVIDIA initrd extension for the target ESP.
++fn esp_extra_copy_files(nvidia : bool) -> String {
++    let extra_d = "/EFI/Linux/gnomeos_%A.efi.extra.d";
++    let mut lines = String::new();
++    let mut add = |source : std::path::PathBuf, target : &str| {
++        if source.exists() {
++            lines.push_str(&format!("CopyFiles={}:{extra_d}/{target}\n", source.display()));
++        } else {
++            warn!("{} is missing, not installing it", source.display());
++        }
++    };
++    add(std::path::Path::new(LIVE_ADDONS).join("apparmor.addon.efi"), "apparmor.addon.efi");
++    if nvidia {
++        add(std::path::Path::new(LIVE_ADDONS).join("nvidia.addon.efi"), "nvidia.addon.efi");
++        if let Some(modules) = live_extension("nvidia-modules") {
++            add(modules, "nvidia-modules.raw");
++        }
++    }
++    lines
++}
++
++/// Copy the extensions onto the installed root (the live root has already
++/// been moved to the target disk) and enable their sysupdate features.
++async fn install_extensions(nvidia : bool) -> Result<(), InstallerError> {
++    let version = image_version()?;
++    let mut images : Vec<(&str, &str, &str)> = vec![
++        // (image on the ISO, target directory, name as sysupdate installs it)
++        ("snapd", "/var/lib/extensions", "snapd"),
++        ("snapd-confext", "/var/lib/confexts", "snapd"),
++    ];
++    let mut features = vec!["snapd", "apparmor"];
++    if nvidia {
++        images.push(("nvidia-modules", "/var/lib/extensions", "nvidia-modules"));
++        images.push(("nvidia-runtime", "/var/lib/extensions", "nvidia-runtime"));
++        features.push("nvidia-driver");
++    }
++
++    for (name, dir, target) in images {
++        let source = match live_extension(name) {
++            Some(source) => source,
++            None => {
++                warn!("extension {name} is not on the live medium, skipping");
++                continue;
++            }
++        };
++        tokio::fs::create_dir_all(dir).await?;
++        let dest = std::path::Path::new(dir).join(format!("{target}_{version}.raw"));
++        tokio::fs::copy(&source, &dest).await?;
++        debug!("installed {}", dest.display());
++    }
++
++    for feature in features {
++        let dir = format!("/etc/sysupdate.d/{feature}.feature.d");
++        tokio::fs::create_dir_all(&dir).await?;
++        tokio::fs::write(format!("{dir}/50-freedesktop-dms.conf"), "[Feature]\nEnabled=yes\n").await?;
++    }
++
++    // Switch the live merge over to the installed copies, so the live medium
++    // can be detached (remove_loop) and removed.
++    for dir in ["/run/extensions", "/run/confexts"] {
++        if let Ok(entries) = std::fs::read_dir(dir) {
++            for entry in entries.filter_map(|e| e.ok()) {
++                let target = std::fs::read_link(entry.path()).unwrap_or_default();
++                if target.starts_with(LIVE_EXTENSIONS) {
++                    let _ = std::fs::remove_file(entry.path());
++                }
++            }
++        }
++    }
++    for tool in ["systemd-sysext", "systemd-confext"] {
++        match Command::new(tool).arg("refresh").status().await {
++            Ok(status) if status.success() => (),
++            other => warn!("{tool} refresh failed: {other:?}"),
++        }
++    }
++    let _ = Command::new("umount").args(["--lazy", LIVE_EXTENSIONS]).status().await;
++    Ok(())
++}
++
++/// GPT partition UUID of a block device, via /dev/disk/by-partuuid.
++fn partition_uuid(device : &str) -> Option<String> {
++    let device = std::fs::canonicalize(device).ok()?;
++    std::fs::read_dir("/dev/disk/by-partuuid").ok()?
++        .filter_map(|e| e.ok())
++        .find(|e| std::fs::canonicalize(e.path()).ok().as_ref() == Some(&device))
++        .and_then(|e| e.file_name().into_string().ok())
++}
++
++async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool, nvidia : bool) -> Result<(), InstallerError> {
+     let encrypt : String;
+     let discard : String;
+     let volume_name : String;
+@@ -271,43 +392,59 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(),
+         policyref = "".to_string();
+     }
+ 
++    let extra_copy_files = esp_extra_copy_files(nvidia);
+     let mut esp = std::fs::File::create(path.join("10-esp.conf"))?;
+-    esp.write_all(
++    esp.write_all(format!(
+         "[Partition]\n\
+          Type=esp\n\
+          Format=vfat\n\
+          CopyFiles=/usr/share/factory/efi:/\n\
+          CopyFiles=/var/lib/gnomeos/installer-esp/EFI/Linux/gnomeos_%A.efi:/EFI/Linux/gnomeos_%A.efi\n\
++         {extra_copy_files}\
+          CopyFiles=/var/lib/gnomeos/install-credentials:/loader/credentials\n\
+          SizeMinBytes=500M\n\
+          SizeMaxBytes=1G\n"
+-    .as_bytes())?;
++    ).as_bytes())?;
++    // freedesktop-dms: CopyBlocks=auto resolves the block device behind /usr,
++    // which fails once sysexts are merged (/usr is then an overlayfs). Copy
++    // from the live medium's partitions instead (see 90-gnomeos-iso.rules).
++    // The partition UUIDs must be kept: usrhash= finds the usr and verity
++    // partitions through UUIDs derived from the root hash, and only
++    // CopyBlocks=auto carries them over by itself.
++    let copy_source = |link : &str| -> String {
++        match partition_uuid(link) {
++            Some(uuid) => format!("{link}\nUUID={uuid}"),
++            None => "auto".to_string(),
++        }
++    };
++    let verity_source = copy_source("/dev/gnomeos-installer/usr-verity");
++    let usr_source = copy_source("/dev/gnomeos-installer/usr");
+     let mut verity_a = std::fs::File::create(path.join("20-usr-verity-A.conf"))?;
+     verity_a.write_all(format!(
+         "[Partition]\n\
+          Type=usr-verity\n\
+-         Label=gnomeos_usr_v_%A\n\
++         Label=fdms_usr_v_%A\n\
+          # verity for 4G, algo sha256, block size 512 and hash size 512 is 275M\n\
+          SizeMinBytes=275M\n\
+          SizeMaxBytes=275M\n\
+-         CopyBlocks=auto\n"
++         CopyBlocks={verity_source}\n"
+     ).as_bytes())?;
+ 
+     let mut usr_a = std::fs::File::create(path.join("21-usr-A.conf"))?;
+     usr_a.write_all(format!(
+         "[Partition]\n\
+          Type=usr\n\
+-         Label=gnomeos_usr_%A\n\
++         Label=fdms_usr_%A\n\
+          SizeMinBytes=4G\n\
+          SizeMaxBytes=4G\n\
+-         CopyBlocks=auto\n"
++         CopyBlocks={usr_source}\n"
+     ).as_bytes())?;
+ 
+     let mut verity_b = std::fs::File::create(path.join("30-usr-verity-B.conf"))?;
+     verity_b.write_all(
+         "[Partition]\n\
+          Type=usr-verity\n\
+-         Label=gnomeos_usr_v_empty\n\
++         Label=fdms_usr_v_empty\n\
+          # verity for 4G, algo sha256, block size 512 and hash size 512 is 275M\n\
+          SizeMinBytes=275M\n\
+          SizeMaxBytes=275M\n"
+@@ -317,7 +454,7 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(),
+     usr_b.write_all(
+         "[Partition]\n\
+          Type=usr\n\
+-         Label=gnomeos_usr_empty\n\
++         Label=fdms_usr_empty\n\
+          SizeMinBytes=4G\n\
+          SizeMaxBytes=4G\n"
+             .as_bytes())?;
+@@ -399,11 +536,12 @@ async fn stop_zram(conn : &Connection) -> Result<(), InstallerError> {
+     }
+ }
+ 
+-async fn do_install(conn: &Connection, device: String, recovery_passphrase : String, oem_install : bool, has_tpm2 : bool, has_pcrlock : bool) -> Result<(), InstallerError> {
++async fn do_install(conn: &Connection, device: String, recovery_passphrase : String, oem_install : bool, account : Option<UserAccount>, has_tpm2 : bool, has_pcrlock : bool) -> Result<(), InstallerError> {
+     let repart_d = tempfile::tempdir()?;
+     let repart_d_path = repart_d.path().to_str().ok_or(GenericInstallError::new("bad path for repart.d"))?;
+ 
+-    write_repart_d(repart_d.path(), has_tpm2).await?;
++    let nvidia = has_nvidia_gpu();
++    write_repart_d(repart_d.path(), has_tpm2, nvidia).await?;
+     debug!("generated repart.d configuration");
+ 
+     let mut dry_run = Command::new("systemd-repart");
+@@ -423,8 +561,8 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+ 
+     let logind = LogindProxy::new(&conn).await?;
+     let _inihibit_fd = logind.inhibit("shutdown:sleep",
+-                                      "GNOME OS Installer",
+-                                      format!("Installing GNOME OS on {device}").as_str(),
++                                      "freedesktop-dms Installer",
++                                      format!("Installing freedesktop-dms on {device}").as_str(),
+                                       "block").await?;
+     debug!("sleep inhibited");
+ 
+@@ -533,6 +671,9 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+         // FIXME: We need to wait for the disk partitions to propagate, otherwise we get weird errors.
+         tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+ 
++        install_extensions(nvidia).await?;
++        debug!("installed extensions (nvidia: {nvidia})");
++
+         try_join!(
+             enable_efi(conn),
+             swap_verity(
+@@ -542,14 +683,83 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+             stop_zram(conn)
+         )?;
+         remove_loop().await?;
++
++        // freedesktop-dms: the live root has now been moved onto the target
++        // disk (BlockDeviceReplace=/), so the account is created directly in
++        // the running system and lands on the installed root.
++        if let Some(account) = account {
++            create_user(&account).await?;
++            debug!("created user {}", account.username);
++        }
+      }
+     Ok(())
+ }
+ 
++// freedesktop-dms: account created by the installer. GNOME OS leaves this
++// to gnome-initial-setup, which is not part of the niri/DMS image.
++#[derive(Debug, Clone)]
++struct UserAccount {
++    full_name : String,
++    username : String,
++    password : String,
++}
++
++fn validate_account(account : &UserAccount) -> Result<(), String> {
++    let name = &account.username;
++    let mut chars = name.chars();
++    let first_ok = matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c == '_');
++    let rest_ok = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
++    if !first_ok || !rest_ok || name.len() > 32 {
++        return Err("Invalid username".to_string());
++    }
++    if ["live", "root", "greeter"].contains(&name.as_str()) {
++        return Err(format!("The username {name} is reserved"));
++    }
++    if account.password.is_empty() || account.password.contains('\n') {
++        return Err("Invalid password".to_string());
++    }
++    if account.full_name.contains(':') || account.full_name.contains('\n') {
++        return Err("Invalid full name".to_string());
++    }
++    Ok(())
++}
++
++async fn run_checked(cmd : &mut Command, what : &str) -> Result<(), InstallerError> {
++    let status = cmd.spawn()?.wait().await?;
++    status.code().filter(|code| *code == 0).ok_or(CommandError::new(what, status))?;
++    Ok(())
++}
++
++async fn create_user(account : &UserAccount) -> Result<(), InstallerError> {
++    run_checked(Command::new("useradd")
++                .args(["--create-home", "--groups", "wheel", "--comment"])
++                .arg(&account.full_name)
++                .arg(&account.username), "useradd").await?;
++
++    let mut chpasswd = Command::new("chpasswd");
++    chpasswd.stdin(std::process::Stdio::piped());
++    let mut child = chpasswd.spawn()?;
++    let mut stdin = child.stdin.take().ok_or(GenericInstallError::new("cannot get stdin for chpasswd"))?;
++    let line = format!("{}:{}\n", account.username, account.password);
++    stdin.write_all(line.as_bytes()).await?;
++    drop(stdin);
++    let status = child.wait().await?;
++    status.code().filter(|code| *code == 0).ok_or(CommandError::new("chpasswd", status))?;
++
++    // The passwordless live user was copied along with the live root. Lock
++    // it now; fdms-remove-live-user.service deletes it on first boot of the
++    // installed system (it cannot be removed while its session is running).
++    run_checked(Command::new("usermod").args(["--lock", "--expiredate", "1", "live"]), "usermod").await?;
++    std::fs::create_dir_all("/var/lib/fdms")?;
++    std::fs::write("/var/lib/fdms/remove-live-user", b"")?;
++    Ok(())
++}
++
+ struct InstallationRecipe {
+     device: String,
+     recovery_passphrase : String,
+     oem_install : bool,
++    account : Option<UserAccount>,
+ }
+ 
+ struct InstallerObject {
+@@ -570,14 +780,14 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
+                                 'g', 'h', 'i', 'j', 'k',
+                                 'l', 'n', 'r', 't', 'u', 'v'];
+ 
+-#[interface(name = "org.gnome.Installer1")]
+ impl InstallerObject {
+-    async fn install(&mut self,
+-                     #[zbus(connection)]
+-                     conn: &Connection,
+-                     #[zbus(header)]
+-                     hdr: Header<'_>,
+-                     device: &str, oem_install: bool) -> zbus::fdo::Result<String> {
++    async fn start_install(&mut self, conn: &Connection, hdr: &Header<'_>,
++                           device: &str, oem_install: bool,
++                           account: Option<UserAccount>) -> zbus::fdo::Result<String> {
++        if let Some(account) = &account {
++            validate_account(account).map_err(Failed)?;
++        }
++
+         let polkit = PolkitAuthorityProxy::new(&conn).await?;
+         let mut subj_details = HashMap::new();
+         subj_details.insert("name".to_string(), match hdr.sender() {
+@@ -628,6 +838,7 @@ impl InstallerObject {
+                 device: device.to_string(),
+                 recovery_passphrase: recovery_passphrase.clone(),
+                 oem_install : oem_install,
++                account : account,
+             }) {
+                 Ok(_) => (),
+                 Err(_) => return Err(Failed("Failed triggering installation".to_string())),
+@@ -637,6 +848,39 @@ impl InstallerObject {
+ 
+         Ok(recovery_passphrase)
+     }
++}
++
++#[interface(name = "org.gnome.Installer1")]
++impl InstallerObject {
++    async fn install(&mut self,
++                     #[zbus(connection)]
++                     conn: &Connection,
++                     #[zbus(header)]
++                     hdr: Header<'_>,
++                     device: &str, oem_install: bool) -> zbus::fdo::Result<String> {
++        self.start_install(conn, &hdr, device, oem_install, None).await
++    }
++
++    // freedesktop-dms: install and create the first user account.
++    async fn install_with_user(&mut self,
++                               #[zbus(connection)]
++                               conn: &Connection,
++                               #[zbus(header)]
++                               hdr: Header<'_>,
++                               device: &str, oem_install: bool,
++                               full_name: &str, username: &str,
++                               password: &str) -> zbus::fdo::Result<String> {
++        let account = if oem_install {
++            None
++        } else {
++            Some(UserAccount {
++                full_name: full_name.to_string(),
++                username: username.to_string(),
++                password: password.to_string(),
++            })
++        };
++        self.start_install(conn, &hdr, device, oem_install, account).await
++    }
+ 
+     #[zbus(signal)]
+     async fn installation_finished(emitter: &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>;
+@@ -677,7 +921,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
+         .await?;
+ 
+     match rx.await {
+-        Ok(recipe) => do_install_handle_errors(conn.object_server(), &conn, recipe.device, recipe.recovery_passphrase, recipe.oem_install, has_tpm2, has_pcrlock).await?,
++        Ok(recipe) => do_install_handle_errors(conn.object_server(), &conn, recipe.device, recipe.recovery_passphrase, recipe.oem_install, recipe.account, has_tpm2, has_pcrlock).await?,
+         Err(err) => Err(err)?
+     };
+ 
+diff --git a/files/gnomeos/live/proto-installer/erase-disk.ui b/files/gnomeos/live/proto-installer/erase-disk.ui
+index a50f37285..afc66d7ca 100644
+--- a/files/gnomeos/live/proto-installer/erase-disk.ui
++++ b/files/gnomeos/live/proto-installer/erase-disk.ui
+@@ -2,7 +2,7 @@
+ <interface>
+   <requires lib="libadwaita" version="1.6"/>
+   <template class="EraseDiskAlertDialog" parent="AdwAlertDialog">
+-    <property name="body" translatable="yes">The selected disk contains data. Installing GNOME OS on this disk will erase it. GNOME OS Installer does not yet support multi-booting.</property>
++    <property name="body" translatable="yes">The selected disk contains data. Installing freedesktop-dms on this disk will erase it. The freedesktop-dms installer does not yet support multi-booting.</property>
+     <property name="heading" translatable="yes">Erase Disk?</property>
+     <property name="default-response">cancel</property>
+     <property name="close-response">cancel</property>
+diff --git a/files/gnomeos/live/proto-installer/gresources.xml b/files/gnomeos/live/proto-installer/gresources.xml
+index af9728766..6e27bf281 100644
+--- a/files/gnomeos/live/proto-installer/gresources.xml
++++ b/files/gnomeos/live/proto-installer/gresources.xml
+@@ -10,5 +10,6 @@
+     <file>error-icon.ui</file>
+     <file>install-or-live.ui</file>
+     <file>erase-disk.ui</file>
++    <file>account-page.ui</file>
+   </gresource>
+ </gresources>
+diff --git a/files/gnomeos/live/proto-installer/install-or-live.ui b/files/gnomeos/live/proto-installer/install-or-live.ui
+index fa33ef42d..8ffc3f919 100644
+--- a/files/gnomeos/live/proto-installer/install-or-live.ui
++++ b/files/gnomeos/live/proto-installer/install-or-live.ui
+@@ -12,7 +12,7 @@
+             <property name="spacing">10</property>
+             <child>
+               <object class="GtkButton">
+-                <property name="label" translatable="yes">Try GNOME OS</property>
++                <property name="label" translatable="yes">Try freedesktop-dms</property>
+                 <signal name="clicked" handler="clicked_try"/>
+                 <style>
+                   <class name="pill"/>
+@@ -31,8 +31,8 @@
+           </object>
+         </property>
+         <property name="description" translatable="yes">Your current session is not yet saved on disk.
+-You can choose to install now, or continue trying GNOME OS and install later.</property>
+-        <property name="title" translatable="yes">Welcome to GNOME OS!</property>
++You can choose to install now, or continue trying freedesktop-dms and install later.</property>
++        <property name="title" translatable="yes">Welcome to freedesktop-dms!</property>
+         <style/>
+       </object>
+     </property>
+diff --git a/files/gnomeos/live/proto-installer/installer-window.ui b/files/gnomeos/live/proto-installer/installer-window.ui
+index 6437c1372..6a34a632a 100644
+--- a/files/gnomeos/live/proto-installer/installer-window.ui
++++ b/files/gnomeos/live/proto-installer/installer-window.ui
+@@ -12,7 +12,7 @@
+           <object class="AdwHeaderBar" id="Header">
+             <property name="title-widget">
+               <object class="AdwWindowTitle">
+-                <property name="title" translatable="yes">Install GNOME OS</property>
++                <property name="title" translatable="yes">Install freedesktop-dms</property>
+               </object>
+             </property>
+           </object>
+diff --git a/files/gnomeos/live/proto-installer/installer.py b/files/gnomeos/live/proto-installer/installer.py
+index 3b9b76d4f..5f9d1e300 100644
+--- a/files/gnomeos/live/proto-installer/installer.py
++++ b/files/gnomeos/live/proto-installer/installer.py
+@@ -10,6 +10,8 @@ import sys
+ import os
+ import gettext
+ import locale
++import re
++import unicodedata
+ 
+ gettext.install('org.gnome.Installer')
+ locale.textdomain('org.gnome.Installer')
+@@ -97,7 +99,12 @@ class Installer:
+         self._installer.connect_to_signal('InstallationFinished', self._installation_finished)
+         self._installer.connect_to_signal('InstallationFailed', self._installation_failed)
+ 
+-    def install(self, device, oem_install):
++    def install(self, device, oem_install, account=None):
++        # freedesktop-dms: account is (full_name, username, password); the
++        # daemon creates it on the installed system.
++        if account and not oem_install:
++            full_name, username, password = account
++            return self._installer.InstallWithUser(device, oem_install, full_name, username, password)
+         return self._installer.Install(device, oem_install)
+ 
+     def _installation_finished(self):
+@@ -115,7 +122,7 @@ class EraseDiskAlertDialog(Adw.AlertDialog):
+         response = self.choose_finish(result)
+         if response == "erase":
+             self._selected_row.get_block().Format("empty", {}, signature='sa{sv}', dbus_interface='org.freedesktop.UDisks2.Block')
+-            recovery_key = self._installer.install(self._selected_row.get_device_name(), self._oem_mode)
++            recovery_key = self._installer.install(self._selected_row.get_device_name(), self._oem_mode, self._app.account)
+             self._app.display_recovery(recovery_key)
+ 
+     def __init__(self, parent, app, installer, oem_mode, selected_row):
+@@ -135,7 +142,7 @@ class InstallButton(Gtk.Button):
+     def doInstall(self, *args):
+         selected_row = self._selector.DiskList.get_selected_row()
+         if selected_row.is_empty():
+-            recovery_key = self._installer.install(selected_row.get_device_name(), self._oem_mode)
++            recovery_key = self._installer.install(selected_row.get_device_name(), self._oem_mode, self._app.account)
+             self._app.display_recovery(recovery_key)
+         else:
+             EraseDiskAlertDialog(self, self._app, self._installer, self._oem_mode, selected_row)
+@@ -164,6 +171,83 @@ class InstallOrLive(Adw.NavigationPage):
+         self._on_try = on_try
+         self._on_install = on_install
+ 
++USERNAME_RE = re.compile(r'^[a-z_][a-z0-9_-]{0,31}$')
++RESERVED_USERNAMES = {"live", "root", "greeter"}
++
++
++def username_from_full_name(full_name):
++    first = full_name.strip().split(" ")[0] if full_name.strip() else ""
++    ascii_first = unicodedata.normalize('NFKD', first).encode('ascii', 'ignore').decode()
++    name = re.sub(r'[^a-z0-9_-]', '', ascii_first.lower())
++    if name and not re.match(r'[a-z_]', name[0]):
++        name = "_" + name
++    return name[:32]
++
++
++@Gtk.Template(resource_path="/org/gnome/os/proto-installer/account-page.ui")
++class AccountPage(Adw.NavigationPage):
++    """freedesktop-dms: collects the first user account."""
++    __gtype_name__ = "AccountPage"
++
++    FullName = Gtk.Template.Child()
++    Username = Gtk.Template.Child()
++    Password = Gtk.Template.Child()
++    Confirm = Gtk.Template.Child()
++    ErrorLabel = Gtk.Template.Child()
++    NextButton = Gtk.Template.Child()
++
++    def __init__(self, on_next):
++        super().__init__()
++        self._on_next = on_next
++        self._username_edited = False
++        self._setting_username = False
++        self.FullName.connect("changed", self._full_name_changed)
++        self.Username.connect("changed", self._username_changed)
++        self.Password.connect("changed", self._validate)
++        self.Confirm.connect("changed", self._validate)
++
++    def _full_name_changed(self, *args):
++        if not self._username_edited:
++            self._setting_username = True
++            self.Username.set_text(username_from_full_name(self.FullName.get_text()))
++            self._setting_username = False
++        self._validate()
++
++    def _username_changed(self, *args):
++        if not self._setting_username:
++            self._username_edited = True
++        self._validate()
++
++    def _error(self):
++        username = self.Username.get_text()
++        password = self.Password.get_text()
++        if ":" in self.FullName.get_text():
++            return _("The full name cannot contain “:”.")
++        if username and not USERNAME_RE.match(username):
++            return _("Usernames may only contain lowercase letters, digits, “-” and “_”, and must not start with a digit or “-”.")
++        if username in RESERVED_USERNAMES:
++            return _("This username is reserved.")
++        if password and self.Confirm.get_text() and password != self.Confirm.get_text():
++            return _("The passwords do not match.")
++        return None
++
++    def _validate(self, *args):
++        error = self._error()
++        self.ErrorLabel.set_label(error or "")
++        self.ErrorLabel.set_visible(error is not None)
++        complete = (self.Username.get_text() and self.Password.get_text()
++                    and self.Password.get_text() == self.Confirm.get_text())
++        self.NextButton.set_sensitive(bool(complete) and error is None)
++
++    def get_account(self):
++        full_name = self.FullName.get_text().strip() or self.Username.get_text()
++        return (full_name, self.Username.get_text(), self.Password.get_text())
++
++    @Gtk.Template.Callback()
++    def clicked_next(self, *args):
++        self._on_next(self.get_account())
++
++
+ @Gtk.Template(resource_path="/org/gnome/os/proto-installer/disk-selector.ui")
+ class DiskSelector(Adw.NavigationPage):
+     __gtype_name__ = "DiskSelector"
+@@ -267,11 +351,12 @@ class InstallerApp(Adw.Application):
+         self.install_action.connect('activate', self.on_activate_installer)
+         self.add_action(self.install_action)
+         self.om_mode = False
++        self.account = None
+         self.mainloop = mainloop
+ 
+     def _on_finished(self):
+         self._status_content.Spinner.set_visible(False)
+-        self._status_content.StatusPage.set_icon_name("checkmark-symbolic")
++        self._status_content.StatusPage.set_icon_name("object-select-symbolic")
+         self._status_content.StatusPage.set_description(_("Installation finished."))
+ 
+     def _on_error(self, message):
+@@ -319,9 +404,18 @@ class InstallerApp(Adw.Application):
+         self.win.add_css_class("devel")
+         def on_try():
+             self.quit()
+-        def on_install():
++        def show_disks():
+             self.win.Header.pack_end(self._install_button)
+             self.win.NavigationView.push(disk_selector)
++        def on_account(account):
++            self.account = account
++            show_disks()
++        def on_install():
++            if self.oem_mode:
++                # OEM installs leave account creation to the end user.
++                show_disks()
++            else:
++                self.win.NavigationView.push(AccountPage(on_account))
+         install_or_live = InstallOrLive(on_try, on_install)
+         self.win.NavigationView.push(install_or_live)
+         self.win.present()
+diff --git a/files/gnomeos/live/proto-installer/org.gnome.Installer-autostart.desktop.in b/files/gnomeos/live/proto-installer/org.gnome.Installer-autostart.desktop.in
+index d291508ff..8670c5f0d 100644
+--- a/files/gnomeos/live/proto-installer/org.gnome.Installer-autostart.desktop.in
++++ b/files/gnomeos/live/proto-installer/org.gnome.Installer-autostart.desktop.in
+@@ -1,6 +1,6 @@
+ [Desktop Entry]
+-Name=GNOME OS proto-installer
+-Comment=Installs GNOME OS onto a disk
++Name=freedesktop-dms installer
++Comment=Installs freedesktop-dms onto a disk
+ Exec=/usr/lib/gnomeos-installer/installer.py
+ Terminal=false
+ Type=Application
+diff --git a/files/gnomeos/live/proto-installer/org.gnome.Installer.desktop.in b/files/gnomeos/live/proto-installer/org.gnome.Installer.desktop.in
+index 90fdc1f02..2cf08ec75 100644
+--- a/files/gnomeos/live/proto-installer/org.gnome.Installer.desktop.in
++++ b/files/gnomeos/live/proto-installer/org.gnome.Installer.desktop.in
+@@ -1,11 +1,12 @@
+ [Desktop Entry]
+-Name=GNOME OS proto-installer
+-Comment=Installs GNOME OS onto a disk
++Name=freedesktop-dms installer
++Comment=Installs freedesktop-dms onto a disk
+ Exec=/usr/lib/gnomeos-installer/installer.py
+ Terminal=false
+ Type=Application
+ StartupNotify=true
+-OnlyShowIn=GNOME;
++# freedesktop-dms: also list it in the niri/DMS launcher
++OnlyShowIn=GNOME;niri;
+ Categories=System;GNOME;GTK;
+ X-GNOME-UsesNotifications=true
+ Actions=oem-install;
+diff --git a/files/gnomeos/live/proto-installer/org.gnome.Installer1.policy b/files/gnomeos/live/proto-installer/org.gnome.Installer1.policy
+index 2decfbcae..975b44a17 100644
+--- a/files/gnomeos/live/proto-installer/org.gnome.Installer1.policy
++++ b/files/gnomeos/live/proto-installer/org.gnome.Installer1.policy
+@@ -1,11 +1,11 @@
+ <?xml version="1.0" encoding="UTF-8"?>
+ <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+ <policyconfig>
+-  <vendor>The GNOME Project</vendor>
++  <vendor>freedesktop-dms</vendor>
+   <vendor_url>http://www.gnome.org/</vendor_url>
+   <action id="org.gnome.Installer1.InstallAuth">
+-    <description>Install GNOME OS on a disk</description>
+-    <message>Authentication is required to install GNOME OS on a disk</message>
++    <description>Install freedesktop-dms on a disk</description>
++    <message>Authentication is required to install freedesktop-dms on a disk</message>
+     <defaults>
+       <allow_any>auth_admin_keep</allow_any>
+       <allow_inactive>auth_admin_keep</allow_inactive>
+-- 
+2.56.1
+

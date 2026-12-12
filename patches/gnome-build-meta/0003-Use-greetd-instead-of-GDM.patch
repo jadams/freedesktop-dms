@@ -1,0 +1,104 @@
+From f27540271d3d7ebe0b8675381e6d2da5be40e16e Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 15:32:03 -0500
+Subject: [PATCH 3/7] Use greetd instead of GDM
+
+freedesktop-dms logs in through greetd + dms-greeter (niri/DMS) instead of
+GDM: retarget the kmscon and nvidia-persistenced drop-ins at greetd.service
+and replace the GNOME presets with freedesktop-dms ones (greetd, the DMS
+user services, seatd disabled because sessions go through logind).
+---
+ elements/gnomeos-deps/kmscon.bst                     | 4 ++--
+ elements/gnomeos-deps/nvidia-drivers.bst             | 8 ++++----
+ files/kmscon/{gdm-kmscon.conf => greetd-kmscon.conf} | 0
+ files/systemd-presets/system-preset/80-fdms.preset   | 6 ++++++
+ files/systemd-presets/system-preset/80-gnome.preset  | 3 ---
+ files/systemd-presets/user-preset/01-fdms.preset     | 7 +++++++
+ 6 files changed, 19 insertions(+), 9 deletions(-)
+ rename files/kmscon/{gdm-kmscon.conf => greetd-kmscon.conf} (100%)
+ create mode 100644 files/systemd-presets/system-preset/80-fdms.preset
+ delete mode 100644 files/systemd-presets/system-preset/80-gnome.preset
+ create mode 100644 files/systemd-presets/user-preset/01-fdms.preset
+
+diff --git a/elements/gnomeos-deps/kmscon.bst b/elements/gnomeos-deps/kmscon.bst
+index a4b09fe60..3c460baf2 100644
+--- a/elements/gnomeos-deps/kmscon.bst
++++ b/elements/gnomeos-deps/kmscon.bst
+@@ -8,7 +8,7 @@ sources:
+ - kind: local
+   path: files/kmscon/80-kmscon.preset
+ - kind: local
+-  path: files/kmscon/gdm-kmscon.conf
++  path: files/kmscon/greetd-kmscon.conf
+ - kind: local
+   path: files/kmscon/kmscon.conf
+ 
+@@ -37,7 +37,7 @@ config:
+       install -Dm644 -t "%{install-root}%{indep-libdir}/systemd/system-preset" 80-kmscon.preset
+ 
+     - |
+-      install -Dm644 gdm-kmscon.conf "%{install-root}%{indep-libdir}/systemd/system/gdm.service.d/kmscon.conf"
++      install -Dm644 greetd-kmscon.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/kmscon.conf"
+ 
+     - |
+       install -Dm644 -t "%{install-root}%{sysconfdir}/kmscon" kmscon.conf
+diff --git a/elements/gnomeos-deps/nvidia-drivers.bst b/elements/gnomeos-deps/nvidia-drivers.bst
+index 4c69d76ea..a237aecd2 100644
+--- a/elements/gnomeos-deps/nvidia-drivers.bst
++++ b/elements/gnomeos-deps/nvidia-drivers.bst
+@@ -128,10 +128,10 @@ config:
+     install -Dm644 -t '%{install-root}%{indep-libdir}/systemd/system' nvidia-persistenced.service
+     install -d -m755 '%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants/'
+     ln -s ../nvidia-persistenced.service '%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants/'
+-    install -d -m755 '%{install-root}%{indep-libdir}/systemd/system/gdm.service.wants'
+-    install -d -m755 '%{install-root}%{indep-libdir}/systemd/system/gdm.service.d'
+-    ln -s ../nvidia-persistenced.service '%{install-root}%{indep-libdir}/systemd/system/gdm.service.wants/'
+-    cat <<EOF >'%{install-root}%{indep-libdir}/systemd/system/gdm.service.d/nvidia-persistenced.conf'
++    install -d -m755 '%{install-root}%{indep-libdir}/systemd/system/greetd.service.wants'
++    install -d -m755 '%{install-root}%{indep-libdir}/systemd/system/greetd.service.d'
++    ln -s ../nvidia-persistenced.service '%{install-root}%{indep-libdir}/systemd/system/greetd.service.wants/'
++    cat <<EOF >'%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/nvidia-persistenced.conf'
+     [Unit]
+     After=nvidia-persistenced.service
+     After=sysext-reload.service
+diff --git a/files/kmscon/gdm-kmscon.conf b/files/kmscon/greetd-kmscon.conf
+similarity index 100%
+rename from files/kmscon/gdm-kmscon.conf
+rename to files/kmscon/greetd-kmscon.conf
+diff --git a/files/systemd-presets/system-preset/80-fdms.preset b/files/systemd-presets/system-preset/80-fdms.preset
+new file mode 100644
+index 000000000..3ab26022e
+--- /dev/null
++++ b/files/systemd-presets/system-preset/80-fdms.preset
+@@ -0,0 +1,6 @@
++enable greetd.service
++enable colord.service
++enable accounts-daemon.service
++enable fdms-remove-live-user.service
++# seatd comes with libseat (a niri dependency); sessions go through logind
++disable seatd.service
+diff --git a/files/systemd-presets/system-preset/80-gnome.preset b/files/systemd-presets/system-preset/80-gnome.preset
+deleted file mode 100644
+index 7a09079d5..000000000
+--- a/files/systemd-presets/system-preset/80-gnome.preset
++++ /dev/null
+@@ -1,3 +0,0 @@
+-enable gdm.service
+-enable colord.service
+-enable accounts-daemon.service
+diff --git a/files/systemd-presets/user-preset/01-fdms.preset b/files/systemd-presets/user-preset/01-fdms.preset
+new file mode 100644
+index 000000000..3031b839a
+--- /dev/null
++++ b/files/systemd-presets/user-preset/01-fdms.preset
+@@ -0,0 +1,7 @@
++# freedesktop-dms desktop session (niri + DankMaterialShell)
++enable dms.service
++enable foot-server.service
++enable iio-niri.service
++enable dsearch.service
++enable fdms-user-defaults.service
++enable fdms-installer.service
+-- 
+2.56.1
+

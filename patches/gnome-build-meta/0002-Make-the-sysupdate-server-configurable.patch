@@ -1,0 +1,283 @@
+From 936bac3d99c7ff885df388a143f3b1a472954e4c Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 15:32:03 -0500
+Subject: [PATCH 2/7] Make the sysupdate server configurable
+
+The transfer files hard-code GNOME's CDN. Use an @sysupdate-url@
+placeholder that sysupdate-config substitutes with the new sysupdate-url
+project variable.
+---
+ elements/gnomeos/sysupdate-config.bst                         | 2 +-
+ elements/gnomeos/sysupdate-nvidia-config.bst                  | 2 +-
+ files/sysupdate-nvidia/40-gnomeos-nvidia-addon.transfer       | 2 +-
+ .../40-gnomeos-nvidia-initrd-modules.transfer                 | 2 +-
+ files/sysupdate-nvidia/40-gnomeos-nvidia-modules.transfer     | 2 +-
+ files/sysupdate-nvidia/40-gnomeos-nvidia-runtime.transfer     | 2 +-
+ files/sysupdate/40-gnomeos-codecs-extra-confext.transfer      | 2 +-
+ files/sysupdate/40-gnomeos-codecs-extra.transfer              | 2 +-
+ files/sysupdate/40-gnomeos-debug.transfer                     | 2 +-
+ files/sysupdate/40-gnomeos-devel-confext.transfer             | 2 +-
+ files/sysupdate/40-gnomeos-devel.transfer                     | 2 +-
+ files/sysupdate/40-gnomeos-kernel-apparmor.transfer           | 2 +-
+ files/sysupdate/40-gnomeos-snapd-confext.transfer             | 2 +-
+ files/sysupdate/40-gnomeos-snapd.transfer                     | 2 +-
+ files/sysupdate/80-gnomeos-usr-verity.transfer                | 4 ++--
+ files/sysupdate/81-gnomeos-usr.transfer                       | 4 ++--
+ files/sysupdate/90-gnomeos-kernel.transfer                    | 2 +-
+ project.conf                                                  | 3 +++
+ 18 files changed, 22 insertions(+), 19 deletions(-)
+
+diff --git a/elements/gnomeos/sysupdate-config.bst b/elements/gnomeos/sysupdate-config.bst
+index 2b872cec7..1cceb454a 100644
+--- a/elements/gnomeos/sysupdate-config.bst
++++ b/elements/gnomeos/sysupdate-config.bst
+@@ -12,7 +12,7 @@ config:
+   build-commands:
+   - |
+     for fname in *; do
+-      sed -i s/@sysupdate-branch@/%{sysupdate-branch}/ $fname
++      sed -i -e "s|@sysupdate-url@|%{sysupdate-url}|" -e "s|@sysupdate-branch@|%{sysupdate-branch}|" $fname
+     done
+   install-commands:
+   - |
+diff --git a/elements/gnomeos/sysupdate-nvidia-config.bst b/elements/gnomeos/sysupdate-nvidia-config.bst
+index 055fe3b79..8ebfc1d9b 100644
+--- a/elements/gnomeos/sysupdate-nvidia-config.bst
++++ b/elements/gnomeos/sysupdate-nvidia-config.bst
+@@ -12,7 +12,7 @@ config:
+   build-commands:
+   - |
+     for fname in *; do
+-      sed -i s/@sysupdate-branch@/%{sysupdate-branch}/ $fname
++      sed -i -e "s|@sysupdate-url@|%{sysupdate-url}|" -e "s|@sysupdate-branch@|%{sysupdate-branch}|" $fname
+     done
+   install-commands:
+   - |
+diff --git a/files/sysupdate-nvidia/40-gnomeos-nvidia-addon.transfer b/files/sysupdate-nvidia/40-gnomeos-nvidia-addon.transfer
+index 54df943b9..98b9a2d58 100644
+--- a/files/sysupdate-nvidia/40-gnomeos-nvidia-addon.transfer
++++ b/files/sysupdate-nvidia/40-gnomeos-nvidia-addon.transfer
+@@ -4,7 +4,7 @@ Features=nvidia-driver
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=gnomeos-nvidia-%a_@v.addon.efi gnomeos-nvidia-%a_@v.addon.efi.xz
+ 
+ [Target]
+diff --git a/files/sysupdate-nvidia/40-gnomeos-nvidia-initrd-modules.transfer b/files/sysupdate-nvidia/40-gnomeos-nvidia-initrd-modules.transfer
+index 85fd17ba0..fb806fab1 100644
+--- a/files/sysupdate-nvidia/40-gnomeos-nvidia-initrd-modules.transfer
++++ b/files/sysupdate-nvidia/40-gnomeos-nvidia-initrd-modules.transfer
+@@ -4,7 +4,7 @@ Features=nvidia-driver
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=nvidia-modules-%a_@v.raw \
+              nvidia-modules-%a_@v.raw.xz \
+              nvidia-modules-%a_@v.raw.zst
+diff --git a/files/sysupdate-nvidia/40-gnomeos-nvidia-modules.transfer b/files/sysupdate-nvidia/40-gnomeos-nvidia-modules.transfer
+index 2c3d175fa..3ce020c01 100644
+--- a/files/sysupdate-nvidia/40-gnomeos-nvidia-modules.transfer
++++ b/files/sysupdate-nvidia/40-gnomeos-nvidia-modules.transfer
+@@ -4,7 +4,7 @@ Features=nvidia-driver
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=nvidia-modules-%a_@v.raw \
+              nvidia-modules-%a_@v.raw.xz \
+              nvidia-modules-%a_@v.raw.zst
+diff --git a/files/sysupdate-nvidia/40-gnomeos-nvidia-runtime.transfer b/files/sysupdate-nvidia/40-gnomeos-nvidia-runtime.transfer
+index c72e44a1c..2c16eb857 100644
+--- a/files/sysupdate-nvidia/40-gnomeos-nvidia-runtime.transfer
++++ b/files/sysupdate-nvidia/40-gnomeos-nvidia-runtime.transfer
+@@ -4,7 +4,7 @@ Features=nvidia-driver
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=nvidia-runtime-%a_@v.raw \
+              nvidia-runtime-%a_@v.raw.xz \
+              nvidia-runtime-%a_@v.raw.zst
+diff --git a/files/sysupdate/40-gnomeos-codecs-extra-confext.transfer b/files/sysupdate/40-gnomeos-codecs-extra-confext.transfer
+index fffb3bc11..d5552bb38 100644
+--- a/files/sysupdate/40-gnomeos-codecs-extra-confext.transfer
++++ b/files/sysupdate/40-gnomeos-codecs-extra-confext.transfer
+@@ -4,7 +4,7 @@ Features=codecs-extra
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=codecs-extra-confext-%a_@v.raw \
+              codecs-extra-confext-%a_@v.raw.xz \
+              codecs-extra-confext-%a_@v.raw.zst
+diff --git a/files/sysupdate/40-gnomeos-codecs-extra.transfer b/files/sysupdate/40-gnomeos-codecs-extra.transfer
+index 273084442..1b936fe15 100644
+--- a/files/sysupdate/40-gnomeos-codecs-extra.transfer
++++ b/files/sysupdate/40-gnomeos-codecs-extra.transfer
+@@ -4,7 +4,7 @@ Features=codecs-extra
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=codecs-extra-%a_@v.raw \
+              codecs-extra-%a_@v.raw.xz \
+              codecs-extra-%a_@v.raw.zst
+diff --git a/files/sysupdate/40-gnomeos-debug.transfer b/files/sysupdate/40-gnomeos-debug.transfer
+index b64a831a1..b5cde8fdd 100644
+--- a/files/sysupdate/40-gnomeos-debug.transfer
++++ b/files/sysupdate/40-gnomeos-debug.transfer
+@@ -4,7 +4,7 @@ Features=debug
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=debug-%a_@v.raw \
+              debug-%a_@v.raw.xz \
+              debug-%a_@v.raw.zst
+diff --git a/files/sysupdate/40-gnomeos-devel-confext.transfer b/files/sysupdate/40-gnomeos-devel-confext.transfer
+index 804cba92e..42f5fcca9 100644
+--- a/files/sysupdate/40-gnomeos-devel-confext.transfer
++++ b/files/sysupdate/40-gnomeos-devel-confext.transfer
+@@ -4,7 +4,7 @@ Features=devel
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=devel-confext-%a_@v.raw \
+              devel-confext-%a_@v.raw.xz \
+              devel-confext-%a_@v.raw.zst
+diff --git a/files/sysupdate/40-gnomeos-devel.transfer b/files/sysupdate/40-gnomeos-devel.transfer
+index 3e090cc5b..24d293e66 100644
+--- a/files/sysupdate/40-gnomeos-devel.transfer
++++ b/files/sysupdate/40-gnomeos-devel.transfer
+@@ -4,7 +4,7 @@ Features=devel
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=devel-%a_@v.raw \
+              devel-%a_@v.raw.xz \
+              devel-%a_@v.raw.zst
+diff --git a/files/sysupdate/40-gnomeos-kernel-apparmor.transfer b/files/sysupdate/40-gnomeos-kernel-apparmor.transfer
+index 2bc93ab9e..6f1b0f38c 100644
+--- a/files/sysupdate/40-gnomeos-kernel-apparmor.transfer
++++ b/files/sysupdate/40-gnomeos-kernel-apparmor.transfer
+@@ -4,7 +4,7 @@ Features=apparmor
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=gnomeos-apparmor-%a_@v.efi gnomeos-apparmor-%a_@v.efi.xz
+ 
+ [Target]
+diff --git a/files/sysupdate/40-gnomeos-snapd-confext.transfer b/files/sysupdate/40-gnomeos-snapd-confext.transfer
+index 786256d54..d52076395 100644
+--- a/files/sysupdate/40-gnomeos-snapd-confext.transfer
++++ b/files/sysupdate/40-gnomeos-snapd-confext.transfer
+@@ -4,7 +4,7 @@ Features=snapd
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=snapd-confext-%a_@v.raw \
+              snapd-confext-%a_@v.raw.xz \
+              snapd-confext-%a_@v.raw.zst
+diff --git a/files/sysupdate/40-gnomeos-snapd.transfer b/files/sysupdate/40-gnomeos-snapd.transfer
+index cc07a66d8..ac79ca86f 100644
+--- a/files/sysupdate/40-gnomeos-snapd.transfer
++++ b/files/sysupdate/40-gnomeos-snapd.transfer
+@@ -4,7 +4,7 @@ Features=snapd
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=snapd-%a_@v.raw \
+              snapd-%a_@v.raw.xz \
+              snapd-%a_@v.raw.zst
+diff --git a/files/sysupdate/80-gnomeos-usr-verity.transfer b/files/sysupdate/80-gnomeos-usr-verity.transfer
+index 77dc8e48c..755cb6228 100644
+--- a/files/sysupdate/80-gnomeos-usr-verity.transfer
++++ b/files/sysupdate/80-gnomeos-usr-verity.transfer
+@@ -3,13 +3,13 @@ ProtectVersion=%A
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=usr-%a_@v_@u.verity usr-%a_@v_@u.verity.xz
+ 
+ [Target]
+ Type=partition
+ Path=/
+-MatchPattern=gnomeos_usr_v_@v
++MatchPattern=fdms_usr_v_@v
+ MatchPartitionType=usr-verity
+ ReadOnly=true
+ PartitionFlags=0
+diff --git a/files/sysupdate/81-gnomeos-usr.transfer b/files/sysupdate/81-gnomeos-usr.transfer
+index 7ac4fb17b..caf88d385 100644
+--- a/files/sysupdate/81-gnomeos-usr.transfer
++++ b/files/sysupdate/81-gnomeos-usr.transfer
+@@ -3,7 +3,7 @@ ProtectVersion=%A
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=usr-%a_@v_@u.raw \
+              usr-%a_@v_@u.raw.xz \
+              usr-%a_@v_@u.raw.zst
+@@ -11,7 +11,7 @@ MatchPattern=usr-%a_@v_@u.raw \
+ [Target]
+ Type=partition
+ Path=/
+-MatchPattern=gnomeos_usr_@v
++MatchPattern=fdms_usr_@v
+ MatchPartitionType=usr
+ ReadOnly=true
+ PartitionFlags=0
+diff --git a/files/sysupdate/90-gnomeos-kernel.transfer b/files/sysupdate/90-gnomeos-kernel.transfer
+index 234109285..99b953a20 100644
+--- a/files/sysupdate/90-gnomeos-kernel.transfer
++++ b/files/sysupdate/90-gnomeos-kernel.transfer
+@@ -3,7 +3,7 @@ ProtectVersion=%A
+ 
+ [Source]
+ Type=url-file
+-Path=https://1270333429.rsc.cdn77.org/@sysupdate-branch@/sysupdate/
++Path=@sysupdate-url@
+ MatchPattern=gnomeos-%a_@v.efi gnomeos-%a_@v.efi.xz
+ 
+ [Target]
+diff --git a/project.conf b/project.conf
+index 9cc5d9cfc..d96f4020c 100644
+--- a/project.conf
++++ b/project.conf
+@@ -231,6 +231,9 @@ variables:
+   # should be nightly in master, gnome-xx when released
+   # update to the next version once it becomes oldstable
+   sysupdate-branch: nightly
++  # Base URL of the sysupdate images (published by freedesktop-dms CI to
++  # Oracle Cloud Object Storage)
++  sysupdate-url: "https://objectstorage.us-ashburn-1.oraclecloud.com/n/idukaimbkkoi/b/fdms/o/%{sysupdate-branch}/sysupdate/"
+   # freedesktop-dms identity
+   os-id: freedesktop-dms
+   os-name: freedesktop-dms
+-- 
+2.56.1
+

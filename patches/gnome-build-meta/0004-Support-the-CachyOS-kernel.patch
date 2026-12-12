@@ -1,0 +1,113 @@
+From 47e441ea652d154ae4643c34d4ab50fade408950 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 15:32:03 -0500
+Subject: [PATCH 4/7] Support the CachyOS kernel
+
+freedesktop-dms builds linux-cachyos instead of the freedesktop-sdk kernel
+(see elements/freedesktop-sdk.bst in freedesktop-dms):
+
+- Build the NVIDIA open modules with Clang/LLVM like the kernel itself,
+  and use driver 620.85.02.
+- Add the drivers the CachyOS config builds as modules (block, cdrom,
+  ata, virtio, USB storage, TPM, crypto, isofs/fat) to the initramfs.
+- Leave nouveau out of the initramfs: its GSP firmware does not fit the
+  240M ISO ESP; it still loads after switch-root.
+---
+ elements/gnomeos-deps/nvidia-drivers.bst      | 12 ++++++----
+ .../modules/50-kmod/module.sh                 | 22 ++++++++++++++++++-
+ 2 files changed, 29 insertions(+), 5 deletions(-)
+
+diff --git a/elements/gnomeos-deps/nvidia-drivers.bst b/elements/gnomeos-deps/nvidia-drivers.bst
+index a237aecd2..78d40fbd8 100644
+--- a/elements/gnomeos-deps/nvidia-drivers.bst
++++ b/elements/gnomeos-deps/nvidia-drivers.bst
+@@ -4,8 +4,8 @@ sources:
+ - kind: remote
+   # Find the latest version from here https://www.nvidia.com/en-us/drivers/unix/ 
+   # or https://download.nvidia.com/XFree86/Linux-x86_64/latest.txt for the "production" branch
+-  url: nvidia:XFree86/Linux-x86_64/620.70.06/NVIDIA-Linux-x86_64-620.70.06.run
+-  ref: 29118e3abd08c07559bcca3d9c76238d039490af0362a2e5bcfcbe7204afd4b1
++  url: nvidia:XFree86/Linux-x86_64/620.85.02/NVIDIA-Linux-x86_64-620.85.02.run
++  ref: 7e4d8a1e690ca3d4b9bd5650d19450b864ef970eb4d0a8b3a74dfcb84395e534
+ - kind: local
+   path: files/nvidia-config/modprobe.conf
+   directory: local-config
+@@ -18,11 +18,15 @@ build-depends:
+ - buildsystems/make.bst
+ - freedesktop-sdk.bst:components/gzip.bst
+ - freedesktop-sdk.bst:components/tar.bst
++# freedesktop-dms: the CachyOS kernel is built with Clang/LLVM, so are its
++# out-of-tree modules (see %{kbuild-llvm})
++- freedesktop-sdk.bst:components/llvm.bst
+ - filename: freedesktop-sdk.bst:components/linux.bst
+   strict: true
+ 
+ variables:
+   strip-binaries: ''
++  kbuild-llvm: CC=clang LD=ld.lld LLVM=1 LLVM_IAS=1
+ 
+ environment-nocache:
+ - MAKEFLAGS
+@@ -45,7 +49,7 @@ config:
+     cat <<EOF >>Kbuild
+     EXTRA_CFLAGS+=-Wno-error=incompatible-pointer-types
+     EOF
+-    make KERNEL_UNAME="${kernel_version}"
++    make %{kbuild-llvm} KERNEL_UNAME="${kernel_version}"
+ 
+   - |
+     base_name="$(basename *.run .run)"
+@@ -60,7 +64,7 @@ config:
+     base_name="$(basename *.run .run)"
+     cd "${base_name}/kernel-open"
+     kernel_version=$(basename /usr/lib/modules/*)
+-    make -j1 KERNEL_UNAME="${kernel_version}" modules_install INSTALL_MOD_PATH='%{install-root}%{prefix}'
++    make -j1 %{kbuild-llvm} KERNEL_UNAME="${kernel_version}" modules_install INSTALL_MOD_PATH='%{install-root}%{prefix}'
+ 
+   # Components names are taken from the .manifest file inside the archive
+   # installer
+diff --git a/files/gnomeos/generate-initramfs/modules/50-kmod/module.sh b/files/gnomeos/generate-initramfs/modules/50-kmod/module.sh
+index 5b676b670..2d39743de 100644
+--- a/files/gnomeos/generate-initramfs/modules/50-kmod/module.sh
++++ b/files/gnomeos/generate-initramfs/modules/50-kmod/module.sh
+@@ -26,6 +26,21 @@ MODULES=(
+     drivers/phy/qualcomm
+     drivers/ufs/host
+     drivers/clk/qcom
++    # freedesktop-dms: built in on the freedesktop-sdk kernel but modular
++    # with the CachyOS config (loop for the live ISO, USB boot media, TPM, ...)
++    drivers/block
++    drivers/cdrom
++    drivers/ata
++    drivers/virtio
++    drivers/usb/host
++    drivers/usb/storage
++    drivers/char/tpm
++    drivers/input/serio
++    crypto
++    lib/crypto
++    fs/isofs
++    fs/fat
++    fs/nls
+ )
+ 
+ MODULES_BY_NAME=(
+@@ -64,9 +79,14 @@ install() {
+ 
+     for mod in "${MODULES[@]}"; do
+         if [ -d "/usr/lib/modules/${kernelver}/kernel/${mod}" ]; then
++            # freedesktop-dms: nouveau is left out of the initramfs. It pulls
++            # in ~110M of NVIDIA GSP firmware (linux-firmware ships two GSP
++            # versions), which does not fit the 240M ISO ESP. nouveau still
++            # loads from /usr after switch-root; nvidia-open users get the
++            # driver from the separate nvidia initrd.
+             while IFS= read -r -d '' file; do
+                 install_file "${file}"
+-            done < <(find "/usr/lib/modules/${kernelver}/kernel/${mod}" -type f -print0)
++            done < <(find "/usr/lib/modules/${kernelver}/kernel/${mod}" -path '*/drm/nouveau' -prune -o -type f -print0)
+         fi
+     done
+ 
+-- 
+2.56.1
+

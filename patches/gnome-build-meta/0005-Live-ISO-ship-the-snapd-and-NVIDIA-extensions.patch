@@ -1,0 +1,212 @@
+From eb77c4778f2e42110b6c9e852ff2150516594f80 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 15:32:03 -0500
+Subject: [PATCH 5/7] Live ISO: ship the snapd and NVIDIA extensions
+
+Put the snapd and NVIDIA sysexts on an fdms-extensions partition of the
+ISO (outside the 240M ESP) and keep the apparmor/nvidia UKI addons in
+/efi/fdms-addons. gnomeos-generator detects NVIDIA GPUs on live boots
+(blacklists nouveau, marks /run/gnomeos/nvidia-gpu) so that
+fdms-live-extensions.service (freedesktop-dms) merges the driver.
+
+The udev rules also expose the ISO's usr/usr-verity partitions, because
+CopyBlocks=auto cannot resolve /usr through the sysext overlay.
+---
+ elements/gnomeos/live-image.bst               | 28 ++++++++
+ files/gnomeos/live/generator.c                | 65 +++++++++++++++++++
+ .../gnomeos/live/rules.d/90-gnomeos-iso.rules |  6 ++
+ .../iso/30-extensions.conf                    | 13 ++++
+ 4 files changed, 112 insertions(+)
+ create mode 100644 files/secure-repart-config/iso/30-extensions.conf
+
+diff --git a/elements/gnomeos/live-image.bst b/elements/gnomeos/live-image.bst
+index 73579d82b..2421412da 100644
+--- a/elements/gnomeos/live-image.bst
++++ b/elements/gnomeos/live-image.bst
+@@ -7,7 +7,12 @@ build-depends:
+ - freedesktop-sdk.bst:components/dosfstools.bst
+ - freedesktop-sdk.bst:components/mtools.bst
+ - freedesktop-sdk.bst:components/util-linux.bst
++- freedesktop-sdk.bst:components/erofs-utils.bst
+ - gnomeos/repart-config-iso.bst
++# freedesktop-dms: extensions shipped on the ISO (see 30-extensions.conf)
++- filename: gnomeos/snapd/image.bst
++  config:
++    location: '/sysroot/fdms-extensions'
+ - filename: gnomeos/usr/image.bst
+   config:
+     location: '/usr-image'
+@@ -21,6 +26,17 @@ build-depends:
+   config:
+     location: '/sysroot'
+ 
++(?):
++- arch == "x86_64":
++    build-depends:
++      (>):
++      - filename: gnomeos/nvidia-modules/image.bst
++        config:
++          location: '/sysroot/fdms-extensions'
++      - filename: gnomeos/nvidia-runtime/image.bst
++        config:
++          location: '/sysroot/fdms-extensions'
++
+ variables:
+   repart-seed: 9473a621-1617-4679-87e5-031afef28359
+ 
+@@ -31,16 +47,28 @@ config:
+     cp /usr/lib/repart.iso.d/*.conf definitions/
+ 
+   - |
++    # freedesktop-dms: the installer copies the apparmor addon (always) and
++    # the nvidia addon (NVIDIA GPUs only) from here to the target's extra.d.
++    mkdir -p /sysroot/efi/fdms-addons
+     for extra in /sysroot/efi/EFI/Linux/gnomeos_*.efi.extra.d/*; do
+       case "${extra}" in
+         */live.addon.efi)
+           # Keep root=live:gnomeos
+           ;;
++        */apparmor.addon.efi)
++          # freedesktop-dms: AppArmor is on in the live session too (snapd)
++          cp "${extra}" /sysroot/efi/fdms-addons/
++          ;;
++        */nvidia.addon.efi)
++          # The live session detects NVIDIA itself (gnomeos-generator)
++          mv "${extra}" /sysroot/efi/fdms-addons/
++          ;;
+         *)
+           rm -rf "${extra}"
+           ;;
+       esac
+     done
++    ls -la /sysroot/fdms-extensions /sysroot/efi/fdms-addons
+ 
+   - |
+     # Let's make a removable media ESP. We need to remove the
+diff --git a/files/gnomeos/live/generator.c b/files/gnomeos/live/generator.c
+index b11541dbb..b1366c88f 100644
+--- a/files/gnomeos/live/generator.c
++++ b/files/gnomeos/live/generator.c
+@@ -9,6 +9,7 @@
+ #include <fcntl.h>
+ #include <stdarg.h>
+ #include <stdbool.h>
++#include <dirent.h>
+ 
+ #include "kernel-cmdline.h"
+ #include "kmsg.h"
+@@ -161,6 +162,63 @@ static bool mark_live() {
+         return true;
+ }
+ 
++/*
++ * freedesktop-dms: the live ISO has no nvidia addon on its command line, so
++ * detect NVIDIA display controllers (vendor 0x10de, PCI class 0x03xxxx)
++ * directly. Generators run before udev coldplug, so blacklisting nouveau here
++ * still takes effect. fdms-live-extensions.service merges the NVIDIA sysexts
++ * when /run/gnomeos/nvidia-gpu exists, and the installer enables the
++ * nvidia-driver feature for it.
++ */
++static bool read_sysfs_line(const char *dir, const char *name, char *buf, size_t size) {
++        char path[512];
++        _cleanup_(fclosep) FILE* file = NULL;
++
++        snprintf(path, sizeof(path), "/sys/bus/pci/devices/%s/%s", dir, name);
++        file = fopen(path, "r");
++        if (!file)
++                return false;
++        if (!fgets(buf, size, file))
++                return false;
++        buf[strcspn(buf, "\n")] = '\0';
++        return true;
++}
++
++static bool has_nvidia_gpu(void) {
++        DIR *dir;
++        struct dirent *entry;
++        bool found = false;
++
++        dir = opendir("/sys/bus/pci/devices");
++        if (!dir)
++                return false;
++        while (!found && (entry = readdir(dir))) {
++                char vendor[32], class[32];
++
++                if (entry->d_name[0] == '.')
++                        continue;
++                if (!read_sysfs_line(entry->d_name, "vendor", vendor, sizeof(vendor)) ||
++                    !read_sysfs_line(entry->d_name, "class", class, sizeof(class)))
++                        continue;
++                if (strcmp(vendor, "0x10de") == 0 && strncmp(class, "0x03", 4) == 0)
++                        found = true;
++        }
++        closedir(dir);
++        return found;
++}
++
++static bool mark_nvidia_gpu(void) {
++        _cleanup_(closep) int fd = -EBADF;
++
++        mkdir("/run/gnomeos", 0777);
++        fd = open("/run/gnomeos/nvidia-gpu", O_CREAT|O_WRONLY|O_TRUNC, 0644);
++        if (fd < 0) {
++                kmsg(3, "Cannot create /run/gnomeos/nvidia-gpu: %s\n", STRERROR(errno));
++                return false;
++        }
++        return true;
++}
++
+ static bool handle_live(const char *generator_path, bool in_initrd) {
+         _cleanup_(fclosep) FILE* file = NULL;
+ 
+@@ -354,5 +412,12 @@ int main(int argc, char *argv[]) {
+                 if (!handle_nvidia(argv[1]))
+                                 return 1;
+ 
++        if (is_live && !is_safe && !is_nvidia && has_nvidia_gpu()) {
++                if (!handle_nvidia(argv[1]))
++                        return 1;
++                if (!mark_nvidia_gpu())
++                        return 1;
++        }
++
+         return 0;
+ }
+diff --git a/files/gnomeos/live/rules.d/90-gnomeos-iso.rules b/files/gnomeos/live/rules.d/90-gnomeos-iso.rules
+index 39b9e16c6..d42525e73 100644
+--- a/files/gnomeos/live/rules.d/90-gnomeos-iso.rules
++++ b/files/gnomeos/live/rules.d/90-gnomeos-iso.rules
+@@ -6,5 +6,11 @@ ENV{DEVTYPE}!="partition", GOTO="gnomeos_iso_end"
+ 
+ IMPORT{parent}="GNOMEOS_INSTALLER"
+ ENV{GNOMEOS_INSTALLER}=="1", ENV{ID_PART_ENTRY_TYPE}=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b", SYMLINK+="gnomeos-installer/esp"
++# freedesktop-dms: snapd/nvidia sysexts shipped on the ISO (see fdms-live-extensions)
++ENV{GNOMEOS_INSTALLER}=="1", ENV{ID_PART_ENTRY_NAME}=="fdms-extensions", SYMLINK+="gnomeos-installer/extensions"
++# The installer copies /usr from these (CopyBlocks=auto cannot see through
++# the sysext overlay on /usr)
++ENV{GNOMEOS_INSTALLER}=="1", ENV{ID_PART_ENTRY_NAME}=="fdms_usr_v_*", SYMLINK+="gnomeos-installer/usr-verity", GOTO="gnomeos_iso_end"
++ENV{GNOMEOS_INSTALLER}=="1", ENV{ID_PART_ENTRY_NAME}=="fdms_usr_*", SYMLINK+="gnomeos-installer/usr"
+ 
+ LABEL="gnomeos_iso_end"
+diff --git a/files/secure-repart-config/iso/30-extensions.conf b/files/secure-repart-config/iso/30-extensions.conf
+new file mode 100644
+index 000000000..e40bdb88f
+--- /dev/null
++++ b/files/secure-repart-config/iso/30-extensions.conf
+@@ -0,0 +1,13 @@
++# freedesktop-dms: sysext/confext images shipped on the ISO (snapd, NVIDIA),
++# outside the ESP, which must stay at 240M for DVD booting.
++# fdms-live-extensions merges them in the live session, the installer copies
++# them to the target.
++[Partition]
++Type=linux-generic
++Label=fdms-extensions
++Format=erofs
++CopyFiles=/fdms-extensions:/
++Minimize=best
++# The build sandbox has no user xattrs, and the live session mounts this
++# itself (fdms-live-extensions), not through systemd-validatefs.
++AddValidateFS=no
+-- 
+2.56.1
+

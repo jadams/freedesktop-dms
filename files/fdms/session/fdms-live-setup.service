@@ -1,0 +1,14 @@
+# freedesktop-dms: live ISO session. GNOME OS gets its live user from
+# GDM + gnome-initial-setup; with greetd we create a passwordless "live"
+# user and let greetd log it straight into niri.
+[Unit]
+Description=Set up the freedesktop-dms live session
+ConditionKernelCommandLine=root=live:gnomeos
+DefaultDependencies=no
+After=systemd-sysusers.service systemd-tmpfiles-setup.service local-fs.target
+Before=greetd.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/fdms-live-setup

@@ -1,0 +1,8 @@
+Key-Type: ECDSA
+Key-Curve: nistp384
+Key-Usage: sign
+Name-Real: freedesktop-dms
+Expire-Date: 0
+%no-protection
+%commit
+%echo finished

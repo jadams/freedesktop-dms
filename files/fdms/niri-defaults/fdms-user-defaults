@@ -1,0 +1,17 @@
+#!/bin/sh
+# freedesktop-dms: seed a user's home with the default niri + DMS config
+# (adapted from zirconium-dev/zdots). Existing files are never overwritten.
+set -eu
+cp -r --update=none --no-preserve=mode,ownership /usr/share/fdms/user-defaults/. "${HOME}/"
+
+# DMS shows a "What's New" dialog once per release line unless
+# ~/.config/dms/.changelog-<major.minor> exists. New users start on the
+# installed release, so mark it as seen; later DMS updates still show it.
+if [ -r /usr/share/fdms/dms-release-line ]; then
+    line="$(cat /usr/share/fdms/dms-release-line)"
+    mkdir -p "${HOME}/.config/dms"
+    [ -e "${HOME}/.config/dms/.changelog-${line}" ] || echo "${line}" > "${HOME}/.config/dms/.changelog-${line}"
+fi
+
+mkdir -p "${HOME}/.local/state/fdms"
+touch "${HOME}/.local/state/fdms/user-defaults-applied"
