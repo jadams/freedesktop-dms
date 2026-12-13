@@ -53,7 +53,16 @@ jobs:
           sudo mkdir -p /mnt/bst
           sudo chown "$(id -u):$(id -g)" /mnt/bst
           echo "BST_CACHE=/mnt/bst" >> "$GITHUB_ENV"
+          # 16 GB of RAM is tight for big C++/Rust links; more swap, so a
+          # spike slows the build down instead of killing it
+          sudo swapoff -a
+          sudo rm -f /mnt/swapfile
+          sudo fallocate -l 16G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
           df -h / /mnt
+          free -h
 
       - uses: actions/checkout@v4
         with:
@@ -134,7 +143,10 @@ jobs:
           cat "${RUNNER_TEMP}/buildstream.conf"
           cat > "${RUNNER_TEMP}/bst" <<'EOF'
           #!/bin/bash
+          # Memory limit: an OOM kills the build inside the container (and
+          # shows in the log) instead of the runner agent
           exec docker run --rm --privileged --device /dev/fuse --network=host \
+            --memory 13g --memory-swap 29g --oom-score-adj 1000 \
             -v "${GITHUB_WORKSPACE}:/pwd" -w /pwd \
             -v "${BST_CACHE}:/root/.cache/buildstream:rw" \
             -v "${RUNNER_TEMP}/${BST_CONFIG:-buildstream.conf}:/root/.config/buildstream.conf:ro" \
@@ -157,6 +169,11 @@ jobs:
             grep -vE '^gnome-build-meta\.bst:gnomeos/((.*/)?image|signed-boot|live-image)\.bst$|update-images' \
             > "${RUNNER_TEMP}/deps.txt"
           wc -l < "${RUNNER_TEMP}/deps.txt"
+          # If the runner dies, the last of these lines show why
+          while sleep 300; do
+            echo "== $(date -u +%H:%M) $(free -m | awk '/Mem/{print "mem used "$3"M avail "$7"M"} /Swap/{print "swap "$3"M"}' | xargs)" \
+              "| $(df -h --output=target,avail / /mnt | tail -n2 | xargs)"
+          done &
           xargs -a "${RUNNER_TEMP}/deps.txt" bst build
 
       - name: Build sysupdate images
