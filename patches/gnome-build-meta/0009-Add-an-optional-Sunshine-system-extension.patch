@@ -1,0 +1,315 @@
+From 5802de0b99082dbe989b0cc3990a864fda5148b9 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:40:53 -0500
+Subject: [PATCH 9/9] Add an optional Sunshine system extension
+
+Same structure as the CoolerControl extension: a sysext whose contents
+come from gnomeos-deps/sunshine.bst, which the parent project overrides.
+sysupdate installs it once the sunshine feature is enabled.
+---
+ elements/gnomeos-deps/sunshine.bst            |  3 +
+ elements/gnomeos/build-non-images.bst         |  1 +
+ elements/gnomeos/deps-all.bst                 |  1 +
+ elements/gnomeos/sunshine/deps.bst            |  5 ++
+ elements/gnomeos/sunshine/filesystem.bst      | 11 +++
+ elements/gnomeos/sunshine/image.bst           | 62 ++++++++++++++++
+ elements/gnomeos/sunshine/initial-scripts.bst |  7 ++
+ elements/gnomeos/sunshine/layer.bst           | 74 +++++++++++++++++++
+ elements/gnomeos/sunshine/manifest.bst        |  7 ++
+ elements/gnomeos/update-images.bst            |  4 +
+ files/sysupdate/40-gnomeos-sunshine.transfer  | 16 ++++
+ files/sysupdate/sunshine.feature              |  2 +
+ 12 files changed, 193 insertions(+)
+ create mode 100644 elements/gnomeos-deps/sunshine.bst
+ create mode 100644 elements/gnomeos/sunshine/deps.bst
+ create mode 100644 elements/gnomeos/sunshine/filesystem.bst
+ create mode 100644 elements/gnomeos/sunshine/image.bst
+ create mode 100644 elements/gnomeos/sunshine/initial-scripts.bst
+ create mode 100644 elements/gnomeos/sunshine/layer.bst
+ create mode 100644 elements/gnomeos/sunshine/manifest.bst
+ create mode 100644 files/sysupdate/40-gnomeos-sunshine.transfer
+ create mode 100644 files/sysupdate/sunshine.feature
+
+diff --git a/elements/gnomeos-deps/sunshine.bst b/elements/gnomeos-deps/sunshine.bst
+new file mode 100644
+index 000000000..c3f547053
+--- /dev/null
++++ b/elements/gnomeos-deps/sunshine.bst
+@@ -0,0 +1,3 @@
++# freedesktop-dms: the contents of the sunshine extension. The parent
++# project overrides this element with its own package set.
++kind: stack
+diff --git a/elements/gnomeos/build-non-images.bst b/elements/gnomeos/build-non-images.bst
+index d6d2a6143..a4ff3ee3c 100644
+--- a/elements/gnomeos/build-non-images.bst
++++ b/elements/gnomeos/build-non-images.bst
+@@ -5,6 +5,7 @@ depends:
+ - gnomeos/devel/layer.bst
+ - gnomeos/snapd/layer.bst
+ - gnomeos/coolercontrol/layer.bst
++- gnomeos/sunshine/layer.bst
+ - gnomeos/usr/layer.bst
+ # Temporarily disabling because the artifact cache currently fails to push usr-image.
+ #- gnomeos/signed-boot.bst
+diff --git a/elements/gnomeos/deps-all.bst b/elements/gnomeos/deps-all.bst
+index 9b9002eb0..4700a7442 100644
+--- a/elements/gnomeos/deps-all.bst
++++ b/elements/gnomeos/deps-all.bst
+@@ -6,6 +6,7 @@ depends:
+ - gnomeos/devel/deps.bst
+ - gnomeos/snapd/deps.bst
+ - gnomeos/coolercontrol/deps.bst
++- gnomeos/sunshine/deps.bst
+ 
+ (?):
+ - arch in ["x86_64"]:
+diff --git a/elements/gnomeos/sunshine/deps.bst b/elements/gnomeos/sunshine/deps.bst
+new file mode 100644
+index 000000000..4968f15a1
+--- /dev/null
++++ b/elements/gnomeos/sunshine/deps.bst
+@@ -0,0 +1,5 @@
++kind: stack
++
++depends:
++- gnomeos/usr/deps.bst
++- gnomeos-deps/sunshine.bst
+diff --git a/elements/gnomeos/sunshine/filesystem.bst b/elements/gnomeos/sunshine/filesystem.bst
+new file mode 100644
+index 000000000..3714a7bbc
+--- /dev/null
++++ b/elements/gnomeos/sunshine/filesystem.bst
+@@ -0,0 +1,11 @@
++kind: compose
++
++build-depends:
++- gnomeos/sunshine/deps.bst
++- gnomeos/sunshine/manifest.bst
++
++config:
++  exclude:
++  - debug
++  - devel
++  - doc
+diff --git a/elements/gnomeos/sunshine/image.bst b/elements/gnomeos/sunshine/image.bst
+new file mode 100644
+index 000000000..a796805a9
+--- /dev/null
++++ b/elements/gnomeos/sunshine/image.bst
+@@ -0,0 +1,62 @@
++kind: manual
++
++build-depends:
++- gnomeos/save-perms.bst
++- freedesktop-sdk.bst:components/fakecap.bst
++- freedesktop-sdk.bst:components/erofs-utils.bst
++- freedesktop-sdk.bst:components/jq.bst
++- freedesktop-sdk.bst:components/systemd.bst
++- freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
++- filename: gnomeos/sunshine/layer.bst
++  config:
++    location: '/sysroot'
++
++sources:
++- kind: local
++  path: files/boot-keys/SYSEXT.key
++- kind: local
++  path: files/boot-keys/SYSEXT.crt
++
++variables:
++  repart-seed: 5c4f140c-7ccd-4fd1-86e8-1256661520f8
++  strip-binaries: ''
++
++environment:
++  EROFS_OPTIONS: -z zstd --all-time -T %{filesystem-time} -E fragments,fragdedupe=inode
++  EROFS_WORKERS: --workers=%{max-jobs}
++  LD_PRELOAD: /usr/libexec/fakecap/fakecap.so
++  FAKECAP_DB: '%{build-root}/fakecap'
++
++environment-nocache:
++- EROFS_WORKERS
++
++config:
++  build-commands:
++  - mkdir fakecap
++  - cp -a /sysroot sysroot
++  - systemd-tmpfiles --root=sysroot --create gnomeos-initial-sunshine.conf
++
++  - |
++    mkdir -p tmp
++
++  - |
++    TMPDIR='%{build-root}/tmp' \
++    SYSTEMD_LOG_LEVEL=debug \
++    SYSTEMD_REPART_MKFS_OPTIONS_EROFS="${EROFS_OPTIONS} ${EROFS_WORKERS}" \
++      systemd-repart \
++        --empty=create \
++        --make-ddi=sysext \
++        --size=auto \
++        --dry-run=no \
++        --discard=no \
++        --offline=true \
++        --no-pager \
++        --private-key=SYSEXT.key \
++        --certificate=SYSEXT.crt \
++        --seed %{repart-seed} \
++        --copy-source=sysroot \
++        sunshine-%{systemd-arch}_%{image-version}.raw
++
++  install-commands:
++  - |
++    mv sunshine-%{systemd-arch}_%{image-version}.raw %{install-root}
+diff --git a/elements/gnomeos/sunshine/initial-scripts.bst b/elements/gnomeos/sunshine/initial-scripts.bst
+new file mode 100644
+index 000000000..16a7a783e
+--- /dev/null
++++ b/elements/gnomeos/sunshine/initial-scripts.bst
+@@ -0,0 +1,7 @@
++kind: collect_initial_scripts
++
++build-depends:
++- gnomeos/sunshine/deps.bst
++
++config:
++  path: /etc/fdsdk/initial_scripts-sunshine
+diff --git a/elements/gnomeos/sunshine/layer.bst b/elements/gnomeos/sunshine/layer.bst
+new file mode 100644
+index 000000000..a47b685a1
+--- /dev/null
++++ b/elements/gnomeos/sunshine/layer.bst
+@@ -0,0 +1,74 @@
++kind: script
++
++build-depends:
++- gnomeos/save-perms.bst
++- freedesktop-sdk.bst:components/fakecap.bst
++- freedesktop-sdk.bst:components/jq.bst
++- freedesktop-sdk.bst:vm/prepare-image.bst
++- gnomeos/make-layer.bst
++- gnomeos/usr/initial-scripts.bst
++- gnomeos/sunshine/initial-scripts.bst
++- filename: gnomeos/usr/filesystem.bst
++  config:
++    location: '/sysroot'
++- filename: gnomeos/sunshine/filesystem.bst
++  config:
++    location: '/sysroot-sunshine'
++
++variables:
++  sysroot-seed: df2427db-01ec-4c99-96b1-be3edb3cd9f6
++  install-root: /output
++
++environment:
++  LD_PRELOAD: /usr/libexec/fakecap/fakecap.so
++  FAKECAP_DB: '/fakecap'
++
++config:
++  commands:
++  - mkdir /fakecap
++  - |
++    prepare-image.sh \
++       --sysroot /sysroot \
++       --initscripts /etc/fdsdk/initial_scripts \
++       --seed "%{sysroot-seed}" \
++       --noroot --noboot --nodepmod >/dev/null
++
++  - |
++    prepare-image.sh \
++       --sysroot /sysroot-sunshine \
++       --initscripts /etc/fdsdk/initial_scripts-sunshine \
++       --seed "%{sysroot-seed}" \
++       --noroot --noboot --nodepmod >/dev/null
++
++  - |
++    mkdir -p /sysroot-sunshine/usr/lib/extension-release.d
++    case "%{branch}" in
++      master)
++        version_id=Nightly
++        ;;
++      *)
++        version_id="%{branch}"
++        ;;
++    esac
++
++    commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
++    cat <<EOF >/sysroot-sunshine/usr/lib/extension-release.d/extension-release.sunshine_%{image-version}
++    ID="%{os-id}"
++    VERSION_ID="${version_id}"
++    SYSEXT_LEVEL="%{image-version}"
++    GNOMEOS_COMMIT="%{commit}"
++    GNOMEOS_COMMIT_DATE="%{commit-date-pretty}"
++    GNOMEOS_COMMITS_URL="${commits_url}"
++    EOF
++
++  - |
++    mkdir -p /output
++
++  - |
++    make-layer sysroot/usr sysroot-sunshine/usr /output/usr
++
++  - |
++    make-layer sysroot/etc sysroot-sunshine/etc /output/etc
++
++  - mkdir -p /output/usr/lib/tmpfiles.d/
++  - save-perms.py /output /output/usr/lib/tmpfiles.d/gnomeos-initial-sunshine.conf /usr /etc
+diff --git a/elements/gnomeos/sunshine/manifest.bst b/elements/gnomeos/sunshine/manifest.bst
+new file mode 100644
+index 000000000..e22fc8994
+--- /dev/null
++++ b/elements/gnomeos/sunshine/manifest.bst
+@@ -0,0 +1,7 @@
++kind: collect_manifest
++
++build-depends:
++- gnomeos/sunshine/deps.bst
++
++config:
++  path: /usr/manifest.json
+diff --git a/elements/gnomeos/update-images.bst b/elements/gnomeos/update-images.bst
+index 85aebfc3a..2e487644b 100644
+--- a/elements/gnomeos/update-images.bst
++++ b/elements/gnomeos/update-images.bst
+@@ -17,6 +17,10 @@ build-depends:
+   strict: true
+   config:
+     location: "%{install-root}"
++- filename: gnomeos/sunshine/image.bst
++  strict: true
++  config:
++    location: "%{install-root}"
+ - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
+ 
+ (?):
+diff --git a/files/sysupdate/40-gnomeos-sunshine.transfer b/files/sysupdate/40-gnomeos-sunshine.transfer
+new file mode 100644
+index 000000000..6a3a7f04b
+--- /dev/null
++++ b/files/sysupdate/40-gnomeos-sunshine.transfer
+@@ -0,0 +1,16 @@
++[Transfer]
++ProtectVersion=%A
++Features=sunshine
++
++[Source]
++Type=url-file
++Path=@sysupdate-url@
++MatchPattern=sunshine-%a_@v.raw \
++             sunshine-%a_@v.raw.xz \
++             sunshine-%a_@v.raw.zst
++
++[Target]
++Type=regular-file
++Path=/var/lib/extensions/
++MatchPattern=sunshine_@v.raw
++InstancesMax=2
+diff --git a/files/sysupdate/sunshine.feature b/files/sysupdate/sunshine.feature
+new file mode 100644
+index 000000000..f34f641eb
+--- /dev/null
++++ b/files/sysupdate/sunshine.feature
+@@ -0,0 +1,2 @@
++[Feature]
++Description=Sunshine game streaming host
+-- 
+2.56.1
+

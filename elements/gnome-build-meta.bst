@@ -29,5 +29,6 @@ config:
     freedesktop-sdk-extra.bst: freedesktop-sdk-extra.bst
     # The package set of the image (niri + DankMaterialShell instead of GNOME)
     gnomeos-deps/deps.bst: fdms/deps.bst
-    # Contents of the optional CoolerControl extension (patch 0008)
+    # Contents of the optional extensions (patches 0008 and 0009)
     gnomeos-deps/coolercontrol.bst: fdms/sysext/coolercontrol.bst
+    gnomeos-deps/sunshine.bst: fdms/sysext/sunshine.bst

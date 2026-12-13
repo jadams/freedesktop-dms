@@ -1,0 +1,28 @@
+From dcf4b5467d0f398e676b346350646e78ce6afd6e Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:39:14 -0500
+Subject: [PATCH] Accept a newer system Boost
+
+The build only needs the Boost APIs of 1.89. Requiring exactly 1.89 makes
+it download Boost whenever the system has a newer one, which fails in an
+offline build.
+---
+ cmake/dependencies/Boost_Sunshine.cmake | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/cmake/dependencies/Boost_Sunshine.cmake b/cmake/dependencies/Boost_Sunshine.cmake
+index f0ff9a7..5297381 100644
+--- a/cmake/dependencies/Boost_Sunshine.cmake
++++ b/cmake/dependencies/Boost_Sunshine.cmake
+@@ -33,7 +33,7 @@ endif()
+ if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.30")
+     cmake_policy(SET CMP0167 NEW)  # Get BoostConfig.cmake from upstream
+ endif()
+-find_package(Boost CONFIG ${BOOST_VERSION} EXACT COMPONENTS ${BOOST_COMPONENTS})
++find_package(Boost CONFIG ${BOOST_VERSION} COMPONENTS ${BOOST_COMPONENTS})
+ if(NOT Boost_FOUND)
+     message(STATUS "Boost v${BOOST_VERSION} package not found in the system. Falling back to FetchContent.")
+     include(FetchContent)
+-- 
+2.56.1
+

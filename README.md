@@ -184,19 +184,37 @@ sysupdate feature is enabled:
 | Feature | Contents | Elements |
 |---|---|---|
 | `coolercontrol` | CoolerControl daemon (`coolercontrold.service`, web UI on http://localhost:11987) | `gnomeos/coolercontrol/` (patch 0008), contents in `elements/fdms/sysext/coolercontrol.bst` |
+| `sunshine` | Sunshine game streaming host (user unit `app-dev.lizardbyte.app.Sunshine.service`, web UI on https://localhost:47990) | `gnomeos/sunshine/` (patch 0009), contents in `elements/fdms/sysext/sunshine.bst` |
 
 Enable one with `sudo updatectl enable coolercontrol --now`. That is the
 same as writing `[Feature]` `Enabled=true` to
 `/etc/sysupdate.d/coolercontrol.feature.d/enable.conf` and running
 `sudo updatectl update`. The extension's service starts at the next boot,
 or right away with `sudo systemctl start coolercontrold`.
+Sunshine opens network ports, so it does not start on its own: enable it
+per user with
+`systemctl --user enable --now app-dev.lizardbyte.app.Sunshine.service`.
+
+Sunshine is built entirely from source (`elements/fdms/sysext/sunshine/`):
+
+- `ffmpeg.bst`: LizardByte's build-deps superbuild at the commit Sunshine
+  pins. It builds the static FFmpeg, libcbs, x264, x265 and SVT-AV1 that
+  Sunshine otherwise downloads prebuilt. Its patch is in
+  `patches/sunshine-build-deps/`.
+- `cuda.bst`: nvcc and the static CUDA runtime, from NVIDIA's
+  per-component redistributable archives. Build-only.
+- The web UI's npm packages are `remote` sources, loaded into npm's cache
+  before `npm ci --offline`. After bumping Sunshine, regenerate them with
+  `utils/generate-sunshine-npm-sources.py <tag>`. Also update the
+  submodule refs (`git ls-tree <tag> third-party/`) and the build-deps
+  sources in `ffmpeg.bst`.
 
 To add another extension, copy `gnomeos/coolercontrol/` in patch 0008. Its
 contents come from a stub stack in `gnomeos-deps/` that `elements/gnome-build-meta.bst`
 overrides with an element under `elements/fdms/sysext/`.
 
 Not included yet: liquidctl (AIO coolers handled by CoolerControl's liqctld
-helper), and Sunshine.
+helper).
 
 ## Default niri / DMS config
 

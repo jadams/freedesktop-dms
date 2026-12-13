@@ -1,0 +1,29 @@
+From 314dc37905dd01dfdffb138ebf3b05cff191f754 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:38:02 -0500
+Subject: [PATCH] Do not fail when tags cannot be fetched
+
+BuildStream builds without network access. Fetching tags only helps
+version detection; the checked-out sources are built either way.
+---
+ cmake/git_fetch_tags.cmake | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/cmake/git_fetch_tags.cmake b/cmake/git_fetch_tags.cmake
+index c4d3a94..58bd960 100644
+--- a/cmake/git_fetch_tags.cmake
++++ b/cmake/git_fetch_tags.cmake
+@@ -5,6 +5,9 @@
+ macro(GIT_FETCH_TAGS repo_path)
+     execute_process(
+         COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/${repo_path}" fetch --tags --depth=1
+-        COMMAND_ERROR_IS_FATAL ANY
++        # freedesktop-dms: builds run offline, where the fetch fails; the
++        # checked-out version is still what gets built
++        RESULT_VARIABLE _git_fetch_tags_result
++        ERROR_QUIET
+     )
+ endmacro()
+-- 
+2.56.1
+
