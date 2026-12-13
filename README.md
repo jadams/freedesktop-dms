@@ -178,8 +178,12 @@ them so they work from the first boot:
 
 ## Default niri / DMS config
 
-Adapted from [zirconium-dev/zdots](https://github.com/zirconium-dev/zdots)
-(Apache-2.0) in `elements/fdms/niri-defaults.bst`:
+Zirconium's dotfiles, [zirconium-dev/zdots](https://github.com/zirconium-dev/zdots)
+(Apache-2.0), fetched at a pinned commit by `elements/fdms/niri-defaults.bst`
+(update it with `just bst source track fdms/niri-defaults.bst`). Our changes
+are two patches in `patches/zdots/`: paths instead of chezmoi templates, and
+no binds for programs we do not ship. The Ghostty config and the copy script
+are in `files/fdms/niri-defaults/`. Installed:
 - `/usr/share/fdms/niri/fdms.kdl`: system binds, layout, input and window
   rules.
 - `/usr/share/fdms/user-defaults/`: `~/.config/niri/config.kdl` (includes

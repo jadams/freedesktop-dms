@@ -1,0 +1,35 @@
+From c980b0c896c2fac3d3b813634d8f3ab4c9960e72 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 19:06:00 -0500
+Subject: [PATCH 2/2] Drop binds for programs that are not installed
+
+zocr is not part of freedesktop-dms, and the Ctrl+Shift+Alt+Mod+L easter
+egg opens a website.
+---
+ system/niri/includes/binds.kdl | 5 -----
+ 1 file changed, 5 deletions(-)
+
+diff --git a/system/niri/includes/binds.kdl b/system/niri/includes/binds.kdl
+index 66d3c2c..e04dc35 100644
+--- a/system/niri/includes/binds.kdl
++++ b/system/niri/includes/binds.kdl
+@@ -144,16 +144,11 @@ binds {
+     Alt+Print { spawn "dms" "ipc" "call" "niri" "screenshotWindow"; }
+     Mod+Shift+S hotkey-overlay-title="Take a Screenshot" { spawn "dms" "ipc" "call" "niri" "screenshot"; }
+ 
+-    Mod+Print hotkey-overlay-title="Read contents of screen" { spawn "zocr" "screenshot"; }
+-    Mod+Alt+Shift+S hotkey-overlay-title="Read contents of screen" { spawn "zocr" "screenshot"; }
+ 
+     Ctrl+Shift+Escape hotkey-overlay-title="Task Manager" { 
+         spawn "dms" "ipc" "call" "processlist" "toggle"; 
+     }
+ 
+-    Ctrl+Shift+Alt+Mod+L hotkey-overlay-title=null { 
+-        spawn "xdg-open" "https://googleballs.com/";
+-    }
+ 
+     Mod+Escape allow-inhibiting=false { toggle-keyboard-shortcuts-inhibit; }
+ 
+-- 
+2.56.1
+
