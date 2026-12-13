@@ -176,6 +176,28 @@ them so they work from the first boot:
   `/etc/sysupdate.d/*.feature.d/`. It then re-points the live merge at the
   installed copies so the USB stick can be removed.
 
+## Optional extensions
+
+These are published with every update but only installed when their
+sysupdate feature is enabled:
+
+| Feature | Contents | Elements |
+|---|---|---|
+| `coolercontrol` | CoolerControl daemon (`coolercontrold.service`, web UI on http://localhost:11987) | `gnomeos/coolercontrol/` (patch 0008), contents in `elements/fdms/sysext/coolercontrol.bst` |
+
+Enable one with `sudo updatectl enable coolercontrol --now`. That is the
+same as writing `[Feature]` `Enabled=true` to
+`/etc/sysupdate.d/coolercontrol.feature.d/enable.conf` and running
+`sudo updatectl update`. The extension's service starts at the next boot,
+or right away with `sudo systemctl start coolercontrold`.
+
+To add another extension, copy `gnomeos/coolercontrol/` in patch 0008. Its
+contents come from a stub stack in `gnomeos-deps/` that `elements/gnome-build-meta.bst`
+overrides with an element under `elements/fdms/sysext/`.
+
+Not included yet: liquidctl (AIO coolers handled by CoolerControl's liqctld
+helper), and Sunshine.
+
 ## Default niri / DMS config
 
 Zirconium's dotfiles, [zirconium-dev/zdots](https://github.com/zirconium-dev/zdots)

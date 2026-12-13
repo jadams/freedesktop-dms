@@ -1,0 +1,317 @@
+From a6f1cd01a125e111e326144934f64ff8ce930954 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:10:59 -0500
+Subject: [PATCH 8/9] Add an optional CoolerControl system extension
+
+Built like the snapd extension, but sysext only: the daemon keeps its
+configuration in /etc/coolercontrol, which it creates itself. Its
+contents come from gnomeos-deps/coolercontrol.bst, which the parent
+project overrides. sysupdate installs it once the coolercontrol feature
+is enabled.
+---
+ elements/gnomeos-deps/coolercontrol.bst       |  3 +
+ elements/gnomeos/build-non-images.bst         |  1 +
+ elements/gnomeos/coolercontrol/deps.bst       |  5 ++
+ elements/gnomeos/coolercontrol/filesystem.bst | 11 +++
+ elements/gnomeos/coolercontrol/image.bst      | 62 ++++++++++++++++
+ .../gnomeos/coolercontrol/initial-scripts.bst |  7 ++
+ elements/gnomeos/coolercontrol/layer.bst      | 74 +++++++++++++++++++
+ elements/gnomeos/coolercontrol/manifest.bst   |  7 ++
+ elements/gnomeos/deps-all.bst                 |  1 +
+ elements/gnomeos/update-images.bst            |  4 +
+ .../40-gnomeos-coolercontrol.transfer         | 16 ++++
+ files/sysupdate/coolercontrol.feature         |  2 +
+ 12 files changed, 193 insertions(+)
+ create mode 100644 elements/gnomeos-deps/coolercontrol.bst
+ create mode 100644 elements/gnomeos/coolercontrol/deps.bst
+ create mode 100644 elements/gnomeos/coolercontrol/filesystem.bst
+ create mode 100644 elements/gnomeos/coolercontrol/image.bst
+ create mode 100644 elements/gnomeos/coolercontrol/initial-scripts.bst
+ create mode 100644 elements/gnomeos/coolercontrol/layer.bst
+ create mode 100644 elements/gnomeos/coolercontrol/manifest.bst
+ create mode 100644 files/sysupdate/40-gnomeos-coolercontrol.transfer
+ create mode 100644 files/sysupdate/coolercontrol.feature
+
+diff --git a/elements/gnomeos-deps/coolercontrol.bst b/elements/gnomeos-deps/coolercontrol.bst
+new file mode 100644
+index 000000000..f6e309f97
+--- /dev/null
++++ b/elements/gnomeos-deps/coolercontrol.bst
+@@ -0,0 +1,3 @@
++# freedesktop-dms: the contents of the coolercontrol extension. The parent
++# project overrides this element with its own package set.
++kind: stack
+diff --git a/elements/gnomeos/build-non-images.bst b/elements/gnomeos/build-non-images.bst
+index 7f85daea1..d6d2a6143 100644
+--- a/elements/gnomeos/build-non-images.bst
++++ b/elements/gnomeos/build-non-images.bst
+@@ -4,6 +4,7 @@ depends:
+ - gnomeos/debug/layer.bst
+ - gnomeos/devel/layer.bst
+ - gnomeos/snapd/layer.bst
++- gnomeos/coolercontrol/layer.bst
+ - gnomeos/usr/layer.bst
+ # Temporarily disabling because the artifact cache currently fails to push usr-image.
+ #- gnomeos/signed-boot.bst
+diff --git a/elements/gnomeos/coolercontrol/deps.bst b/elements/gnomeos/coolercontrol/deps.bst
+new file mode 100644
+index 000000000..b97edf158
+--- /dev/null
++++ b/elements/gnomeos/coolercontrol/deps.bst
+@@ -0,0 +1,5 @@
++kind: stack
++
++depends:
++- gnomeos/usr/deps.bst
++- gnomeos-deps/coolercontrol.bst
+diff --git a/elements/gnomeos/coolercontrol/filesystem.bst b/elements/gnomeos/coolercontrol/filesystem.bst
+new file mode 100644
+index 000000000..7b80205a3
+--- /dev/null
++++ b/elements/gnomeos/coolercontrol/filesystem.bst
+@@ -0,0 +1,11 @@
++kind: compose
++
++build-depends:
++- gnomeos/coolercontrol/deps.bst
++- gnomeos/coolercontrol/manifest.bst
++
++config:
++  exclude:
++  - debug
++  - devel
++  - doc
+diff --git a/elements/gnomeos/coolercontrol/image.bst b/elements/gnomeos/coolercontrol/image.bst
+new file mode 100644
+index 000000000..6cee7e0a1
+--- /dev/null
++++ b/elements/gnomeos/coolercontrol/image.bst
+@@ -0,0 +1,62 @@
++kind: manual
++
++build-depends:
++- gnomeos/save-perms.bst
++- freedesktop-sdk.bst:components/fakecap.bst
++- freedesktop-sdk.bst:components/erofs-utils.bst
++- freedesktop-sdk.bst:components/jq.bst
++- freedesktop-sdk.bst:components/systemd.bst
++- freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
++- filename: gnomeos/coolercontrol/layer.bst
++  config:
++    location: '/sysroot'
++
++sources:
++- kind: local
++  path: files/boot-keys/SYSEXT.key
++- kind: local
++  path: files/boot-keys/SYSEXT.crt
++
++variables:
++  repart-seed: 9a799e97-5ccf-4648-ac30-e02f2e35df0b
++  strip-binaries: ''
++
++environment:
++  EROFS_OPTIONS: -z zstd --all-time -T %{filesystem-time} -E fragments,fragdedupe=inode
++  EROFS_WORKERS: --workers=%{max-jobs}
++  LD_PRELOAD: /usr/libexec/fakecap/fakecap.so
++  FAKECAP_DB: '%{build-root}/fakecap'
++
++environment-nocache:
++- EROFS_WORKERS
++
++config:
++  build-commands:
++  - mkdir fakecap
++  - cp -a /sysroot sysroot
++  - systemd-tmpfiles --root=sysroot --create gnomeos-initial-coolercontrol.conf
++
++  - |
++    mkdir -p tmp
++
++  - |
++    TMPDIR='%{build-root}/tmp' \
++    SYSTEMD_LOG_LEVEL=debug \
++    SYSTEMD_REPART_MKFS_OPTIONS_EROFS="${EROFS_OPTIONS} ${EROFS_WORKERS}" \
++      systemd-repart \
++        --empty=create \
++        --make-ddi=sysext \
++        --size=auto \
++        --dry-run=no \
++        --discard=no \
++        --offline=true \
++        --no-pager \
++        --private-key=SYSEXT.key \
++        --certificate=SYSEXT.crt \
++        --seed %{repart-seed} \
++        --copy-source=sysroot \
++        coolercontrol-%{systemd-arch}_%{image-version}.raw
++
++  install-commands:
++  - |
++    mv coolercontrol-%{systemd-arch}_%{image-version}.raw %{install-root}
+diff --git a/elements/gnomeos/coolercontrol/initial-scripts.bst b/elements/gnomeos/coolercontrol/initial-scripts.bst
+new file mode 100644
+index 000000000..20bc87bac
+--- /dev/null
++++ b/elements/gnomeos/coolercontrol/initial-scripts.bst
+@@ -0,0 +1,7 @@
++kind: collect_initial_scripts
++
++build-depends:
++- gnomeos/coolercontrol/deps.bst
++
++config:
++  path: /etc/fdsdk/initial_scripts-coolercontrol
+diff --git a/elements/gnomeos/coolercontrol/layer.bst b/elements/gnomeos/coolercontrol/layer.bst
+new file mode 100644
+index 000000000..d7338c04a
+--- /dev/null
++++ b/elements/gnomeos/coolercontrol/layer.bst
+@@ -0,0 +1,74 @@
++kind: script
++
++build-depends:
++- gnomeos/save-perms.bst
++- freedesktop-sdk.bst:components/fakecap.bst
++- freedesktop-sdk.bst:components/jq.bst
++- freedesktop-sdk.bst:vm/prepare-image.bst
++- gnomeos/make-layer.bst
++- gnomeos/usr/initial-scripts.bst
++- gnomeos/coolercontrol/initial-scripts.bst
++- filename: gnomeos/usr/filesystem.bst
++  config:
++    location: '/sysroot'
++- filename: gnomeos/coolercontrol/filesystem.bst
++  config:
++    location: '/sysroot-coolercontrol'
++
++variables:
++  sysroot-seed: df2427db-01ec-4c99-96b1-be3edb3cd9f6
++  install-root: /output
++
++environment:
++  LD_PRELOAD: /usr/libexec/fakecap/fakecap.so
++  FAKECAP_DB: '/fakecap'
++
++config:
++  commands:
++  - mkdir /fakecap
++  - |
++    prepare-image.sh \
++       --sysroot /sysroot \
++       --initscripts /etc/fdsdk/initial_scripts \
++       --seed "%{sysroot-seed}" \
++       --noroot --noboot --nodepmod >/dev/null
++
++  - |
++    prepare-image.sh \
++       --sysroot /sysroot-coolercontrol \
++       --initscripts /etc/fdsdk/initial_scripts-coolercontrol \
++       --seed "%{sysroot-seed}" \
++       --noroot --noboot --nodepmod >/dev/null
++
++  - |
++    mkdir -p /sysroot-coolercontrol/usr/lib/extension-release.d
++    case "%{branch}" in
++      master)
++        version_id=Nightly
++        ;;
++      *)
++        version_id="%{branch}"
++        ;;
++    esac
++
++    commits_url="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commits/%{commit}"
++    cat <<EOF >/sysroot-coolercontrol/usr/lib/extension-release.d/extension-release.coolercontrol_%{image-version}
++    ID="%{os-id}"
++    VERSION_ID="${version_id}"
++    SYSEXT_LEVEL="%{image-version}"
++    GNOMEOS_COMMIT="%{commit}"
++    GNOMEOS_COMMIT_DATE="%{commit-date-pretty}"
++    GNOMEOS_COMMITS_URL="${commits_url}"
++    EOF
++
++  - |
++    mkdir -p /output
++
++  - |
++    make-layer sysroot/usr sysroot-coolercontrol/usr /output/usr
++
++  - |
++    make-layer sysroot/etc sysroot-coolercontrol/etc /output/etc
++
++  - mkdir -p /output/usr/lib/tmpfiles.d/
++  - save-perms.py /output /output/usr/lib/tmpfiles.d/gnomeos-initial-coolercontrol.conf /usr /etc
+diff --git a/elements/gnomeos/coolercontrol/manifest.bst b/elements/gnomeos/coolercontrol/manifest.bst
+new file mode 100644
+index 000000000..53c621605
+--- /dev/null
++++ b/elements/gnomeos/coolercontrol/manifest.bst
+@@ -0,0 +1,7 @@
++kind: collect_manifest
++
++build-depends:
++- gnomeos/coolercontrol/deps.bst
++
++config:
++  path: /usr/manifest.json
+diff --git a/elements/gnomeos/deps-all.bst b/elements/gnomeos/deps-all.bst
+index fced53e6e..9b9002eb0 100644
+--- a/elements/gnomeos/deps-all.bst
++++ b/elements/gnomeos/deps-all.bst
+@@ -5,6 +5,7 @@ kind: stack
+ depends:
+ - gnomeos/devel/deps.bst
+ - gnomeos/snapd/deps.bst
++- gnomeos/coolercontrol/deps.bst
+ 
+ (?):
+ - arch in ["x86_64"]:
+diff --git a/elements/gnomeos/update-images.bst b/elements/gnomeos/update-images.bst
+index 123f03d0b..85aebfc3a 100644
+--- a/elements/gnomeos/update-images.bst
++++ b/elements/gnomeos/update-images.bst
+@@ -13,6 +13,10 @@ build-depends:
+   strict: true
+   config:
+     location: "%{install-root}"
++- filename: gnomeos/coolercontrol/image.bst
++  strict: true
++  config:
++    location: "%{install-root}"
+ - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
+ 
+ (?):
+diff --git a/files/sysupdate/40-gnomeos-coolercontrol.transfer b/files/sysupdate/40-gnomeos-coolercontrol.transfer
+new file mode 100644
+index 000000000..e86110080
+--- /dev/null
++++ b/files/sysupdate/40-gnomeos-coolercontrol.transfer
+@@ -0,0 +1,16 @@
++[Transfer]
++ProtectVersion=%A
++Features=coolercontrol
++
++[Source]
++Type=url-file
++Path=@sysupdate-url@
++MatchPattern=coolercontrol-%a_@v.raw \
++             coolercontrol-%a_@v.raw.xz \
++             coolercontrol-%a_@v.raw.zst
++
++[Target]
++Type=regular-file
++Path=/var/lib/extensions/
++MatchPattern=coolercontrol_@v.raw
++InstancesMax=2
+diff --git a/files/sysupdate/coolercontrol.feature b/files/sysupdate/coolercontrol.feature
+new file mode 100644
+index 000000000..6f74661d3
+--- /dev/null
++++ b/files/sysupdate/coolercontrol.feature
+@@ -0,0 +1,2 @@
++[Feature]
++Description=CoolerControl fan and cooling device control
+-- 
+2.56.1
+
