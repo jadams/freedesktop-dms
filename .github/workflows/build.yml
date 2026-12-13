@@ -10,7 +10,10 @@
 #                       (utils/cache-server/README.md); optional but without it
 #                       every run builds from scratch
 # Optional repository variables:
-#   FDMS_RUNNER         runner label, e.g. "self-hosted" (default ubuntu-24.04)
+#   FDMS_RUNNER         runner label (default "fdms", the self-hosted runner;
+#                       "ubuntu-24.04" for GitHub's runners)
+#   FDMS_CACHE_HOST     artifact cache address (default localhost, the cache
+#                       next to the self-hosted runner)
 #   KEEP_VERSIONS       sysupdate versions kept in the bucket (default 2)
 name: build
 
@@ -41,7 +44,7 @@ env:
 
 jobs:
   build:
-    runs-on: ${{ vars.FDMS_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FDMS_RUNNER || 'fdms' }}
     timeout-minutes: 355
     steps:
       - name: Free disk space (GitHub-hosted runners)
@@ -90,7 +93,10 @@ jobs:
           FDMS_BOOT_KEYS: ${{ secrets.FDMS_BOOT_KEYS }}
         run: |
           [ -n "${FDMS_BOOT_KEYS}" ] || { echo "FDMS_BOOT_KEYS secret is not set"; exit 1; }
-          printf '%s' "${FDMS_BOOT_KEYS}" | base64 -d | tar -xJf - -C overlay/gnome-build-meta/files/boot-keys
+          printf '%s' "${FDMS_BOOT_KEYS}" | base64 -d > "${RUNNER_TEMP}/keys.tar.xz"
+          tar -tJf "${RUNNER_TEMP}/keys.tar.xz" | grep -v '/$' > "${RUNNER_TEMP}/key-files"
+          tar -xJf "${RUNNER_TEMP}/keys.tar.xz" -C overlay/gnome-build-meta/files/boot-keys
+          shred -u "${RUNNER_TEMP}/keys.tar.xz"
           chmod 700 overlay/gnome-build-meta/files/boot-keys/private-key
           if cmp -s overlay/gnome-build-meta/files/boot-keys/DB.crt overlay/gnome-build-meta/files/boot-keys/snakeoil/SECURE_BOOT_DB_CRT; then
             echo "Refusing to publish with the snakeoil keys"; exit 1
@@ -100,8 +106,14 @@ jobs:
         env:
           # utils/cache-server/README.md; without it every run builds from scratch
           FDMS_CACHE_CLIENT: ${{ secrets.FDMS_CACHE_CLIENT }}
+          FDMS_CACHE_HOST: ${{ vars.FDMS_CACHE_HOST || 'localhost' }}
         run: |
           BST_CACHE="${BST_CACHE:-$HOME/.cache/buildstream}"
+          MEM_GB=$(awk '/MemTotal/ {print int($2 / 1048576)}' /proc/meminfo)
+          SWAP_GB=$(awk '/SwapTotal/ {print int($2 / 1048576)}' /proc/meminfo)
+          # Leave 3 GB for the runner agent; see the bst wrapper below
+          echo "BST_MEMORY=$(( MEM_GB - 3 ))g" >> "$GITHUB_ENV"
+          echo "BST_MEMORY_SWAP=$(( MEM_GB - 3 + SWAP_GB ))g" >> "$GITHUB_ENV"
           mkdir -p "${BST_CACHE}"
           echo "BST_CACHE=${BST_CACHE}" >> "$GITHUB_ENV"
           cat > "${RUNNER_TEMP}/buildstream.conf" <<EOF
@@ -111,7 +123,8 @@ jobs:
             network-retries: 3
             on-error: quit
           build:
-            max-jobs: $(nproc)
+            # at most one job per 1.5 GB of RAM: big C++/Rust links need it
+            max-jobs: $(( $(nproc) < MEM_GB * 2 / 3 ? $(nproc) : MEM_GB * 2 / 3 ))
           cache:
             quota: 90%
           logging:
@@ -124,7 +137,7 @@ jobs:
             for remote in "index 11002" "storage 11001"; do
               set -- ${remote}
               cat >> "${RUNNER_TEMP}/cache-servers" <<EOF
-            - url: https://129.80.160.37:$2
+            - url: https://${FDMS_CACHE_HOST}:$2
               type: $1
               push: true
               auth:
@@ -146,7 +159,7 @@ jobs:
           # Memory limit: an OOM kills the build inside the container (and
           # shows in the log) instead of the runner agent
           exec docker run --rm --privileged --device /dev/fuse --network=host \
-            --memory 13g --memory-swap 29g --oom-score-adj 1000 \
+            --memory "${BST_MEMORY}" --memory-swap "${BST_MEMORY_SWAP}" --oom-score-adj 1000 \
             -v "${GITHUB_WORKSPACE}:/pwd" -w /pwd \
             -v "${BST_CACHE}:/root/.cache/buildstream:rw" \
             -v "${RUNNER_TEMP}/${BST_CONFIG:-buildstream.conf}:/root/.config/buildstream.conf:ro" \
@@ -220,3 +233,12 @@ jobs:
           for f in "${name}" "${name}.sha256" VERSION; do
             aws --endpoint-url "${S3_ENDPOINT}" s3 cp --only-show-errors "iso/${f}" "${dest}/${f}"
           done
+
+      - name: Remove the signing keys
+        # The workspace outlives the job on a self-hosted runner
+        if: always()
+        run: |
+          if [ -f "${RUNNER_TEMP}/key-files" ]; then
+            (cd overlay/gnome-build-meta/files/boot-keys && xargs -a "${RUNNER_TEMP}/key-files" sudo shred -u -f) || true
+          fi
+          sudo rm -rf update-images iso
