@@ -3,7 +3,8 @@ default:
     @just --list
 
 base_dir := env("BUILD_BASE_DIR", ".")
-bst_image := env("BST_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:2f09ebe57e18593af0b7a9085230757850f06a9b")
+# the same image as CI (kept current by the gnome-build-meta update)
+bst_image := env("BST_IMAGE", `cat .github/bst2-image`)
 
 # Run any bst command, e.g. `just bst build gnome-build-meta.bst:gnomeos/live-image.bst`
 bst *ARGS:
@@ -12,11 +13,16 @@ bst *ARGS:
     mkdir -p "$HOME/.cache/buildstream"
     touch "$HOME/.config/buildstream.conf"
     # Shared artifact cache (utils/cache-server/README.md): used when the
-    # client certificate is in ~/.config/fdms-cache
+    # client certificate is in ~/.config/fdms-cache and `just cache-tunnel`
+    # is running
     cache=()
     if [ -f "$HOME/.config/fdms-cache/client-local.crt" ]; then
-        cache=(-v "$HOME/.config/fdms-cache:/root/.config/fdms-cache:ro"
-               -v "$PWD/utils/buildstream-cache.conf:/root/.config/buildstream-cache.conf:ro")
+        if (echo >/dev/tcp/127.0.0.1/11001) 2>/dev/null; then
+            cache=(-v "$HOME/.config/fdms-cache:/root/.config/fdms-cache:ro"
+                   -v "$PWD/utils/buildstream-cache.conf:/root/.config/buildstream-cache.conf:ro")
+        else
+            echo "Shared cache not reachable (start \`just cache-tunnel\`); building without it" >&2
+        fi
     fi
     podman run --rm $([ -t 0 ] && echo -it) \
         --privileged \
@@ -35,6 +41,13 @@ bst *ARGS:
 # Generate a fresh set of secure boot / module / sysext keys (never commit the .key files)
 generate-keys:
     make -C overlay/gnome-build-meta/files/boot-keys
+    utils/gnome-51-keys.sh >/dev/null
+
+# The SSH destination and options are in ~/.config/fdms-cache/ssh-target,
+# e.g. "-J jumphost user@cache-host".
+# Forward the shared artifact cache to localhost:11001/11002 (leave it running)
+cache-tunnel:
+    ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:11001:localhost:11001 -L 127.0.0.1:11002:localhost:11002 $(cat "$HOME/.config/fdms-cache/ssh-target")
 
 # Build the live/installer ISO
 iso:

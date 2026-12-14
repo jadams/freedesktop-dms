@@ -68,7 +68,9 @@ up to date"): the junction ref (the newest commit of the branch it tracks,
 
 - **The next GNOME release.** Change the junction's `track:` (e.g. to
   `gnome-52`) once zirconium and dakota have moved, and rebase the patches
-  as below.
+  as below. If the new branch uses master's key names
+  (`legacy-tpm2-pcr-*`, `system-tpm2-pcr-*`) and enrolls the sysext key at
+  boot, drop `utils/gnome-51-keys.sh` and its step in `build.yml`.
 
 - **A patch that no longer applies.** The script opens an issue naming it.
   Rebase it in a gnome-build-meta checkout at the new commit
@@ -293,10 +295,14 @@ because the ISO is signed with our own keys.
 Built artifacts are shared through a private Buildbarn cache
 (`utils/cache-server/`, client certificates only). CI runs on a self-hosted
 runner (label `fdms`) on the same machine as the cache and reaches it at
-`localhost` through the `FDMS_CACHE_CLIENT` secret. `just bst` uses a cache
-when `~/.config/fdms-cache/client-local.crt` exists
-(`utils/buildstream-cache.conf`). Each CI run builds only the dependencies
-the cache does not have yet.
+`localhost` through the `FDMS_CACHE_CLIENT` secret. Each CI run builds only
+the dependencies the cache does not have yet.
+
+Local builds share it through an SSH tunnel: put the SSH destination in
+`~/.config/fdms-cache/ssh-target` (e.g. `-J jumphost user@cache-host`) and
+keep `just cache-tunnel` running. `just bst` then uses the cache
+(`utils/buildstream-cache.conf`, with the client certificate in
+`~/.config/fdms-cache/`), and builds without it when the tunnel is down.
 
 ## Keeping up to date
 

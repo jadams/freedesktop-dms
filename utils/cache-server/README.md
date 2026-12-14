@@ -12,9 +12,9 @@ CI and local builds share BuildStream artifacts through a small
 Every client needs a TLS client certificate signed by the cache's own CA
 (P-384). There is no anonymous access.
 
-The server runs on an Oracle Cloud Always Free `VM.Standard.E2.1.Micro`
-(1/8 OCPU, 1 GB RAM, 2 GB swap) with a 197 GB boot volume. 150 GB of that is
-cache, which evicts the oldest blocks when full.
+The server runs on the same machine as the self-hosted CI runner, so CI
+reaches it at `localhost`. Its 150 GB block file evicts the oldest blocks
+when full.
 
 ## Versions
 
@@ -33,15 +33,13 @@ B=/var/lib/fdms-cache
 sudo mkdir -p $B/config $B/pki $B/storage/{cas-chunks,cas-chunk-mappings,ac}/persistent_state
 sudo cp common.libsonnet storage.jsonnet remote-asset.jsonnet $B/config/
 sudo cp bb-storage.container bb-remote-asset.container /etc/containers/systemd/
-# open 11001 and 11002 in the OS firewall and the cloud security list
-sudo iptables -I INPUT 5 -p tcp -m state --state NEW --dport 11001 -j ACCEPT
-sudo iptables -I INPUT 5 -p tcp -m state --state NEW --dport 11002 -j ACCEPT
-sudo netfilter-persistent save
 ```
 
 Then create the PKI below and run
 `sudo systemctl daemon-reload && sudo systemctl start bb-storage bb-remote-asset`.
-The first start allocates the 150 GB block file, which is sparse.
+The first start allocates the 150 GB block file, which is sparse. Clients on
+other machines reach the cache through an SSH tunnel (see "Clients"), so
+ports 11001 and 11002 need not be opened to the network.
 
 ## PKI
 
@@ -51,10 +49,11 @@ The CA is kept on the server (`/var/lib/fdms-cache/pki/ca.key`).
 cd /var/lib/fdms-cache/pki
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 3650 -sha384 \
   -subj "/CN=freedesktop-dms cache CA" -keyout ca.key -out ca.crt
-# server certificate: the subjectAltName must be the address clients use
+# server certificate: the subjectAltName must cover the names clients use,
+# localhost for CI on the same machine and for SSH tunnels
 openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -subj "/CN=freedesktop-dms cache" \
   -keyout server.key -out server.csr
-printf "subjectAltName=IP:129.80.160.37\nextendedKeyUsage=serverAuth\n" > server.ext
+printf "subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n" > server.ext
 openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -sha384 \
   -extfile server.ext -out server.crt
 # one client certificate per client (ci, local, ...)
@@ -73,18 +72,14 @@ expire after 825 days.
 
 ## Clients
 
-- **Local:** put `ca.crt`, `client-local.crt` and `client-local.key` in
-  `~/.config/fdms-cache/`. `just bst` then pulls from the cache and pushes
-  to it.
 - **CI:** the `FDMS_CACHE_CLIENT` secret holds `ca.crt`, `client-ci.crt` and
   `client-ci.key`, created with
   `tar -C ~/.config/fdms-cache -cJf - ca.crt client-ci.crt client-ci.key | base64 -w0`.
-
-## Caveats
-
-- Oracle reclaims Always Free instances that look idle: CPU and network
-  usage under 20% for 7 days. If the VM is reclaimed, nothing is lost but
-  time, because the cache only holds rebuildable artifacts.
-- OpenSSH 10 on Ubuntu 26.04 temporarily blocks addresses that open many
-  connections without logging in (`PerSourcePenalties`). Reuse one SSH
-  connection (`ControlMaster`) when scripting against the server.
+  `build.yml` connects to `localhost`, or to the repository variable
+  `FDMS_CACHE_HOST` when set.
+- **Local:** put `ca.crt`, `client-local.crt` and `client-local.key` in
+  `~/.config/fdms-cache/`, and the SSH destination of the cache machine in
+  `~/.config/fdms-cache/ssh-target` (ssh arguments, e.g.
+  `-J jumphost user@cache-host`). `just cache-tunnel` forwards ports 11001 and
+  11002 to localhost; while it runs, `just bst` pulls from the cache and
+  pushes to it (`utils/buildstream-cache.conf`).
