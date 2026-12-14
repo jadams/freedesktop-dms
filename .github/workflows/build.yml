@@ -181,13 +181,26 @@ jobs:
             sed 's/\x1b\[[0-9;]*m//g' | grep '\.bst$' |
             grep -vE '^gnome-build-meta\.bst:gnomeos/((.*/)?image|signed-boot|live-image)\.bst$|update-images' \
             > "${RUNNER_TEMP}/deps.txt"
-          wc -l < "${RUNNER_TEMP}/deps.txt"
+          # Only build what neither the local nor the remote cache has: listing
+          # every dependency as a target would download all of their artifacts,
+          # including build-only ones (compilers, SDK) the images never need.
+          # The images pull what they do need in the next step.
+          xargs -a "${RUNNER_TEMP}/deps.txt" bst artifact show 2>/dev/null |
+            sed 's/\x1b\[[0-9;]*m//g' > "${RUNNER_TEMP}/deps-state.txt"
+          awk '{print $1}' "${RUNNER_TEMP}/deps-state.txt" | sort | uniq -c
+          # "not cached", or a cached failure; both need a build
+          awk 'NF && $1 != "cached" && $1 != "available" {print $NF}' "${RUNNER_TEMP}/deps-state.txt" \
+            > "${RUNNER_TEMP}/missing.txt"
+          echo "$(wc -l < "${RUNNER_TEMP}/deps.txt") dependencies, $(wc -l < "${RUNNER_TEMP}/missing.txt") to build"
+          [ "$(grep -c . "${RUNNER_TEMP}/deps-state.txt")" -eq "$(wc -l < "${RUNNER_TEMP}/deps.txt")" ] ||
+            { echo "bst artifact show did not report every element"; exit 1; }
+          [ -s "${RUNNER_TEMP}/missing.txt" ] || exit 0
           # If the runner dies, the last of these lines show why
           while sleep 300; do
             echo "== $(date -u +%H:%M) $(free -m | awk '/Mem/{print "mem used "$3"M avail "$7"M"} /Swap/{print "swap "$3"M"}' | xargs)" \
               "| $(df -h --output=target,avail / /mnt | tail -n2 | xargs)"
           done &
-          xargs -a "${RUNNER_TEMP}/deps.txt" bst build
+          xargs -a "${RUNNER_TEMP}/missing.txt" bst build
 
       - name: Build sysupdate images
         env:
