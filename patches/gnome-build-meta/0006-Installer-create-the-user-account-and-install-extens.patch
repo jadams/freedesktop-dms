@@ -1,7 +1,7 @@
-From f7b1eb6a3a6c5c08e59808c564651b371f40dbff Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 6/7] Installer: create the user account and install extensions
+Subject: [PATCH 6/9] Installer: create the user account and install extensions
 
 GNOME OS leaves account creation to gnome-initial-setup, which is not part
 of freedesktop-dms. Add an account page (full name, user name, password)
@@ -104,7 +104,7 @@ index 000000000..d0c7eb1a9
 +  </template>
 +</interface>
 diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
-index aae9b34b3..5574bc7a7 100644
+index b6a98a4bc..eda754218 100644
 --- a/files/gnomeos/live/proto-installer/daemon/main.rs
 +++ b/files/gnomeos/live/proto-installer/daemon/main.rs
 @@ -173,9 +173,9 @@ impl std::fmt::Display for InstallerError {
@@ -249,8 +249,8 @@ index aae9b34b3..5574bc7a7 100644
      let encrypt : String;
      let discard : String;
      let volume_name : String;
-@@ -271,43 +392,59 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(),
-         policyref = "".to_string();
+@@ -269,43 +390,59 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(),
+         volume_name = "".to_string();
      }
  
 +    let extra_copy_files = esp_extra_copy_files(nvidia);
@@ -316,7 +316,7 @@ index aae9b34b3..5574bc7a7 100644
           # verity for 4G, algo sha256, block size 512 and hash size 512 is 275M\n\
           SizeMinBytes=275M\n\
           SizeMaxBytes=275M\n"
-@@ -317,7 +454,7 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(),
+@@ -315,7 +452,7 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(),
      usr_b.write_all(
          "[Partition]\n\
           Type=usr\n\
@@ -325,7 +325,7 @@ index aae9b34b3..5574bc7a7 100644
           SizeMinBytes=4G\n\
           SizeMaxBytes=4G\n"
              .as_bytes())?;
-@@ -399,11 +536,12 @@ async fn stop_zram(conn : &Connection) -> Result<(), InstallerError> {
+@@ -396,11 +533,12 @@ async fn stop_zram(conn : &Connection) -> Result<(), InstallerError> {
      }
  }
  
@@ -340,7 +340,7 @@ index aae9b34b3..5574bc7a7 100644
      debug!("generated repart.d configuration");
  
      let mut dry_run = Command::new("systemd-repart");
-@@ -423,8 +561,8 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+@@ -420,8 +558,8 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
  
      let logind = LogindProxy::new(&conn).await?;
      let _inihibit_fd = logind.inhibit("shutdown:sleep",
@@ -351,7 +351,7 @@ index aae9b34b3..5574bc7a7 100644
                                        "block").await?;
      debug!("sleep inhibited");
  
-@@ -533,6 +671,9 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+@@ -530,6 +668,9 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
          // FIXME: We need to wait for the disk partitions to propagate, otherwise we get weird errors.
          tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
  
@@ -361,7 +361,7 @@ index aae9b34b3..5574bc7a7 100644
          try_join!(
              enable_efi(conn),
              swap_verity(
-@@ -542,14 +683,83 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+@@ -539,14 +680,83 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
              stop_zram(conn)
          )?;
          remove_loop().await?;
@@ -445,7 +445,7 @@ index aae9b34b3..5574bc7a7 100644
  }
  
  struct InstallerObject {
-@@ -570,14 +780,14 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
+@@ -567,14 +777,14 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
                                  'g', 'h', 'i', 'j', 'k',
                                  'l', 'n', 'r', 't', 'u', 'v'];
  
@@ -467,7 +467,7 @@ index aae9b34b3..5574bc7a7 100644
          let polkit = PolkitAuthorityProxy::new(&conn).await?;
          let mut subj_details = HashMap::new();
          subj_details.insert("name".to_string(), match hdr.sender() {
-@@ -628,6 +838,7 @@ impl InstallerObject {
+@@ -625,6 +835,7 @@ impl InstallerObject {
                  device: device.to_string(),
                  recovery_passphrase: recovery_passphrase.clone(),
                  oem_install : oem_install,
@@ -475,7 +475,7 @@ index aae9b34b3..5574bc7a7 100644
              }) {
                  Ok(_) => (),
                  Err(_) => return Err(Failed("Failed triggering installation".to_string())),
-@@ -637,6 +848,39 @@ impl InstallerObject {
+@@ -634,6 +845,39 @@ impl InstallerObject {
  
          Ok(recovery_passphrase)
      }
@@ -515,7 +515,7 @@ index aae9b34b3..5574bc7a7 100644
  
      #[zbus(signal)]
      async fn installation_finished(emitter: &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>;
-@@ -677,7 +921,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
+@@ -674,7 +918,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
          .await?;
  
      match rx.await {
@@ -800,6 +800,3 @@ index 2decfbcae..975b44a17 100644
      <defaults>
        <allow_any>auth_admin_keep</allow_any>
        <allow_inactive>auth_admin_keep</allow_inactive>
--- 
-2.56.1
-

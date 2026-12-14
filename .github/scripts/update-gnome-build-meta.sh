@@ -1,6 +1,8 @@
 #!/bin/bash
 # The "gnome-build-meta" group of update.sh: move the gnome-build-meta junction
-# to the newest master, check that patches/gnome-build-meta/ still applies and
+# to the newest commit of the branch it tracks (a GNOME stable branch, the
+# one zirconium and dakota build on; moving to the next one is done by hand),
+# check that patches/gnome-build-meta/ still applies and
 # refresh it, and keep everything that must match gnome-build-meta in step:
 # the freedesktop-sdk junctions (utils/sync-junctions.py) and the bst2
 # container image of CI.
@@ -15,12 +17,13 @@ url=https://gitlab.gnome.org/GNOME/gnome-build-meta.git
 
 old_ref=$(sed -n 's/^  ref: //p' "${junction}" | head -n1)
 old_sha=${old_ref##*-g}
+branch=$(sed -n 's/^  track: //p' "${junction}" | head -n1)
 
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 git clone -q --filter=blob:none "${url}" "${work}/gbm"
 gbm() { git -C "${work}/gbm" "$@"; }
-new_sha=$(gbm rev-parse origin/master)
+new_sha=$(gbm rev-parse "origin/${branch}")
 new_ref=$(gbm describe --tags --long --abbrev=40 "${new_sha}")
 if [ "${new_sha}" = "${old_sha}" ]; then
     echo "gnome-build-meta is current (${old_ref})"
@@ -28,7 +31,7 @@ if [ "${new_sha}" = "${old_sha}" ]; then
 fi
 echo "gnome-build-meta: ${old_ref} → ${new_ref}"
 
-# Apply our patches to the new master, one at a time to know which one fails
+# Apply our patches to the new commit, one at a time to know which one fails
 gbm -c advice.detachedHead=false checkout -q "${new_sha}"
 for p in "${patches}"/*.patch; do
     if ! gbm -c user.name=update -c user.email=update@invalid am -q --3way "$(realpath "${p}")" 2>"${work}/am.log"; then

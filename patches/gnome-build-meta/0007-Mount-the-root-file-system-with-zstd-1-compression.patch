@@ -1,7 +1,7 @@
-From addc58fb51d7db3e1395f6508dd76fce349483dc Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 7/7] Mount the root file system with zstd:1 compression
+Subject: [PATCH 7/9] Mount the root file system with zstd:1 compression
 
 The root is btrfs. compress=zstd:1 costs little CPU, saves space and
 reduces writes on SSDs. /usr is an already compressed EROFS image, so this
@@ -11,7 +11,7 @@ only affects /etc, /var and /home.
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/elements/gnomeos/signed-boot.bst b/elements/gnomeos/signed-boot.bst
-index 0a13f91e8..49ff84591 100644
+index 60b321a35..33117caf2 100644
 --- a/elements/gnomeos/signed-boot.bst
 +++ b/elements/gnomeos/signed-boot.bst
 @@ -35,7 +35,7 @@ variables:
@@ -21,8 +21,5 @@ index 0a13f91e8..49ff84591 100644
 -    rootflags=x-systemd.device-timeout=900
 +    rootflags=x-systemd.device-timeout=900,compress=zstd:1
      zswap.max_pool_percent=35
-     dm_verity.keyring_unsealed=1
  
--- 
-2.56.1
-
+ config:

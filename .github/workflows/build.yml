@@ -116,6 +116,8 @@ jobs:
           tar -xJf "${RUNNER_TEMP}/keys.tar.xz" -C overlay/gnome-build-meta/files/boot-keys
           shred -u "${RUNNER_TEMP}/keys.tar.xz"
           chmod 700 overlay/gnome-build-meta/files/boot-keys/private-key
+          # the names and bundle gnome-build-meta's gnome-51 branch reads
+          utils/gnome-51-keys.sh >> "${RUNNER_TEMP}/key-files"
           if cmp -s overlay/gnome-build-meta/files/boot-keys/DB.crt overlay/gnome-build-meta/files/boot-keys/snakeoil/SECURE_BOOT_DB_CRT; then
             echo "Refusing to publish with the snakeoil keys"; exit 1
           fi

@@ -1,7 +1,7 @@
-From f27540271d3d7ebe0b8675381e6d2da5be40e16e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 3/7] Use greetd instead of GDM
+Subject: [PATCH 3/9] Use greetd instead of GDM
 
 freedesktop-dms logs in through greetd + dms-greeter (niri/DMS) instead of
 GDM: retarget the kmscon and nvidia-persistenced drop-ins at greetd.service
@@ -43,7 +43,7 @@ index a4b09fe60..3c460baf2 100644
      - |
        install -Dm644 -t "%{install-root}%{sysconfdir}/kmscon" kmscon.conf
 diff --git a/elements/gnomeos-deps/nvidia-drivers.bst b/elements/gnomeos-deps/nvidia-drivers.bst
-index 4c69d76ea..a237aecd2 100644
+index fc3c960a8..0b3b6070d 100644
 --- a/elements/gnomeos-deps/nvidia-drivers.bst
 +++ b/elements/gnomeos-deps/nvidia-drivers.bst
 @@ -128,10 +128,10 @@ config:
@@ -99,6 +99,3 @@ index 000000000..3031b839a
 +enable dsearch.service
 +enable fdms-user-defaults.service
 +enable fdms-installer.service
--- 
-2.56.1
-

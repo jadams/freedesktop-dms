@@ -1,4 +1,4 @@
-From a6f1cd01a125e111e326144934f64ff8ce930954 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 16:10:59 -0500
 Subject: [PATCH 8/9] Add an optional CoolerControl system extension
@@ -312,6 +312,3 @@ index 000000000..6f74661d3
 @@ -0,0 +1,2 @@
 +[Feature]
 +Description=CoolerControl fan and cooling device control
--- 
-2.56.1
-

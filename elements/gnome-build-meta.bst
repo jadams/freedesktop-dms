@@ -6,8 +6,8 @@ kind: junction
 sources:
 - kind: git_repo
   url: gnome:gnome-build-meta.git
-  track: master
-  ref: 49-branchpoint-1543-g34882d2e5a898d2e0c8671a48ac9805c9fc355e6
+  track: gnome-51
+  ref: 51.2-2-g8e34f984977d9dc8843b407649ea6dcc8b881c3c
 - kind: patch_queue
   path: patches/gnome-build-meta
 # Files that are not ours to patch: the signing keys (generated locally or

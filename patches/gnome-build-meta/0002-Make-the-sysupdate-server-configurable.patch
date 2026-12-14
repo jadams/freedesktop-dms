@@ -1,7 +1,7 @@
-From 936bac3d99c7ff885df388a143f3b1a472954e4c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 2/7] Make the sysupdate server configurable
+Subject: [PATCH 2/9] Make the sysupdate server configurable
 
 The transfer files hard-code GNOME's CDN. Use an @sysupdate-url@
 placeholder that sysupdate-config substitutes with the new sysupdate-url
@@ -265,12 +265,12 @@ index 234109285..99b953a20 100644
  
  [Target]
 diff --git a/project.conf b/project.conf
-index 9cc5d9cfc..d96f4020c 100644
+index e7dd585b0..7173cd53d 100644
 --- a/project.conf
 +++ b/project.conf
-@@ -231,6 +231,9 @@ variables:
-   # should be nightly in master, gnome-xx when released
+@@ -212,6 +212,9 @@ variables:
    # update to the next version once it becomes oldstable
+   # freedesktop-dms: the update channel (the directory on the update server)
    sysupdate-branch: nightly
 +  # Base URL of the sysupdate images (published by freedesktop-dms CI to
 +  # Oracle Cloud Object Storage)
@@ -278,6 +278,3 @@ index 9cc5d9cfc..d96f4020c 100644
    # freedesktop-dms identity
    os-id: freedesktop-dms
    os-name: freedesktop-dms
--- 
-2.56.1
-

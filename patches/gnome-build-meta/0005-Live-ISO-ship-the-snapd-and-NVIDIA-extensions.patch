@@ -1,7 +1,7 @@
-From eb77c4778f2e42110b6c9e852ff2150516594f80 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 5/7] Live ISO: ship the snapd and NVIDIA extensions
+Subject: [PATCH 5/9] Live ISO: ship the snapd and NVIDIA extensions
 
 Put the snapd and NVIDIA sysexts on an fdms-extensions partition of the
 ISO (outside the 240M ESP) and keep the apparmor/nvidia UKI addons in
@@ -207,6 +207,3 @@ index 000000000..e40bdb88f
 +# The build sandbox has no user xattrs, and the live session mounts this
 +# itself (fdms-live-extensions), not through systemd-validatefs.
 +AddValidateFS=no
--- 
-2.56.1
-
