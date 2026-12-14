@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 3/9] Use greetd instead of GDM
+Subject: [PATCH 03/10] Use greetd instead of GDM
 
 freedesktop-dms logs in through greetd + dms-greeter (niri/DMS) instead of
 GDM: retarget the kmscon and nvidia-persistenced drop-ins at greetd.service

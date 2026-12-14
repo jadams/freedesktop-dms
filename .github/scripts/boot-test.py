@@ -140,6 +140,8 @@ def main():
     ap.add_argument("--disk", help="virtio disk image (created sparse, 64G, when missing)")
     ap.add_argument("--tpm", action="store_true", help="software TPM 2.0, state in DIR/tpm")
     ap.add_argument("--vars", help="UEFI variable store to keep (copied from OVMF_VARS when missing)")
+    ap.add_argument("--usb", action="store_true",
+                    help="attach the ISO as a USB stick (as on real hardware) instead of a CD-ROM")
     ap.add_argument("--credential", action="append", default=[], metavar="NAME=VALUE",
                     help="extra system credential, e.g. cryptsetup.passphrase=<recovery key>")
     args = ap.parse_args()
@@ -161,7 +163,11 @@ def main():
             vars_.write_bytes(pathlib.Path(OVMF_VARS).read_bytes())
         qmp_sock = tmp / "qmp.sock"
         extra = []
-        if args.iso != "none":
+        if args.iso != "none" and args.usb:
+            extra += ["-device", "qemu-xhci,id=xhci",
+                      "-drive", f"if=none,id=stick,file={args.iso},format=raw,readonly=on",
+                      "-device", "usb-storage,bus=xhci.0,drive=stick,removable=on"]
+        elif args.iso != "none":
             extra += ["-drive", f"file={args.iso},media=cdrom,readonly=on"]
         if args.disk:
             disk = pathlib.Path(args.disk)

@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <jadams@protonmail.com>
+Date: Mon, 14 Dec 2026 18:08:13 -0500
+Subject: [PATCH 10/10] proto-installer: Do not lock PCR 5 in the install-time
+ policy
+
+The firmware measures the GPT of the disk it boots from into PCR 5
+(EV_EFI_GPT_EVENT), and no pcrlock component predicts the GPT of the
+disk being installed. When the live medium has no GPT measurement, as
+when booting from a CD/DVD or with the ISO attached as a CD in a VM
+(GNOME Boxes, virt-manager, qemu -cdrom), PCR 5 looks fully predictable
+during installation and gets locked without the target's GPT event.
+The installed system then never satisfies the policy: the TPM does not
+unlock the root partition, the recovery key is asked for on every boot,
+and systemd-pcrlock-make-policy.service cannot update the policy
+("None of the alternative values for PCR 5 encoded in policy match the
+current TPM state").
+
+Booted from a USB stick, the stick's own GPT event is unrecognized, so
+pcrlock already leaves PCR 5 unlocked; this makes the install-time
+policy the same for every medium. On the installed system,
+systemd-pcrlock-make-policy.service still includes PCR 5 whenever it
+can predict it.
+
+Reproduced in QEMU with swtpm: installing from -cdrom fails to unlock
+on the first boot of the installed system, from a USB stick it unlocks.
+---
+ files/gnomeos/live/proto-installer/daemon/main.rs | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
+index db8f9cd07..77c1eaae3 100644
+--- a/files/gnomeos/live/proto-installer/daemon/main.rs
++++ b/files/gnomeos/live/proto-installer/daemon/main.rs
+@@ -225,10 +225,18 @@ async fn make_policy() -> Result<(), InstallerError> {
+ 
+     let fake_esp = tempfile::tempdir()?;
+ 
++    // PCR 5 is not locked here. The firmware measures the GPT of the disk it
++    // boots from into PCR 5, and nothing predicts the GPT of the disk being
++    // installed. When the live medium has none (a CD/DVD, or an ISO attached
++    // as a CD in a VM), the current PCR 5 looks fully predictable and would be
++    // locked without that measurement: the installed system could never unlock
++    // with the TPM, nor update the policy. Booted from a USB stick, its own GPT
++    // event already keeps pcrlock from locking PCR 5. On the installed system,
++    // systemd-pcrlock-make-policy.service still locks it when it can.
+     let cmd = Command::new("/usr/lib/systemd/systemd-pcrlock")
+         .arg("make-policy")
+         .arg("--location=770")
+-        .arg("--pcr=0+1+2+3+4+5+7+11+14")
++        .arg("--pcr=0+1+2+3+4+7+11+14")
+         .env("SYSTEMD_ESP_PATH", fake_esp.path().as_os_str())
+         .env("SYSTEMD_RELAX_ESP_CHECKS", "1")
+         .spawn()?

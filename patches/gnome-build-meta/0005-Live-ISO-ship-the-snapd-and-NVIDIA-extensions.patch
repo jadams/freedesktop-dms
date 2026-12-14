@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 5/9] Live ISO: ship the snapd and NVIDIA extensions
+Subject: [PATCH 05/10] Live ISO: ship the snapd and NVIDIA extensions
 
 Put the snapd and NVIDIA sysexts on an fdms-extensions partition of the
 ISO (outside the 240M ESP) and keep the apparmor/nvidia UKI addons in
