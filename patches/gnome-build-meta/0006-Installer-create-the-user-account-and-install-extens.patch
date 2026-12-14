@@ -12,7 +12,7 @@ sysupdate features, copy the apparmor/nvidia UKI addons, keep the usr
 partition UUIDs (usrhash relies on them) and rebrand the installer.
 ---
  .../live/proto-installer/account-page.ui      |  73 +++++
- .../live/proto-installer/daemon/main.rs       | 290 ++++++++++++++++--
+ .../live/proto-installer/daemon/main.rs       | 283 ++++++++++++++++--
  .../live/proto-installer/erase-disk.ui        |   2 +-
  .../live/proto-installer/gresources.xml       |   1 +
  .../live/proto-installer/install-or-live.ui   |   6 +-
@@ -21,7 +21,7 @@ partition UUIDs (usrhash relies on them) and rebrand the installer.
  .../org.gnome.Installer-autostart.desktop.in  |   4 +-
  .../org.gnome.Installer.desktop.in            |   7 +-
  .../org.gnome.Installer1.policy               |   6 +-
- 10 files changed, 454 insertions(+), 41 deletions(-)
+ 10 files changed, 447 insertions(+), 41 deletions(-)
  create mode 100644 files/gnomeos/live/proto-installer/account-page.ui
 
 diff --git a/files/gnomeos/live/proto-installer/account-page.ui b/files/gnomeos/live/proto-installer/account-page.ui
@@ -104,7 +104,7 @@ index 000000000..d0c7eb1a9
 +  </template>
 +</interface>
 diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
-index b6a98a4bc..eda754218 100644
+index b6a98a4bc..7a907e490 100644
 --- a/files/gnomeos/live/proto-installer/daemon/main.rs
 +++ b/files/gnomeos/live/proto-installer/daemon/main.rs
 @@ -173,9 +173,9 @@ impl std::fmt::Display for InstallerError {
@@ -361,7 +361,7 @@ index b6a98a4bc..eda754218 100644
          try_join!(
              enable_efi(conn),
              swap_verity(
-@@ -539,14 +680,83 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+@@ -539,14 +680,76 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
              stop_zram(conn)
          )?;
          remove_loop().await?;
@@ -427,13 +427,6 @@ index b6a98a4bc..eda754218 100644
 +    drop(stdin);
 +    let status = child.wait().await?;
 +    status.code().filter(|code| *code == 0).ok_or(CommandError::new("chpasswd", status))?;
-+
-+    // The passwordless live user was copied along with the live root. Lock
-+    // it now; fdms-remove-live-user.service deletes it on first boot of the
-+    // installed system (it cannot be removed while its session is running).
-+    run_checked(Command::new("usermod").args(["--lock", "--expiredate", "1", "live"]), "usermod").await?;
-+    std::fs::create_dir_all("/var/lib/fdms")?;
-+    std::fs::write("/var/lib/fdms/remove-live-user", b"")?;
 +    Ok(())
 +}
 +
@@ -445,7 +438,7 @@ index b6a98a4bc..eda754218 100644
  }
  
  struct InstallerObject {
-@@ -567,14 +777,14 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
+@@ -567,14 +770,14 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
                                  'g', 'h', 'i', 'j', 'k',
                                  'l', 'n', 'r', 't', 'u', 'v'];
  
@@ -467,7 +460,7 @@ index b6a98a4bc..eda754218 100644
          let polkit = PolkitAuthorityProxy::new(&conn).await?;
          let mut subj_details = HashMap::new();
          subj_details.insert("name".to_string(), match hdr.sender() {
-@@ -625,6 +835,7 @@ impl InstallerObject {
+@@ -625,6 +828,7 @@ impl InstallerObject {
                  device: device.to_string(),
                  recovery_passphrase: recovery_passphrase.clone(),
                  oem_install : oem_install,
@@ -475,7 +468,7 @@ index b6a98a4bc..eda754218 100644
              }) {
                  Ok(_) => (),
                  Err(_) => return Err(Failed("Failed triggering installation".to_string())),
-@@ -634,6 +845,39 @@ impl InstallerObject {
+@@ -634,6 +838,39 @@ impl InstallerObject {
  
          Ok(recovery_passphrase)
      }
@@ -515,7 +508,7 @@ index b6a98a4bc..eda754218 100644
  
      #[zbus(signal)]
      async fn installation_finished(emitter: &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>;
-@@ -674,7 +918,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
+@@ -674,7 +911,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
          .await?;
  
      match rx.await {

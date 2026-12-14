@@ -1,20 +1,55 @@
 #!/bin/sh
 # freedesktop-dms: see fdms-live-setup.service
+#
+# The live user exists only in /run, like the account GNOME OS's live
+# session makes through gnome-initial-setup: a JSON user record in
+# /run/userdb (nss-systemd, systemd-userdbd) and a home on its own tmpfs.
+# Neither is on the root file system the installer moves onto the disk, so
+# the installed system never has a live user.
 set -eu
 
-if ! getent passwd live >/dev/null; then
-    # A fixed ID below the range useradd gives regular accounts (1000+), like
-    # dakota's live user: the account the installer creates is then the
-    # first regular one, uid 1000, on the installed system.
-    useradd --uid 900 --create-home --comment "Live User" --groups wheel live
-    passwd --delete live
+uid=900   # below UID_MIN: the installer's account is the first regular one
+home=/run/live-home
+db=/run/userdb
+
+if [ ! -e "${db}/live.user" ]; then
+    mkdir -p "${db}"
+    cat >"${db}/live.user" <<JSON
+{
+    "userName": "live",
+    "realName": "Live User",
+    "uid": ${uid},
+    "gid": ${uid},
+    "memberOf": ["wheel"],
+    "homeDirectory": "${home}",
+    "shell": "/bin/bash",
+    "disposition": "regular"
+}
+JSON
+    # no password, like a passwd --delete account
+    install -m0600 /dev/stdin "${db}/live.user-privileged" <<'JSON'
+{ "privileged": { "hashedPassword": [ "" ] } }
+JSON
+    cat >"${db}/live.group" <<JSON
+{ "groupName": "live", "gid": ${uid} }
+JSON
+    ln -sf live.user "${db}/${uid}.user"
+    ln -sf live.user-privileged "${db}/${uid}.user-privileged"
+    ln -sf live.group "${db}/${uid}.group"
+    echo '{}' >"${db}/live:live.membership"
+    echo '{}' >"${db}/live:wheel.membership"
+
+    # Home: /etc/skel, on its own tmpfs so it cannot fill /run
+    mkdir -p "${home}"
+    mount -t tmpfs -o "mode=0700,uid=${uid},gid=${uid},size=50%" tmpfs "${home}"
+    cp -a /etc/skel/. "${home}/"
     # Open the installer when the session starts: niri's own autostart, in
-    # the local overrides its config.kdl (from /etc/skel) includes. Only
-    # this user has it, and it is removed after installation.
-    install -d -o live -g live ~live/.config/niri
-    install -m0644 -o live -g live /dev/stdin ~live/.config/niri/local.kdl <<'KDL'
+    # the local overrides its config.kdl (from /etc/skel) includes
+    mkdir -p "${home}/.config/niri"
+    cat >"${home}/.config/niri/local.kdl" <<'KDL'
 spawn-at-startup "/usr/lib/gnomeos-installer/installer.py"
 KDL
+    chown -R "${uid}:${uid}" "${home}"
 fi
 
 mkdir -p /run/greetd

@@ -171,9 +171,12 @@ request shows the diff to port by hand. The gnome-build-meta update moves the
 
 ## Live ISO session
 
-GNOME OS gets its live user from GDM + gnome-initial-setup. Here,
-`fdms-live-setup.service` (only on `root=live:gnomeos`) creates a
-passwordless `live` user. greetd (`/usr/libexec/fdms-greetd`) then logs it
+GNOME OS's live session has no account until you make one in
+gnome-initial-setup. Here, `fdms-live-setup.service` (only on
+`root=live:gnomeos`) creates a passwordless `live` user (uid 900, in
+`wheel`) that exists only in `/run`: a JSON user record in `/run/userdb`
+(read through nss-systemd) and a home on a tmpfs at `/run/live-home`,
+started from `/etc/skel`. greetd (`/usr/libexec/fdms-greetd`) logs it
 straight into `niri-session`. Installed systems get the dms-greeter.
 
 The installer UI opens through niri's own autostart: `fdms-live-setup` gives
@@ -184,10 +187,8 @@ DMS launcher.
 The installer asks for the first user account (full name, username,
 password). GNOME OS leaves this to gnome-initial-setup. The daemon method
 `InstallWithUser` creates the account in `wheel` once the live root has
-been moved to the target disk. The passwordless `live` user is copied
-along with that root, so it is locked at once, and
-`fdms-remove-live-user.service` deletes it on the first boot of the
-installed system.
+been moved to the target disk; it is the first regular account (uid 1000).
+The live user is not on that root, so the installed system never has it.
 
 ## Extensions on the ISO (snapd, AppArmor, NVIDIA)
 
