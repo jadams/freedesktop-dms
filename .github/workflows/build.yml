@@ -84,7 +84,7 @@ jobs:
           stale=$(podman ps -q --filter label=fdms-build)
           [ -z "${stale}" ] || podman rm -f ${stale}
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -264,7 +264,7 @@ jobs:
 
       - name: Boot test logs
         if: always() && hashFiles('iso/disk.iso') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: boot-test
           path: ${{ runner.temp }}/boot-test/
