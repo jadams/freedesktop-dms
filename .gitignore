@@ -43,3 +43,6 @@ secure-vm-repo/
 
 # freedesktop-dms: just recipes check out here
 /out/
+
+# freedesktop-dms: written by build.yml for each CI build
+overlay/gnome-build-meta/include/

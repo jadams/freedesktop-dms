@@ -103,6 +103,9 @@ jobs:
           IMAGE_VERSION="${SYSUPDATE_BRANCH}.${version_num}"
           # fdms_usr_v_<version> must fit a 36 character GPT label
           [ "${#IMAGE_VERSION}" -le 25 ]
+          # replaces gnome-build-meta's include/image-version.yml (local builds
+          # keep its default, l.1) through the overlay
+          mkdir -p overlay/gnome-build-meta/include
           {
             echo "image-version: ${IMAGE_VERSION}"
             echo "filesystem-time: $(git log -1 --format=%ct)"
