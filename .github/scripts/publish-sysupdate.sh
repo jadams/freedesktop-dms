@@ -30,9 +30,19 @@ s3 cp --recursive --only-show-errors "${dest}" "${work}/" \
     --exclude "*" --include "SHA256SUMS.version.*"
 
 mapfile -t versions < <(cd "${work}" && ls SHA256SUMS.version.* | sed 's/^SHA256SUMS\.version\.//' | sort -V)
-kept=("${versions[@]: -${keep}}")
+# "${versions[@]: -n}" expands to nothing when there are fewer than n
+if (( ${#versions[@]} > keep )); then
+    kept=("${versions[@]: -${keep}}")
+else
+    kept=("${versions[@]}")
+fi
 echo "Versions in bucket: ${versions[*]}"
 echo "Keeping: ${kept[*]}"
+# Never publish (or prune for) a listing without the version just uploaded
+if ! printf '%s\n' "${kept[@]}" | grep -qxF "${IMAGE_VERSION}"; then
+    echo "${IMAGE_VERSION} is not among the kept versions; not publishing" >&2
+    exit 1
+fi
 
 : > "${work}/SHA256SUMS"
 for v in "${kept[@]}"; do
