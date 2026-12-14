@@ -15,13 +15,17 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../overlay/gnome-build-meta/files/boot-keys"
 
-if [ ! -f DB.crt ] || cmp -s DB.crt snakeoil/SECURE_BOOT_DB_CRT; then
+# sha256 of gnome-build-meta's public snakeoil DB certificate
+SNAKEOIL_DB=cf869cc45ab538fccaf631981dfd6601d6ebb4ccffa44cc03b165dfb5235889e
+is_snakeoil() { [ "$(sha256sum < DB.crt | cut -c1-64)" = "${SNAKEOIL_DB}" ]; }
+
+if [ ! -f DB.crt ] || is_snakeoil; then
     echo "Generating new keys in overlay/gnome-build-meta/files/boot-keys (replacing snakeoil keys)" >&2
     make clean >/dev/null
     make generate-keys >&2
 fi
 
-if cmp -s DB.crt snakeoil/SECURE_BOOT_DB_CRT; then
+if is_snakeoil; then
     echo "DB.crt is still the snakeoil key, refusing to export" >&2
     exit 1
 fi

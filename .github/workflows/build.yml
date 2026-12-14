@@ -124,7 +124,8 @@ jobs:
           chmod 700 overlay/gnome-build-meta/files/boot-keys/private-key
           # the names and bundle gnome-build-meta's gnome-51 branch reads
           utils/gnome-51-keys.sh >> "${RUNNER_TEMP}/key-files"
-          if cmp -s overlay/gnome-build-meta/files/boot-keys/DB.crt overlay/gnome-build-meta/files/boot-keys/snakeoil/SECURE_BOOT_DB_CRT; then
+          # sha256 of gnome-build-meta's public snakeoil DB certificate
+          if [ "$(sha256sum < overlay/gnome-build-meta/files/boot-keys/DB.crt | cut -c1-64)" = cf869cc45ab538fccaf631981dfd6601d6ebb4ccffa44cc03b165dfb5235889e ]; then
             echo "Refusing to publish with the snakeoil keys"; exit 1
           fi
 
