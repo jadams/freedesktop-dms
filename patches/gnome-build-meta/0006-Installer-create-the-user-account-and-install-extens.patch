@@ -13,7 +13,7 @@ sysupdate features, copy the apparmor/nvidia UKI addons, keep the usr
 partition UUIDs (usrhash relies on them) and rebrand the installer.
 ---
  .../live/proto-installer/account-page.ui      |  73 +++++
- .../live/proto-installer/daemon/main.rs       | 283 ++++++++++++++++--
+ .../live/proto-installer/daemon/main.rs       | 280 ++++++++++++++++--
  .../live/proto-installer/erase-disk.ui        |   2 +-
  .../live/proto-installer/gresources.xml       |   1 +
  .../live/proto-installer/install-or-live.ui   |   6 +-
@@ -22,7 +22,7 @@ partition UUIDs (usrhash relies on them) and rebrand the installer.
  .../org.gnome.Installer-autostart.desktop.in  |   4 +-
  .../org.gnome.Installer.desktop.in            |   7 +-
  .../org.gnome.Installer1.policy               |   6 +-
- 10 files changed, 447 insertions(+), 41 deletions(-)
+ 10 files changed, 444 insertions(+), 41 deletions(-)
  create mode 100644 files/gnomeos/live/proto-installer/account-page.ui
 
 diff --git a/files/gnomeos/live/proto-installer/account-page.ui b/files/gnomeos/live/proto-installer/account-page.ui
@@ -105,7 +105,7 @@ index 000000000..d0c7eb1a9
 +  </template>
 +</interface>
 diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
-index b6a98a4bc..db8f9cd07 100644
+index b6a98a4bc..b365acb43 100644
 --- a/files/gnomeos/live/proto-installer/daemon/main.rs
 +++ b/files/gnomeos/live/proto-installer/daemon/main.rs
 @@ -173,9 +173,9 @@ impl std::fmt::Display for InstallerError {
@@ -120,16 +120,15 @@ index b6a98a4bc..db8f9cd07 100644
          Err(err) => {
              warn!("installation failed: {err}");
              obj_server.interface("/org/gnome/Installer").await?.installation_failed(err.to_string()).await?
-@@ -254,7 +254,128 @@ async fn make_policy() -> Result<(), InstallerError> {
+@@ -254,7 +254,125 @@ async fn make_policy() -> Result<(), InstallerError> {
      Ok(())
  }
  
 -async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(), InstallerError> {
-+// freedesktop-dms: extensions shipped on the live ISO (fdms-extensions
-+// partition, mounted by fdms-live.service) and UKI addons the ISO
-+// keeps in its ESP under /fdms-addons. They are installed enabled: snapd and
-+// AppArmor always, the NVIDIA driver when gnomeos-generator found an NVIDIA
-+// GPU.
++// freedesktop-dms: the NVIDIA extensions shipped on the live ISO
++// (fdms-extensions partition, mounted by fdms-live.service) and the nvidia
++// UKI addon the ISO keeps in its ESP under /fdms-addons. They are installed
++// enabled when gnomeos-generator found an NVIDIA GPU.
 +const LIVE_EXTENSIONS : &str = "/run/fdms/live-extensions";
 +const LIVE_ADDONS : &str = "/var/lib/gnomeos/installer-esp/fdms-addons";
 +
@@ -169,7 +168,6 @@ index b6a98a4bc..db8f9cd07 100644
 +            warn!("{} is missing, not installing it", source.display());
 +        }
 +    };
-+    add(std::path::Path::new(LIVE_ADDONS).join("apparmor.addon.efi"), "apparmor.addon.efi");
 +    if nvidia {
 +        add(std::path::Path::new(LIVE_ADDONS).join("nvidia.addon.efi"), "nvidia.addon.efi");
 +        if let Some(modules) = live_extension("nvidia-modules") {
@@ -179,16 +177,15 @@ index b6a98a4bc..db8f9cd07 100644
 +    lines
 +}
 +
-+/// Copy the extensions onto the installed root (the live root has already
-+/// been moved to the target disk) and enable their sysupdate features.
++/// Copy the NVIDIA extensions onto the installed root (the live root has
++/// already been moved to the target disk) and enable their sysupdate feature.
++/// snapd and AppArmor are not on the ISO: their features are enabled by
++/// default, so sysupdate installs them like codecs-extra.
 +async fn install_extensions(nvidia : bool) -> Result<(), InstallerError> {
 +    let version = image_version()?;
-+    let mut images : Vec<(&str, &str, &str)> = vec![
-+        // (image on the ISO, target directory, name as sysupdate installs it)
-+        ("snapd", "/var/lib/extensions", "snapd"),
-+        ("snapd-confext", "/var/lib/confexts", "snapd"),
-+    ];
-+    let mut features = vec!["snapd", "apparmor"];
++    // (image on the ISO, target directory, name as sysupdate installs it)
++    let mut images : Vec<(&str, &str, &str)> = Vec::new();
++    let mut features : Vec<&str> = Vec::new();
 +    if nvidia {
 +        images.push(("nvidia-modules", "/var/lib/extensions", "nvidia-modules"));
 +        images.push(("nvidia-runtime", "/var/lib/extensions", "nvidia-runtime"));
@@ -250,7 +247,7 @@ index b6a98a4bc..db8f9cd07 100644
      let encrypt : String;
      let discard : String;
      let volume_name : String;
-@@ -269,43 +390,59 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(),
+@@ -269,43 +387,59 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(),
          volume_name = "".to_string();
      }
  
@@ -317,7 +314,7 @@ index b6a98a4bc..db8f9cd07 100644
           # verity for 4G, algo sha256, block size 512 and hash size 512 is 275M\n\
           SizeMinBytes=275M\n\
           SizeMaxBytes=275M\n"
-@@ -315,7 +452,7 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(),
+@@ -315,7 +449,7 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(),
      usr_b.write_all(
          "[Partition]\n\
           Type=usr\n\
@@ -326,7 +323,7 @@ index b6a98a4bc..db8f9cd07 100644
           SizeMinBytes=4G\n\
           SizeMaxBytes=4G\n"
              .as_bytes())?;
-@@ -396,11 +533,12 @@ async fn stop_zram(conn : &Connection) -> Result<(), InstallerError> {
+@@ -396,11 +530,12 @@ async fn stop_zram(conn : &Connection) -> Result<(), InstallerError> {
      }
  }
  
@@ -341,7 +338,7 @@ index b6a98a4bc..db8f9cd07 100644
      debug!("generated repart.d configuration");
  
      let mut dry_run = Command::new("systemd-repart");
-@@ -420,8 +558,8 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+@@ -420,8 +555,8 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
  
      let logind = LogindProxy::new(&conn).await?;
      let _inihibit_fd = logind.inhibit("shutdown:sleep",
@@ -352,7 +349,7 @@ index b6a98a4bc..db8f9cd07 100644
                                        "block").await?;
      debug!("sleep inhibited");
  
-@@ -530,6 +668,9 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+@@ -530,6 +665,9 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
          // FIXME: We need to wait for the disk partitions to propagate, otherwise we get weird errors.
          tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
  
@@ -362,7 +359,7 @@ index b6a98a4bc..db8f9cd07 100644
          try_join!(
              enable_efi(conn),
              swap_verity(
-@@ -539,14 +680,76 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+@@ -539,14 +677,76 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
              stop_zram(conn)
          )?;
          remove_loop().await?;
@@ -439,7 +436,7 @@ index b6a98a4bc..db8f9cd07 100644
  }
  
  struct InstallerObject {
-@@ -567,14 +770,14 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
+@@ -567,14 +767,14 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
                                  'g', 'h', 'i', 'j', 'k',
                                  'l', 'n', 'r', 't', 'u', 'v'];
  
@@ -461,7 +458,7 @@ index b6a98a4bc..db8f9cd07 100644
          let polkit = PolkitAuthorityProxy::new(&conn).await?;
          let mut subj_details = HashMap::new();
          subj_details.insert("name".to_string(), match hdr.sender() {
-@@ -625,6 +828,7 @@ impl InstallerObject {
+@@ -625,6 +825,7 @@ impl InstallerObject {
                  device: device.to_string(),
                  recovery_passphrase: recovery_passphrase.clone(),
                  oem_install : oem_install,
@@ -469,7 +466,7 @@ index b6a98a4bc..db8f9cd07 100644
              }) {
                  Ok(_) => (),
                  Err(_) => return Err(Failed("Failed triggering installation".to_string())),
-@@ -634,6 +838,39 @@ impl InstallerObject {
+@@ -634,6 +835,39 @@ impl InstallerObject {
  
          Ok(recovery_passphrase)
      }
@@ -509,7 +506,7 @@ index b6a98a4bc..db8f9cd07 100644
  
      #[zbus(signal)]
      async fn installation_finished(emitter: &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>;
-@@ -674,7 +911,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
+@@ -674,7 +908,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
          .await?;
  
      match rx.await {

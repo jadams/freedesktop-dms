@@ -203,34 +203,34 @@ password). GNOME OS leaves this to gnome-initial-setup. The daemon method
 been moved to the target disk; it is the first regular account (uid 1000).
 The live user is not on that root, so the installed system never has it.
 
-## Extensions on the ISO (snapd, AppArmor, NVIDIA)
+## Extensions on the ISO (NVIDIA) and by default (snapd, AppArmor)
 
-GNOME OS ships these only through sysupdate. The freedesktop-dms ISO carries
-them so the installed system has them from its first boot; the live session
-itself only uses the NVIDIA driver:
+GNOME OS ships its extensions only through sysupdate. The freedesktop-dms ISO
+also carries the NVIDIA driver, so the live session and a fresh install work
+on NVIDIA GPUs before any update:
 
 - **Fourth ISO partition `fdms-extensions`** (erofs,
-  `files/secure-repart-config/iso/30-extensions.conf`). It holds the snapd
-  sysext and confext and the `nvidia-modules`/`nvidia-runtime` sysexts. It
-  sits outside the ESP, so the 240 MB ESP limit for DVD booting still holds.
-- **AppArmor:** `apparmor.addon.efi` is kept in the ISO's ESP for the
-  installer, not used by the live UKI. The AppArmor parser and
-  `apparmor.service` come with the snapd sysext.
-- **NVIDIA:** `gnomeos-generator` looks for an NVIDIA display controller
+  `files/secure-repart-config/iso/30-extensions.conf`) with the
+  `nvidia-modules`/`nvidia-runtime` sysexts, outside the ESP (the 240 MB ESP
+  limit for DVD booting still holds); the `nvidia.addon.efi` UKI addon is kept
+  in the ISO's ESP.
+- **Detection:** `gnomeos-generator` looks for an NVIDIA display controller
   (PCI vendor `0x10de`, class `0x03`) in the live session. If it finds one,
   it blacklists nouveau before udev coldplug and creates
   `/run/gnomeos/nvidia-gpu`.
 - **Live session:** `fdms-live-extensions` (in `fdms-live.service`) mounts the
-  partition (for the installer) and, when an NVIDIA GPU was detected, links
-  the NVIDIA images into `/run/extensions`, refreshes sysext and loads
-  `nvidia_drm`. snapd and AppArmor are not merged in the live session.
-- **Installer:** copies the images to the target's `/var/lib/extensions` and
-  `/var/lib/confexts` under the names sysupdate uses. It also puts
-  `apparmor.addon.efi` (and, with NVIDIA, `nvidia.addon.efi` plus
-  `nvidia-modules.raw`) into the target UKI's `extra.d`, and enables the
-  `snapd`, `apparmor` (and `nvidia-driver`) features in
-  `/etc/sysupdate.d/*.feature.d/`. It then re-points the live merge at the
-  installed copies so the USB stick can be removed.
+  partition and, with an NVIDIA GPU, links the images into `/run/extensions`,
+  refreshes sysext and loads `nvidia_drm`.
+- **Installer:** with an NVIDIA GPU, copies the images to the target's
+  `/var/lib/extensions` under the names sysupdate uses, puts
+  `nvidia.addon.efi` and `nvidia-modules.raw` into the target UKI's
+  `extra.d`, and enables the `nvidia-driver` feature. It then re-points the
+  live merge at the installed copies so the USB stick can be removed.
+
+snapd (with its confext) and AppArmor (`apparmor.addon.efi`) are not on the
+ISO and not used in the live session. Like `codecs-extra`, their sysupdate
+features are enabled by default (patch 0005), so an installed system
+downloads them with its first update.
 
 ## Optional extensions
 

@@ -1,43 +1,44 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 05/10] Live ISO: ship the snapd and NVIDIA extensions
+Subject: [PATCH 05/10] Live ISO: ship the NVIDIA extensions; snapd and
+ AppArmor via sysupdate
 
-Put the snapd and NVIDIA sysexts on an fdms-extensions partition of the
-ISO (outside the 240M ESP) and keep the apparmor/nvidia UKI addons in
-/efi/fdms-addons, for the installer: the live session itself runs without
-snapd and AppArmor. gnomeos-generator detects NVIDIA GPUs on live boots
-(blacklists nouveau, marks /run/gnomeos/nvidia-gpu) so that
-fdms-live.service (freedesktop-dms) merges the driver.
+Put the NVIDIA sysexts on an fdms-extensions partition of the ISO
+(outside the 240M ESP) and keep the nvidia UKI addon in /efi/fdms-addons,
+for the live session and the installer. gnomeos-generator detects NVIDIA
+GPUs on live boots (blacklists nouveau, marks /run/gnomeos/nvidia-gpu) so
+that fdms-live.service (freedesktop-dms) merges the driver.
+
+snapd and AppArmor are not on the ISO: like codecs-extra, their sysupdate
+features are enabled by default, so installed systems get them with
+their first update. The live session runs without them.
 
 The udev rules also expose the ISO's usr/usr-verity partitions, because
 CopyBlocks=auto cannot resolve /usr through the sysext overlay.
 ---
- elements/gnomeos/live-image.bst               | 28 ++++++++
+ elements/gnomeos/live-image.bst               | 20 ++++++
  files/gnomeos/live/generator.c                | 65 +++++++++++++++++++
  .../gnomeos/live/rules.d/90-gnomeos-iso.rules |  6 ++
  .../iso/30-extensions.conf                    | 13 ++++
- 4 files changed, 112 insertions(+)
+ files/sysupdate/apparmor.feature              |  1 +
+ files/sysupdate/snapd.feature                 |  1 +
+ 6 files changed, 106 insertions(+)
  create mode 100644 files/secure-repart-config/iso/30-extensions.conf
 
 diff --git a/elements/gnomeos/live-image.bst b/elements/gnomeos/live-image.bst
-index 73579d82b..c2fd327e7 100644
+index 73579d82b..b93f1254b 100644
 --- a/elements/gnomeos/live-image.bst
 +++ b/elements/gnomeos/live-image.bst
-@@ -7,7 +7,12 @@ build-depends:
+@@ -7,6 +7,7 @@ build-depends:
  - freedesktop-sdk.bst:components/dosfstools.bst
  - freedesktop-sdk.bst:components/mtools.bst
  - freedesktop-sdk.bst:components/util-linux.bst
 +- freedesktop-sdk.bst:components/erofs-utils.bst
  - gnomeos/repart-config-iso.bst
-+# freedesktop-dms: extensions shipped on the ISO (see 30-extensions.conf)
-+- filename: gnomeos/snapd/image.bst
-+  config:
-+    location: '/sysroot/fdms-extensions'
  - filename: gnomeos/usr/image.bst
    config:
-     location: '/usr-image'
-@@ -21,6 +26,17 @@ build-depends:
+@@ -21,6 +22,17 @@ build-depends:
    config:
      location: '/sysroot'
  
@@ -55,22 +56,18 @@ index 73579d82b..c2fd327e7 100644
  variables:
    repart-seed: 9473a621-1617-4679-87e5-031afef28359
  
-@@ -31,16 +47,28 @@ config:
+@@ -31,16 +43,24 @@ config:
      cp /usr/lib/repart.iso.d/*.conf definitions/
  
    - |
-+    # freedesktop-dms: the installer copies the apparmor addon (always) and
-+    # the nvidia addon (NVIDIA GPUs only) from here to the target's extra.d.
++    # freedesktop-dms: the installer copies the nvidia addon (NVIDIA GPUs
++    # only) from here to the target's extra.d.
 +    mkdir -p /sysroot/efi/fdms-addons
      for extra in /sysroot/efi/EFI/Linux/gnomeos_*.efi.extra.d/*; do
        case "${extra}" in
          */live.addon.efi)
            # Keep root=live:gnomeos
            ;;
-+        */apparmor.addon.efi)
-+          # freedesktop-dms: for the installed system; the live session has no AppArmor
-+          mv "${extra}" /sysroot/efi/fdms-addons/
-+          ;;
 +        */nvidia.addon.efi)
 +          # The live session detects NVIDIA itself (gnomeos-generator)
 +          mv "${extra}" /sysroot/efi/fdms-addons/
@@ -208,3 +205,19 @@ index 000000000..e40bdb88f
 +# The build sandbox has no user xattrs, and the live session mounts this
 +# itself (fdms-live-extensions), not through systemd-validatefs.
 +AddValidateFS=no
+diff --git a/files/sysupdate/apparmor.feature b/files/sysupdate/apparmor.feature
+index 42a94ae0e..846521419 100644
+--- a/files/sysupdate/apparmor.feature
++++ b/files/sysupdate/apparmor.feature
+@@ -1,2 +1,3 @@
+ [Feature]
+ Description=AppArmor support
++Enabled=yes
+diff --git a/files/sysupdate/snapd.feature b/files/sysupdate/snapd.feature
+index ac0dd13b8..3a7ce14a9 100644
+--- a/files/sysupdate/snapd.feature
++++ b/files/sysupdate/snapd.feature
+@@ -1,2 +1,3 @@
+ [Feature]
+ Description=Support for snap app packages
++Enabled=yes
