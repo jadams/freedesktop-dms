@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Boot an ISO in QEMU and check that it reaches a desktop session.
 
-    boot-test.py <iso> [--out DIR] [--timeout SECONDS] [--check SHELL]
+    boot-test.py <iso|none> [--out DIR] [--timeout SECONDS] [--check SHELL]
+                 [--disk FILE] [--tpm] [--vars FILE]
 
 The kernel command line is in the signed UKI, so the test is injected through
 systemd credentials (SMBIOS type 11), which systemd imports at boot:
@@ -15,6 +16,11 @@ The report (DIR/report.log, from a virtio-serial port) has the kernel, the
 image version, the system state, failed units and the boot's errors, and
 ends with "FDMS-BOOT-TEST: PASS" or "FAIL". DIR/serial.log is the console. When the VM does not get that far
 before --timeout, a screenshot is saved as DIR/screen.png.
+
+For an installation test: --disk adds a virtio disk (FILE, created sparse
+when missing), --tpm a software TPM (swtpm, state kept in DIR/tpm), --vars
+keeps the UEFI variables in FILE; a second run with "none" for the ISO then
+boots what was installed.
 
 Exits 0 on PASS, 1 otherwise. Needs qemu-system-x86_64, OVMF (without Secure
 Boot: the UKI is signed with our own keys; see OVMF_CODE below) and /dev/kvm.
@@ -126,11 +132,16 @@ def qmp(path, *commands):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("iso")
+    ap.add_argument("iso", help='the ISO to boot, or "none" to boot from --disk')
     ap.add_argument("--out", default="boot-test")
     ap.add_argument("--timeout", type=int, default=900, help="seconds until the VM must have reported")
     ap.add_argument("--check", default=DEFAULT_CHECK, help="shell condition, run in the VM, that must succeed")
     ap.add_argument("--memory", default="6G")
+    ap.add_argument("--disk", help="virtio disk image (created sparse, 64G, when missing)")
+    ap.add_argument("--tpm", action="store_true", help="software TPM 2.0, state in DIR/tpm")
+    ap.add_argument("--vars", help="UEFI variable store to keep (copied from OVMF_VARS when missing)")
+    ap.add_argument("--credential", action="append", default=[], metavar="NAME=VALUE",
+                    help="extra system credential, e.g. cryptsetup.passphrase=<recovery key>")
     args = ap.parse_args()
 
     out = pathlib.Path(args.out)
@@ -145,15 +156,38 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
-        vars_ = tmp / "OVMF_VARS.fd"
-        vars_.write_bytes(pathlib.Path(OVMF_VARS).read_bytes())
+        vars_ = pathlib.Path(args.vars) if args.vars else tmp / "OVMF_VARS.fd"
+        if not vars_.exists():
+            vars_.write_bytes(pathlib.Path(OVMF_VARS).read_bytes())
         qmp_sock = tmp / "qmp.sock"
+        extra = []
+        if args.iso != "none":
+            extra += ["-drive", f"file={args.iso},media=cdrom,readonly=on"]
+        if args.disk:
+            disk = pathlib.Path(args.disk)
+            if not disk.exists():
+                with open(disk, "wb") as f:
+                    f.truncate(64 << 30)
+            extra += ["-drive", f"file={disk},format=raw,if=virtio,cache=unsafe"]
+        swtpm = None
+        if args.tpm:
+            state = out / "tpm"
+            state.mkdir(exist_ok=True)
+            sock = tmp / "swtpm.sock"
+            swtpm = subprocess.Popen(["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={state}",
+                                      "--ctrl", f"type=unixio,path={sock}"])
+            for _ in range(50):
+                if sock.exists():
+                    break
+                time.sleep(0.1)
+            extra += ["-chardev", f"socket,id=chrtpm,path={sock}",
+                      "-tpmdev", "emulator,id=tpm0,chardev=chrtpm", "-device", "tpm-crb,tpmdev=tpm0"]
         cmd = [
             "qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host",
             "-m", args.memory, "-smp", "4", "-no-reboot",
             "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
             "-drive", f"if=pflash,format=raw,file={vars_}",
-            "-drive", f"file={args.iso},media=cdrom,readonly=on",
+            *extra,
             "-device", "virtio-vga", "-display", "none",
             "-serial", f"file:{serial}",
             "-device", "virtio-serial-pci",
@@ -164,6 +198,7 @@ def main():
             *credential("systemd.extra-unit.fdms-boot-test.service", UNIT),
             *credential("systemd.unit-dropin.multi-user.target", "[Unit]\nWants=fdms-boot-test.service\n"),
             *credential("fdms-boot-test.sh", script),
+            *[arg for c in args.credential for arg in credential(*c.split("=", 1))],
         ]
         start = time.monotonic()
         vm = subprocess.Popen(cmd)
@@ -178,6 +213,9 @@ def main():
                 print(f"Screenshot failed: {e}", file=sys.stderr)
             vm.kill()
             vm.wait()
+        if swtpm:
+            swtpm.terminate()
+            swtpm.wait()
         elapsed = int(time.monotonic() - start)
 
     report = report_log.read_text(errors="replace") if report_log.exists() else ""
