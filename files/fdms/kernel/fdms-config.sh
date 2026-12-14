@@ -35,3 +35,11 @@ scripts/config -e CRYPTO_USER_API_ENABLE_OBSOLETE
 # SECURITY_LOADPIN_ENFORCE (plus IPE, SafeSetID), which that list would
 # activate, and LoadPin then refuses modules from /usr.
 scripts/config --set-str LSM "landlock,lockdown,yama,integrity,apparmor,bpf"
+
+# AES-NI built in rather than a module: the initramfs has crypto/ but not
+# arch/x86/crypto/, so at unlock dm-crypt would set up the encrypted root with
+# the generic AES code and keep it for the life of the mapping (several times
+# slower disk I/O). Built in, the accelerated AES-XTS (AES-NI, VAES/AVX-512)
+# is there from the start. (From projectbluefin/dakota, which adds the module
+# to its initramfs instead.)
+scripts/config -e CRYPTO_AES_NI_INTEL
