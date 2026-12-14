@@ -1,11 +1,17 @@
-# freedesktop-dms: greetd/dms-greeter session glue.
-# Files vendored from github.com/zirconium-dev/zirconium (mkosi.extra) at
-# 1ac08114cf033bd5442b942db3f247f8a3627250.
+# freedesktop-dms: greetd/dms-greeter session glue, the live session.
+# DMS's CLI policy and the greeter's environment come from zirconium's shared
+# files (github.com/zirconium-dev/zirconium, mkosi.extra); greetd-spawn and
+# xdg-terminals.list started from there too but are ours (files/fdms/session).
 kind: manual
 
 sources:
 - kind: local
   path: files/fdms/session
+- kind: git_repo
+  url: github:zirconium-dev/zirconium.git
+  track: main
+  ref: 8f3117c356542cbaa0569e0e0654fd1b36e05a13
+  directory: zirconium
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
@@ -22,8 +28,8 @@ config:
   - |
     install -Dm0644 greetd-spawn -t "%{install-root}%{sysconfdir}/pam.d"
     install -Dm0644 fdms-login.pam "%{install-root}%{sysconfdir}/pam.d/fdms-login"
-    install -Dm0644 greetd-spawn.pam_env.conf greetd.pam_env.conf -t "%{install-root}%{datadir}/greetd"
-    install -Dm0644 cli-policy.json -t "%{install-root}%{datadir}/dms"
+    install -Dm0644 zirconium/mkosi.extra%{datadir}/greetd/greetd-spawn.pam_env.conf greetd.pam_env.conf -t "%{install-root}%{datadir}/greetd"
+    install -Dm0644 zirconium/mkosi.extra%{datadir}/dms/cli-policy.json -t "%{install-root}%{datadir}/dms"
     # live ISO session (see fdms-live-setup.service)
     install -Dm0755 fdms-live-setup fdms-greetd -t "%{install-root}%{libexecdir}"
     install -Dm0644 fdms-live-setup.service -t "%{install-root}%{indep-libdir}/systemd/system"

@@ -114,7 +114,7 @@ The desktop matches zirconium's core/desktop set (see
 ## Building
 
 ```sh
-just generate-keys      # or: make -C overlay/gnome-build-meta/files/boot-keys IMPORT_MODE=snakeoil (testing only)
+just generate-keys      # once: our own keys (gitignored; CI imports them from a secret)
 just iso                # out/iso/disk.iso
 just update-images      # out/update-images/ (sysupdate folder)
 ```

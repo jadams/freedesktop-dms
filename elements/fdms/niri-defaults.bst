@@ -2,6 +2,8 @@
 # zirconium's dotfiles (github.com/zirconium-dev/zdots, Apache-2.0). Our
 # changes are in patches/zdots/. chezmoi is replaced by a one-shot user unit
 # that copies the per-user part into $HOME (files/fdms/niri-defaults).
+# Ghostty's config is DMS's own default (dms setup would write the same), from
+# the DMS repository.
 kind: manual
 
 sources:
@@ -14,6 +16,11 @@ sources:
 - kind: local
   path: files/fdms/niri-defaults
   directory: fdms
+- kind: git_repo
+  url: github:duxlabs-dev/dux-shell.git
+  track: v*.*.*
+  ref: v2.1.2-0-g43255a46ea01e9d0de1fe8ce9897c0d71566b2a8
+  directory: dms
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
@@ -45,8 +52,10 @@ config:
         install -Dm0644 "${f}" "${dest}/${t}"
       done
     done
-    # Ghostty is our default terminal (not part of zdots)
-    cp -r fdms/ghostty "${dest}/.config/"
+    # Ghostty is our default terminal (not part of zdots): DMS's default
+    # config and matugen theme
+    install -Dm0644 dms/core/internal/config/embedded/ghostty.conf "${dest}/.config/ghostty/config"
+    install -Dm0644 dms/core/internal/config/embedded/ghostty-colors.conf "${dest}/.config/ghostty/themes/dankcolors"
 
   - |
     install -Dm0644 LICENSE "%{install-root}%{datadir}/licenses/fdms-niri-defaults/LICENSE"
