@@ -9,9 +9,10 @@ depends:
 - freedesktop-sdk.bst:public-stacks/runtime-minimal.bst
 
 sources:
-- kind: tar
-  url: github_files:wmww/gtk4-layer-shell/archive/refs/tags/v1.3.0.tar.gz
-  ref: 1ebb01ab14e98afd1727f68f64981c37bd23305b1f131f5667c02b94cf593192
+- kind: git_repo
+  url: github:wmww/gtk4-layer-shell.git
+  track: v*.*.*
+  ref: v1.3.0-0-g1c963c51514581c41b9bdae08cdf69171265cdda
 
 variables:
   meson-local: >-
