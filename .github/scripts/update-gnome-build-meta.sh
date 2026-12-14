@@ -9,6 +9,8 @@
 #
 # When a patch no longer applies, nothing is committed: an issue names the
 # patch and the upstream commits that touched its files, and this exits 1.
+# When gnome-build-meta changed its package list, a note in the pull request
+# shows how, and the update waits for a person.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 junction=elements/gnome-build-meta.bst
@@ -67,6 +69,23 @@ for p in "${patches}"/*.patch; do
         exit 1
     fi
 done
+
+# Our image replaces gnome-build-meta's package list with fdms/deps.bst, so
+# what it adds to or drops from that list reaches us only by hand: leave a
+# note, which keeps the update from merging by itself (open-update-pr.sh).
+# (Its deps-x86_64.bst is included by ours, so changes there reach us.)
+if ! gbm diff --quiet "${old_sha}" "${new_sha}" -- elements/gnomeos-deps/deps.bst; then
+    {
+        echo "### gnome-build-meta changed its package list"
+        echo
+        echo "Our image uses \`elements/fdms/deps.bst\` instead of these. Carry over what"
+        echo "fits (or nothing), push it to this branch, and merge."
+        echo
+        echo '```diff'
+        gbm diff "${old_sha}" "${new_sha}" -- elements/gnomeos-deps/deps.bst
+        echo '```'
+    } >> "${UPDATE_NOTES:-/dev/stderr}"
+fi
 
 # Refresh the patches against the new base, so offsets do not pile up
 rm "${patches}"/*.patch

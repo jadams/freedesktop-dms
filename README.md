@@ -76,8 +76,10 @@ up to date"): the junction ref (the newest commit of the branch it tracks,
   --continue`, then `git format-patch --zero-commit --no-signature --numbered
   -o patches/gnome-build-meta <new commit>..HEAD`) and commit it; the next run
   takes the update.
-- **The package set.** Compare `fdms/deps.bst` against the new
-  `gnomeos-deps/deps.bst` when reviewing the pull request.
+- **The package set**, when gnome-build-meta changed its
+  `gnomeos-deps/deps.bst` (which `fdms/deps.bst` replaces): the pull request
+  shows the diff and is not merged automatically. Carry over what fits, push
+  it to the branch and merge. Other updates merge once they build and boot.
 
 ## Package set
 
@@ -314,14 +316,20 @@ person (in the pull request) is never merged automatically.
 | `upstreams` | daily | the zirconium and dakota junctions to their newest commit, and `elements/fdms/desktop/niri.bst` regenerated from zirconium's | automatically |
 | `kernel` | daily | `utils/bump-cachyos.py`: CachyOS kernel, its config, the NVIDIA driver | automatically, unless the NVIDIA driver or `prepare()` changed |
 | `elements` | Mondays | `bst source track` of our own elements under `elements/fdms/` (the zirconium dotfiles, the cursor theme; except the ones below) | automatically |
-| `gnome-build-meta` | Mondays | `.github/scripts/update-gnome-build-meta.sh`: the junction, the patches, freedesktop-sdk, the bst2 image | by hand |
+| `gnome-build-meta` | Mondays | `.github/scripts/update-gnome-build-meta.sh`: the junction (along `gnome-51`), the patches, freedesktop-sdk, the bst2 image | automatically, unless gnome-build-meta changed its package list (`gnomeos-deps/deps.bst`, which ours replaces: the pull request shows the diff to carry over) |
 | `sunshine` | Mondays | `utils/bump-sunshine.py` (stable releases only), and its libraries | automatically |
 | `releases` | Mondays | `utils/bump-release.py`: CoolerControl | automatically |
 | `cuda` | monthly | `utils/bump-release.py cuda`: the newest CUDA 13.x | automatically |
 
 Run a group by hand from the Actions tab (`update`, "Run workflow"), or
 locally with `.github/scripts/update.sh <group>` (with `bst` on `PATH`).
-Dependabot updates the Actions the workflows use. The update jobs run on
+Dependabot updates the Actions the workflows use, in one pull request a
+month. Merge it yourself: it changes workflow files, which the update jobs
+may not push. Nothing tests it beforehand, but the build of `main` that the
+merge starts uses the new Actions and fails before publishing if one broke.
+Old Action versions stop working eventually (GitHub retires the Node.js
+versions they run on, with warnings in the build logs first), so do not let
+them pile up for long. The update jobs run on
 GitHub's runners without secrets; they need "Allow GitHub Actions to create
 and approve pull requests" in the repository's Actions settings.
 

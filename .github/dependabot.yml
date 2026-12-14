@@ -1,8 +1,16 @@
 # The versions of the GitHub Actions the workflows use. Everything else is
 # kept up to date by .github/workflows/update.yml.
+#
+# One pull request a month for all of them. Merge it by hand (README.md,
+# "Keeping up to date"): it changes workflow files, which the update jobs'
+# token may not push. Nothing tests it before the merge; the build of main
+# that the merge starts does, and fails before publishing if an Action broke.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
