@@ -7,7 +7,7 @@ Put the snapd and NVIDIA sysexts on an fdms-extensions partition of the
 ISO (outside the 240M ESP) and keep the apparmor/nvidia UKI addons in
 /efi/fdms-addons. gnomeos-generator detects NVIDIA GPUs on live boots
 (blacklists nouveau, marks /run/gnomeos/nvidia-gpu) so that
-fdms-live-extensions.service (freedesktop-dms) merges the driver.
+fdms-live.service (freedesktop-dms) merges the driver.
 
 The udev rules also expose the ISO's usr/usr-verity partitions, because
 CopyBlocks=auto cannot resolve /usr through the sysext overlay.
@@ -84,7 +84,7 @@ index 73579d82b..2421412da 100644
    - |
      # Let's make a removable media ESP. We need to remove the
 diff --git a/files/gnomeos/live/generator.c b/files/gnomeos/live/generator.c
-index b11541dbb..b1366c88f 100644
+index b11541dbb..141b12a30 100644
 --- a/files/gnomeos/live/generator.c
 +++ b/files/gnomeos/live/generator.c
 @@ -9,6 +9,7 @@
@@ -103,7 +103,7 @@ index b11541dbb..b1366c88f 100644
 + * freedesktop-dms: the live ISO has no nvidia addon on its command line, so
 + * detect NVIDIA display controllers (vendor 0x10de, PCI class 0x03xxxx)
 + * directly. Generators run before udev coldplug, so blacklisting nouveau here
-+ * still takes effect. fdms-live-extensions.service merges the NVIDIA sysexts
++ * still takes effect. fdms-live.service merges the NVIDIA sysexts
 + * when /run/gnomeos/nvidia-gpu exists, and the installer enables the
 + * nvidia-driver feature for it.
 + */

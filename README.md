@@ -175,16 +175,19 @@ Everything specific to the live session is set up by one systemd
 generator, `fdms-live-generator`, and only on the live boot
 (`root=live:gnomeos`); on installed systems it creates nothing, so they have
 no live units and run greetd as packaged, with the dms-greeter. On the live
-boot it creates:
+boot it creates `fdms-live.service`, which runs before greetd:
 
-- `fdms-live-setup.service`: a passwordless `live` user (uid 900, in
+- `fdms-live-extensions` (see below; not in safe mode, and a failure does not
+  stop the live session)
+- `fdms-live-setup`: a passwordless `live` user (uid 900, in
   `wheel`) that exists only in `/run`, like the account GNOME OS's live
   session makes in gnome-initial-setup: a JSON user record in `/run/userdb`
   (read through nss-systemd) and a home on a tmpfs at `/run/live-home`,
   started from `/etc/skel`.
-- a greetd drop-in: the live config (`/usr/share/fdms/greetd-live.toml`),
-  which logs that user straight into `niri-session`.
-- `fdms-live-extensions.service` (see below; not in safe mode).
+
+and a greetd drop-in with the live config
+(`/usr/share/fdms/greetd-live.toml`), which logs that user straight into
+`niri-session`.
 
 The installer UI opens through niri's own autostart: `fdms-live-setup` gives
 the live user a `~/.config/niri/local.kdl` with `spawn-at-startup` for it
@@ -212,7 +215,7 @@ them so they work from the first boot:
   (PCI vendor `0x10de`, class `0x03`) in the live session. If it finds one,
   it blacklists nouveau before udev coldplug and creates
   `/run/gnomeos/nvidia-gpu`.
-- **Live session:** `fdms-live-extensions.service` mounts the partition and
+- **Live session:** `fdms-live-extensions` (in `fdms-live.service`) mounts the partition and
   links the images into `/run/extensions` and `/run/confexts` (NVIDIA only
   when detected). It then refreshes sysext/confext, loads `nvidia_drm` and
   starts AppArmor/snapd.

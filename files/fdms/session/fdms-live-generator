@@ -1,15 +1,18 @@
 #!/bin/sh
 # freedesktop-dms: systemd generator (installed in system-generators) for the
-# live ISO session. On the live boot (root=live:gnomeos) it creates:
+# live ISO session. On the live boot (root=live:gnomeos) it creates
+# fdms-live.service, which runs before greetd:
 #
-# - fdms-live-extensions.service: merges the snapd and NVIDIA extensions
-#   shipped on the ISO (not in safe mode, gnomeos.safe-mode=1)
-# - fdms-live-setup.service: creates the live user, in /run only
-# - a greetd drop-in: greetd logs that user straight into niri, with
-#   /usr/share/fdms/greetd-live.toml
+# 1. /usr/libexec/fdms-live-extensions: merge the snapd and NVIDIA extensions
+#    shipped on the ISO (left out in safe mode, gnomeos.safe-mode=1; a
+#    failure does not stop the live session)
+# 2. /usr/libexec/fdms-live-setup: create the live user, in /run only
+#
+# and a greetd drop-in: greetd logs that user straight into niri, with
+# /usr/share/fdms/greetd-live.toml.
 #
 # Everywhere else it creates nothing, so installed systems have no live units
-# and run greetd as packaged. The work itself is in /usr/libexec/fdms-live-*.
+# and run greetd as packaged.
 set -eu
 normal_dir=$1
 
@@ -23,53 +26,30 @@ for arg in $(cat /proc/cmdline); do
 done
 "${live}" || exit 0
 
-unit() {
-    # $1: unit file name; the unit text is on stdin
-    cat >"${normal_dir}/$1"
-}
+extensions="ExecStart=-/usr/libexec/fdms-live-extensions"
+"${safe}" && extensions="# safe mode: the ISO's extensions are not merged"
 
-want() {
-    # $1: target or unit, $2: unit it pulls in
-    mkdir -p "${normal_dir}/$1.wants"
-    ln -sf "../$2" "${normal_dir}/$1.wants/$2"
-}
-
-if ! "${safe}"; then
-    unit fdms-live-extensions.service <<'UNIT'
+cat >"${normal_dir}/fdms-live.service" <<UNIT
 [Unit]
-Description=Merge the extensions shipped on the live medium
+Description=Set up the freedesktop-dms live session
 SourcePath=/usr/lib/systemd/system-generators/fdms-live-generator
-After=systemd-udev-trigger.service local-fs.target systemd-sysext.service systemd-confext.service
+After=systemd-udev-trigger.service local-fs.target systemd-sysusers.service systemd-tmpfiles-setup.service
+After=systemd-sysext.service systemd-confext.service
 Before=greetd.service display-manager.service systemd-user-sessions.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/libexec/fdms-live-extensions
-TimeoutStartSec=180
-UNIT
-    want multi-user.target fdms-live-extensions.service
-fi
-
-unit fdms-live-setup.service <<'UNIT'
-[Unit]
-Description=Set up the freedesktop-dms live session
-SourcePath=/usr/lib/systemd/system-generators/fdms-live-generator
-DefaultDependencies=no
-After=systemd-sysusers.service systemd-tmpfiles-setup.service local-fs.target
-Before=greetd.service systemd-user-sessions.service
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
+${extensions}
 ExecStart=/usr/libexec/fdms-live-setup
+TimeoutStartSec=180
 UNIT
 
 mkdir -p "${normal_dir}/greetd.service.d"
-unit greetd.service.d/fdms-live.conf <<'CONF'
+cat >"${normal_dir}/greetd.service.d/fdms-live.conf" <<'CONF'
 [Unit]
-Wants=fdms-live-setup.service
-After=fdms-live-setup.service
+Wants=fdms-live.service
+After=fdms-live.service
 
 [Service]
 ExecStart=

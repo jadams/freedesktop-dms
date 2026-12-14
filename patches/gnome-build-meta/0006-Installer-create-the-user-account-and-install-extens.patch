@@ -104,7 +104,7 @@ index 000000000..d0c7eb1a9
 +  </template>
 +</interface>
 diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
-index b6a98a4bc..7a907e490 100644
+index b6a98a4bc..db8f9cd07 100644
 --- a/files/gnomeos/live/proto-installer/daemon/main.rs
 +++ b/files/gnomeos/live/proto-installer/daemon/main.rs
 @@ -173,9 +173,9 @@ impl std::fmt::Display for InstallerError {
@@ -125,7 +125,7 @@ index b6a98a4bc..7a907e490 100644
  
 -async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool) -> Result<(), InstallerError> {
 +// freedesktop-dms: extensions shipped on the live ISO (fdms-extensions
-+// partition, mounted by fdms-live-extensions.service) and UKI addons the ISO
++// partition, mounted by fdms-live.service) and UKI addons the ISO
 +// keeps in its ESP under /fdms-addons. They are installed enabled: snapd and
 +// AppArmor always, the NVIDIA driver when gnomeos-generator found an NVIDIA
 +// GPU.

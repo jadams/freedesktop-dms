@@ -1,5 +1,5 @@
 #!/bin/sh
-# freedesktop-dms: run by fdms-live-setup.service, which fdms-live-generator
+# freedesktop-dms: run by fdms-live.service, which fdms-live-generator
 # creates on the live boot only.
 #
 # The live user exists only in /run, like the account GNOME OS's live
