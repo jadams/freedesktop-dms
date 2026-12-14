@@ -5,6 +5,13 @@ set -eu
 if ! getent passwd live >/dev/null; then
     useradd --create-home --comment "Live User" --groups wheel live
     passwd --delete live
+    # Open the installer when the session starts: niri's own autostart, in
+    # the local overrides its config.kdl (from /etc/skel) includes. Only
+    # this user has it, and it is removed after installation.
+    install -d -o live -g live ~live/.config/niri
+    install -m0644 -o live -g live /dev/stdin ~live/.config/niri/local.kdl <<'KDL'
+spawn-at-startup "/usr/lib/gnomeos-installer/installer.py"
+KDL
 fi
 
 mkdir -p /run/greetd

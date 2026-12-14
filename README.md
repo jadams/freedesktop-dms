@@ -176,10 +176,10 @@ GNOME OS gets its live user from GDM + gnome-initial-setup. Here,
 passwordless `live` user. greetd (`/usr/libexec/fdms-greetd`) then logs it
 straight into `niri-session`. Installed systems get the dms-greeter.
 
-The installer UI opens through the user unit `fdms-installer.service`
-(`graphical-session.target`, only when `/run/gnomeos/is-live` exists),
-because niri does not run GNOME OS's XDG autostart file. It is also
-listed in the DMS launcher.
+The installer UI opens through niri's own autostart: `fdms-live-setup` gives
+the live user a `~/.config/niri/local.kdl` with `spawn-at-startup` for it
+(niri does not run GNOME OS's XDG autostart file). It is also listed in the
+DMS launcher.
 
 The installer asks for the first user account (full name, username,
 password). GNOME OS leaves this to gnome-initial-setup. The daemon method

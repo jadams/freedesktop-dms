@@ -39,10 +39,6 @@ config:
     mkdir -p "%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants"
     ln -s ../fdms-live-extensions.service "%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants/fdms-live-extensions.service"
     install -Dm0644 greetd-fdms-live.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/fdms-live.conf"
-    # open the installer in the live session (see fdms-installer.service)
-    install -Dm0644 fdms-installer.service -t "%{install-root}%{indep-libdir}/systemd/user"
-    mkdir -p "%{install-root}%{indep-libdir}/systemd/user/graphical-session.target.wants"
-    ln -s ../fdms-installer.service "%{install-root}%{indep-libdir}/systemd/user/graphical-session.target.wants/fdms-installer.service"
     # let niri fall back to software rendering inside VMs
     install -Dm0755 60-fdms-niri-vm.sh -t "%{install-root}%{indep-libdir}/systemd/user-environment-generators"
     # remove the live user on the first boot after installation

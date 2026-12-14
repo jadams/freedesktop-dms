@@ -13,8 +13,8 @@ user services, seatd disabled because sessions go through logind).
  files/kmscon/{gdm-kmscon.conf => greetd-kmscon.conf} | 0
  files/systemd-presets/system-preset/80-fdms.preset   | 6 ++++++
  files/systemd-presets/system-preset/80-gnome.preset  | 3 ---
- files/systemd-presets/user-preset/01-fdms.preset     | 6 ++++++
- 6 files changed, 18 insertions(+), 9 deletions(-)
+ files/systemd-presets/user-preset/01-fdms.preset     | 5 +++++
+ 6 files changed, 17 insertions(+), 9 deletions(-)
  rename files/kmscon/{gdm-kmscon.conf => greetd-kmscon.conf} (100%)
  create mode 100644 files/systemd-presets/system-preset/80-fdms.preset
  delete mode 100644 files/systemd-presets/system-preset/80-gnome.preset
@@ -88,13 +88,12 @@ index 7a09079d5..000000000
 -enable accounts-daemon.service
 diff --git a/files/systemd-presets/user-preset/01-fdms.preset b/files/systemd-presets/user-preset/01-fdms.preset
 new file mode 100644
-index 000000000..ed12356df
+index 000000000..a32fbb0c8
 --- /dev/null
 +++ b/files/systemd-presets/user-preset/01-fdms.preset
-@@ -0,0 +1,6 @@
+@@ -0,0 +1,5 @@
 +# freedesktop-dms desktop session (niri + DankMaterialShell)
 +enable dms.service
 +enable foot-server.service
 +enable iio-niri.service
 +enable dsearch.service
-+enable fdms-installer.service
