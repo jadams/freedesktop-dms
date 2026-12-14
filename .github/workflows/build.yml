@@ -67,6 +67,12 @@ jobs:
           df -h / /mnt
           free -h
 
+      - name: Reclaim the workspace (self-hosted runners)
+        # bst runs as root in its container and leaves root-owned files
+        # (.bst/, __pycache__) that checkout cannot clean on the next run
+        if: runner.environment == 'self-hosted'
+        run: sudo chown -R "$(id -u):$(id -g)" "${GITHUB_WORKSPACE}"
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
