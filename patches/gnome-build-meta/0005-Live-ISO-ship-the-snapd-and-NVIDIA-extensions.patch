@@ -5,7 +5,8 @@ Subject: [PATCH 5/9] Live ISO: ship the snapd and NVIDIA extensions
 
 Put the snapd and NVIDIA sysexts on an fdms-extensions partition of the
 ISO (outside the 240M ESP) and keep the apparmor/nvidia UKI addons in
-/efi/fdms-addons. gnomeos-generator detects NVIDIA GPUs on live boots
+/efi/fdms-addons, for the installer: the live session itself runs without
+snapd and AppArmor. gnomeos-generator detects NVIDIA GPUs on live boots
 (blacklists nouveau, marks /run/gnomeos/nvidia-gpu) so that
 fdms-live.service (freedesktop-dms) merges the driver.
 
@@ -20,7 +21,7 @@ CopyBlocks=auto cannot resolve /usr through the sysext overlay.
  create mode 100644 files/secure-repart-config/iso/30-extensions.conf
 
 diff --git a/elements/gnomeos/live-image.bst b/elements/gnomeos/live-image.bst
-index 73579d82b..2421412da 100644
+index 73579d82b..c2fd327e7 100644
 --- a/elements/gnomeos/live-image.bst
 +++ b/elements/gnomeos/live-image.bst
 @@ -7,7 +7,12 @@ build-depends:
@@ -67,8 +68,8 @@ index 73579d82b..2421412da 100644
            # Keep root=live:gnomeos
            ;;
 +        */apparmor.addon.efi)
-+          # freedesktop-dms: AppArmor is on in the live session too (snapd)
-+          cp "${extra}" /sysroot/efi/fdms-addons/
++          # freedesktop-dms: for the installed system; the live session has no AppArmor
++          mv "${extra}" /sysroot/efi/fdms-addons/
 +          ;;
 +        */nvidia.addon.efi)
 +          # The live session detects NVIDIA itself (gnomeos-generator)

@@ -203,22 +203,24 @@ The live user is not on that root, so the installed system never has it.
 ## Extensions on the ISO (snapd, AppArmor, NVIDIA)
 
 GNOME OS ships these only through sysupdate. The freedesktop-dms ISO carries
-them so they work from the first boot:
+them so the installed system has them from its first boot; the live session
+itself only uses the NVIDIA driver:
 
 - **Fourth ISO partition `fdms-extensions`** (erofs,
   `files/secure-repart-config/iso/30-extensions.conf`). It holds the snapd
   sysext and confext and the `nvidia-modules`/`nvidia-runtime` sysexts. It
   sits outside the ESP, so the 240 MB ESP limit for DVD booting still holds.
-- **AppArmor:** the live UKI keeps `apparmor.addon.efi`. The AppArmor parser
-  and `apparmor.service` come with the snapd sysext.
+- **AppArmor:** `apparmor.addon.efi` is kept in the ISO's ESP for the
+  installer, not used by the live UKI. The AppArmor parser and
+  `apparmor.service` come with the snapd sysext.
 - **NVIDIA:** `gnomeos-generator` looks for an NVIDIA display controller
   (PCI vendor `0x10de`, class `0x03`) in the live session. If it finds one,
   it blacklists nouveau before udev coldplug and creates
   `/run/gnomeos/nvidia-gpu`.
-- **Live session:** `fdms-live-extensions` (in `fdms-live.service`) mounts the partition and
-  links the images into `/run/extensions` and `/run/confexts` (NVIDIA only
-  when detected). It then refreshes sysext/confext, loads `nvidia_drm` and
-  starts AppArmor/snapd.
+- **Live session:** `fdms-live-extensions` (in `fdms-live.service`) mounts the
+  partition (for the installer) and, when an NVIDIA GPU was detected, links
+  the NVIDIA images into `/run/extensions`, refreshes sysext and loads
+  `nvidia_drm`. snapd and AppArmor are not merged in the live session.
 - **Installer:** copies the images to the target's `/var/lib/extensions` and
   `/var/lib/confexts` under the names sysupdate uses. It also puts
   `apparmor.addon.efi` (and, with NVIDIA, `nvidia.addon.efi` plus
