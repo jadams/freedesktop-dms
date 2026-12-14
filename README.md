@@ -171,15 +171,20 @@ request shows the diff to port by hand. The gnome-build-meta update moves the
 
 ## Live ISO session
 
-GNOME OS's live session has no account until you make one in
-gnome-initial-setup. Here, `fdms-live-setup.service` (only on
-`root=live:gnomeos`) creates a passwordless `live` user (uid 900, in
-`wheel`) that exists only in `/run`: a JSON user record in `/run/userdb`
-(read through nss-systemd) and a home on a tmpfs at `/run/live-home`,
-started from `/etc/skel`. A systemd generator, `fdms-live-generator`, gives
-greetd the live config (`/usr/share/fdms/greetd-live.toml`) on that boot
-only, which logs it straight into `niri-session`. Installed systems run
-greetd as packaged, with the dms-greeter.
+Everything specific to the live session is set up by one systemd
+generator, `fdms-live-generator`, and only on the live boot
+(`root=live:gnomeos`); on installed systems it creates nothing, so they have
+no live units and run greetd as packaged, with the dms-greeter. On the live
+boot it creates:
+
+- `fdms-live-setup.service`: a passwordless `live` user (uid 900, in
+  `wheel`) that exists only in `/run`, like the account GNOME OS's live
+  session makes in gnome-initial-setup: a JSON user record in `/run/userdb`
+  (read through nss-systemd) and a home on a tmpfs at `/run/live-home`,
+  started from `/etc/skel`.
+- a greetd drop-in: the live config (`/usr/share/fdms/greetd-live.toml`),
+  which logs that user straight into `niri-session`.
+- `fdms-live-extensions.service` (see below; not in safe mode).
 
 The installer UI opens through niri's own autostart: `fdms-live-setup` gives
 the live user a `~/.config/niri/local.kdl` with `spawn-at-startup` for it
