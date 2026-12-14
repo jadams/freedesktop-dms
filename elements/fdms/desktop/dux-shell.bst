@@ -286,9 +286,6 @@ sources:
   - module: github.com/mattn/go-isatty
     version: v0.0.24
     sha256sum: 4fcffec0bae0ad4af7bf96e2497a817d85de64af19ffe31d82bda362148234b8
-  - module: github.com/mattn/go-localereader
-    version: v0.0.2-0.20220822084749-2491eb6c1c75
-    sha256sum: 463b9774db65b769ec675e235f69f1c4a2e433e821374c8620e66669bde5240f
   - module: github.com/mattn/go-runewidth
     version: v0.0.31
     sha256sum: 96e004d61b6755f0190ae250c3ce8aa2d2e73968d0b31236f4dc54477d65bc00
@@ -502,7 +499,6 @@ sources:
   - module: tailscale.com
     version: v1.104.1
     sha256sum: 648ad9fb1ecb2e4075fa46be7a0e01568d666cc1161d02c76ace48d8e41da6c4
-
 build-depends:
 - (@): gnome-build-meta.bst:include/gcc-for-recc.yml
 - gnome-build-meta.bst:buildsystems/make.bst
