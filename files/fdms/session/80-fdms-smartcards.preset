@@ -1,3 +1,0 @@
-# freedesktop-dms: smart cards (YubiKey PIV for SSH through OpenSC's PKCS#11
-# module, other PIV/CCID cards). pcscd starts on demand through its socket.
-enable pcscd.socket
