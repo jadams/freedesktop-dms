@@ -8,8 +8,8 @@ and updates, together:
 
 - elements/fdms/kernel/linux-cachyos.bst: the release tarball of
   github.com/CachyOS/linux the PKGBUILD builds (_srcname) and its sha256, the
-  localversion (pkgrel) and the commit noted for config-cachyos
-- files/fdms/kernel/config-cachyos: linux-cachyos/config at that commit
+  localversion (pkgrel), and the download of linux-cachyos/config, which
+  names the commit followed
 
 The NVIDIA driver is not CachyOS's (_nv_ver) but gnome-build-meta's, whose
 open kernel modules are built against this kernel; it moves with the
@@ -35,7 +35,8 @@ import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ELEMENT = ROOT / "elements/fdms/kernel/linux-cachyos.bst"
-CONFIG = ROOT / "files/fdms/kernel/config-cachyos"
+CONFIG_URL = re.compile(r"(url: github_files:CachyOS/linux-cachyos/raw/)([0-9a-f]{40})(/linux-cachyos/config\n"
+                        r"  filename: config-cachyos\n  ref: )([0-9a-f]{64})")
 REPO = "https://github.com/CachyOS/linux-cachyos.git"
 
 
@@ -80,7 +81,7 @@ def main():
 
     cur_src = re.search(r"releases/download/(cachyos-[^/]+)/", element).group(1)
     cur_rel = re.search(r'echo "-(\d+)" > localversion\.10-pkgrel', element).group(1)
-    cur_commit = re.search(r"linux-cachyos/config at ([0-9a-f]+)", element).group(1)
+    cur_commit = CONFIG_URL.search(element).group(2)
 
     with tempfile.TemporaryDirectory() as tmp:
         run("git", "clone", "-q", "--filter=blob:none", "--no-checkout", REPO, tmp)
@@ -111,12 +112,12 @@ def main():
     element = re.sub(r'echo "-\d+" > localversion\.10-pkgrel', f'echo "-{rel}" > localversion.10-pkgrel', element)
     element = re.sub(r"(# Same localversion files as the PKGBUILD: )\S+", rf"\g<1>{major}.{minor}-{rel}-cachyos", element)
 
-    if config != CONFIG.read_text():
-        CONFIG.write_text(config)
-        if not changes:
-            changes.append("config of linux-cachyos " + commit[:12])
+    config_sha = hashlib.sha256(config.encode()).hexdigest()
+    if config_sha != CONFIG_URL.search(element).group(4) and not changes:
+        changes.append("config of linux-cachyos " + commit[:12])
     if changes:
-        element = element.replace(f"linux-cachyos/config at {cur_commit}", f"linux-cachyos/config at {commit[:12]}")
+        # the config download names the commit followed (prepare()'s baseline)
+        element = CONFIG_URL.sub(lambda m: m.group(1) + commit + m.group(3) + config_sha, element)
 
     if not changes:
         print("The CachyOS kernel is current", file=sys.stderr)

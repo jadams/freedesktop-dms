@@ -6,13 +6,13 @@
 # UKI, kernel-devel, nvidia kernel-open) works unchanged.
 #
 # Configuration, in order:
-#  1. config-cachyos: CachyOS's config
-#     (linux-cachyos repo, linux-cachyos/config at 5f922635992f)
+#  1. config-cachyos: CachyOS's config (linux-cachyos/config, downloaded at
+#     the linux-cachyos commit utils/bump-cachyos.py follows)
 #  2. cachyos-config.sh: the PKGBUILD's prepare() options (ThinLTO,
 #     x86-64-v3, 1000 Hz, ...)
-#  3. fdsdk-config.sh: what freedesktop-sdk / GNOME OS require (copied from
-#     the freedesktop-sdk junction, MIT), incl. module signing via
-#     /keys/linux-module-cert.crt
+#  3. fdsdk-config.sh: what freedesktop-sdk / GNOME OS require (downloaded
+#     from freedesktop-sdk at the commit of our junction, MIT), incl. module
+#     signing via /keys/linux-module-cert.crt
 #  4. fdms-config.sh: freedesktop-dms tweaks
 #
 # Built with Clang/LLVM like CachyOS; out-of-tree modules (nvidia kernel-open)
@@ -23,14 +23,23 @@ sources:
 - kind: tar
   url: github_files:CachyOS/linux/releases/download/cachyos-7.3.8-1/cachyos-7.3.8-1.tar.gz
   ref: 4e144ec0e94322a50a2fb8d68febef8dd3c940eee5ee2250e2e4f83bcfcf138d
-- kind: local
-  path: files/fdms/kernel/config-cachyos
+# linux-cachyos/config (moved by utils/bump-cachyos.py)
+- kind: remote
+  url: github_files:CachyOS/linux-cachyos/raw/5f922635992f7f31b954f0f4b48eb0fb0a52f650/linux-cachyos/config
+  filename: config-cachyos
+  ref: 32b3c2004bf8640a1a280f0ceeab7a434765eb4d246cb81911ecff112dde6f50
 - kind: local
   path: files/fdms/kernel/cachyos-config.sh
-- kind: local
-  path: files/fdms/kernel/config-utils.sh
-- kind: local
-  path: files/fdms/kernel/fdsdk-config.sh
+# freedesktop-sdk's files/linux/, at the commit of elements/freedesktop-sdk.bst
+# (moved by .github/scripts/update-gnome-build-meta.sh)
+- kind: remote
+  url: gitlab:freedesktop-sdk/freedesktop-sdk/-/raw/c5c56bafc5ffd18a979e91622533d0b6bc1b9406/files/linux/config-utils.sh
+  filename: config-utils.sh
+  ref: 57bc5f42296f07af6e64bbeb9d699c991ae66ddea7a8e5c8f3b45970db98923b
+- kind: remote
+  url: gitlab:freedesktop-sdk/freedesktop-sdk/-/raw/c5c56bafc5ffd18a979e91622533d0b6bc1b9406/files/linux/fdsdk-config.sh
+  filename: fdsdk-config.sh
+  ref: 6f3ea8d4c9e2b95b244accc5f086778e038b4cfb7aecccfaff3fe6d0505f8dca
 - kind: local
   path: files/fdms/kernel/fdms-config.sh
 

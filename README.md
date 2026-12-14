@@ -128,12 +128,13 @@ layout of freedesktop-sdk's `components/linux.bst`, so module signing, the
 UKI, `kernel-devel` and the NVIDIA build work unchanged. The config is built
 up in this order:
 
-1. `files/fdms/kernel/config-cachyos`: CachyOS's `linux-cachyos/config`.
+1. `config-cachyos`: CachyOS's `linux-cachyos/config`, downloaded (pinned by
+   sha256) at the linux-cachyos commit the kernel follows.
 2. `cachyos-config.sh`: the options the PKGBUILD's `prepare()` applies, fixed
    to the default scheduler (EEVDF, as CachyOS ships it), Clang ThinLTO, x86-64-v3 (`GENERIC_CPU` + `X86_64_VERSION=3`),
    1000 Hz, full tickless, full preemption, -O3, THP always.
-3. `fdsdk-config.sh` + `config-utils.sh`: copied from the freedesktop-sdk
-   junction (MIT). Everything GNOME OS relies on, including module signing
+3. `fdsdk-config.sh` + `config-utils.sh`: freedesktop-sdk's (MIT), downloaded
+   at the commit of our freedesktop-sdk junction. Everything GNOME OS relies on, including module signing
    against `/keys/linux-module-cert.crt` (modules are signed afterwards in
    `gnomeos/initramfs/signed-modules.bst`, lockdown comes from the command
    line). The build fails if any option it expects is missing.
@@ -151,10 +152,11 @@ CachyOS kernel it cannot be built for fails the kernel update's build, which
 then waits until gnome-build-meta's driver catches up.
 
 **Bumping:** `utils/bump-cachyos.py` (daily in CI) follows linux-cachyos'
-PKGBUILD: the release tarball, pkgrel and `config-cachyos`. `cachyos-config.sh` is
-not generated; when `prepare()` changed, the pull request shows the diff to
-port by hand. The gnome-build-meta update refreshes `fdsdk-config.sh` and
-`config-utils.sh` from freedesktop-sdk.
+PKGBUILD: the release tarball, pkgrel and the `config-cachyos` download.
+`cachyos-config.sh` is not generated; when `prepare()` changed, the pull
+request shows the diff to port by hand. The gnome-build-meta update moves the
+`fdsdk-config.sh` and `config-utils.sh` downloads with freedesktop-sdk. Only
+`cachyos-config.sh` and `fdms-config.sh` are kept in this repository.
 
 ## Initramfs differences
 

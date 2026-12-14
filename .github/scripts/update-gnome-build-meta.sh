@@ -108,14 +108,26 @@ if ! git diff --quiet -- elements/freedesktop-sdk.bst elements/freedesktop-sdk-e
     git commit -q -m "${msg}" -- elements/freedesktop-sdk.bst elements/freedesktop-sdk-extra.bst elements/plugins
 fi
 
-# The kernel config scripts we copy from freedesktop-sdk (files/linux/)
+# The kernel config scripts the kernel downloads from freedesktop-sdk
+# (files/linux/): at the commit of our freedesktop-sdk junction
 fdsdk_sha=$(sed -n 's/^  ref: .*-g\([0-9a-f]\{40\}\)$/\1/p' elements/freedesktop-sdk.bst)
+kernel=elements/fdms/kernel/linux-cachyos.bst
 for f in fdsdk-config.sh config-utils.sh; do
-    curl -fsSL "https://gitlab.com/freedesktop-sdk/freedesktop-sdk/-/raw/${fdsdk_sha}/files/linux/${f}" \
-        -o "files/fdms/kernel/${f}"
+    sha=$(curl -fsSL "https://gitlab.com/freedesktop-sdk/freedesktop-sdk/-/raw/${fdsdk_sha}/files/linux/${f}" | sha256sum | cut -c1-64)
+    FDSDK_SHA="${fdsdk_sha}" FILE="${f}" SHA="${sha}" python3 - "${kernel}" <<'PY'
+import os, re, sys
+p = sys.argv[1]
+text = open(p).read()
+pat = re.compile(r"(url: gitlab:freedesktop-sdk/freedesktop-sdk/-/raw/)[0-9a-f]{40}(/files/linux/"
+                 + re.escape(os.environ["FILE"]) + r"\n  filename: \S+\n  ref: )[0-9a-f]{64}")
+text, n = pat.subn(lambda m: m.group(1) + os.environ["FDSDK_SHA"] + m.group(2) + os.environ["SHA"], text)
+if n != 1:
+    sys.exit(f"{p}: no download of {os.environ['FILE']}")
+open(p, "w").write(text)
+PY
 done
-if ! git diff --quiet -- files/fdms/kernel; then
-    git commit -q -m "linux-cachyos: freedesktop-sdk's kernel config scripts at ${fdsdk_sha:0:9}" -- files/fdms/kernel
+if ! git diff --quiet -- "${kernel}"; then
+    git commit -q -m "linux-cachyos: freedesktop-sdk's kernel config scripts at ${fdsdk_sha:0:9}" -- "${kernel}"
 fi
 
 # The bst2 image of CI (.github/bst2-image): follow gnome-build-meta when it
