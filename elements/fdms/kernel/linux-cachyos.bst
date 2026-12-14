@@ -7,7 +7,7 @@
 #
 # Configuration, in order:
 #  1. config-cachyos: CachyOS's config
-#     (linux-cachyos repo, linux-cachyos/config at d16eb41f38a4)
+#     (linux-cachyos repo, linux-cachyos/config at 5f922635992f)
 #  2. cachyos-config.sh: the PKGBUILD's prepare() options (ThinLTO,
 #     x86-64-v3, 1000 Hz, ...)
 #  3. fdsdk-config.sh: what freedesktop-sdk / GNOME OS require (copied from
@@ -77,8 +77,8 @@ variables:
 config:
   configure-commands:
   - |
-    # Same localversion files as the PKGBUILD: 7.3.8-1-cachyos
-    echo "-1" > localversion.10-pkgrel
+    # Same localversion files as the PKGBUILD: 7.3.8-2-cachyos
+    echo "-2" > localversion.10-pkgrel
     echo "-cachyos" > localversion.20-pkgname
     cp config-cachyos .config
 
