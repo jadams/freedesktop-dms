@@ -325,7 +325,7 @@ person (in the pull request) is never merged automatically.
 |---|---|---|---|
 | `upstreams` | daily | the zirconium and dakota junctions to their newest commit, and `elements/fdms/desktop/niri.bst` regenerated from zirconium's | automatically |
 | `kernel` | daily | `utils/bump-cachyos.py`: CachyOS kernel and its config | automatically, unless `prepare()` changed |
-| `elements` | Mondays | `bst source track` of our own elements under `elements/fdms/` (the zirconium dotfiles, the cursor theme; except the ones below) | automatically |
+| `elements` | Mondays | `bst source track` of our own elements under `elements/fdms/` (the zirconium dotfiles and shared files, DMS's Ghostty config; except the ones below) | automatically |
 | `gnome-build-meta` | Mondays | `.github/scripts/update-gnome-build-meta.sh`: the junction (along `gnome-51`), the patches, freedesktop-sdk, the bst2 image | automatically, unless gnome-build-meta changed its package list (`gnomeos-deps/deps.bst`, which ours replaces: the pull request shows the diff to carry over) |
 | `sunshine` | Mondays | `utils/bump-sunshine.py` (stable releases only), and its libraries | automatically |
 | `releases` | Mondays | `utils/bump-release.py`: CoolerControl | automatically |

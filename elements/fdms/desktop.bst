@@ -56,6 +56,5 @@ depends:
 # for it, through the GameMode portal from inside Flatpak
 - freedesktop-sdk.bst:components/gamemode-daemon.bst
 - gnome-build-meta.bst:sdk/adwaita-icon-theme.bst
-- fdms/desktop/adwaita-cursors.bst
 - gnome-build-meta.bst:sdk/glib-networking.bst
 - gnome-build-meta.bst:sdk/gsettings-desktop-schemas.bst
