@@ -79,7 +79,13 @@ jobs:
         # bst runs as root in its container and leaves root-owned files
         # (.bst/, __pycache__) that checkout cannot clean on the next run
         if: runner.environment == 'self-hosted'
-        run: sudo chown -R "$(id -u):$(id -g)" "${GITHUB_WORKSPACE}"
+        run: |
+          # A cancelled run's bst container keeps running (cancelling only
+          # kills the docker client); this runner takes one job at a time, so
+          # any left now is stale
+          stale=$(docker ps -q --filter label=fdms-build)
+          [ -z "${stale}" ] || docker rm -f ${stale}
+          sudo chown -R "$(id -u):$(id -g)" "${GITHUB_WORKSPACE}"
 
       - uses: actions/checkout@v4
         with:
@@ -179,6 +185,7 @@ jobs:
           # Memory limit: an OOM kills the build inside the container (and
           # shows in the log) instead of the runner agent
           exec docker run --rm --privileged --device /dev/fuse --network=host \
+            --label fdms-build="${GITHUB_RUN_ID}" \
             --memory "${BST_MEMORY}" --memory-swap "${BST_MEMORY_SWAP}" --oom-score-adj 1000 \
             -v "${GITHUB_WORKSPACE}:/pwd" -w /pwd \
             -v "${BST_CACHE}:/root/.cache/buildstream:rw" \
@@ -314,6 +321,11 @@ jobs:
         # The workspace outlives the job on a self-hosted runner
         if: always()
         run: |
+          # Stop this run's builds and boot test first: on cancel they outlive
+          # the step that started them, and they read the keys
+          running=$(docker ps -q --filter label=fdms-build="${GITHUB_RUN_ID}")
+          [ -z "${running}" ] || docker rm -f ${running}
+          pkill -f -- "-serial file:${RUNNER_TEMP}/boot-test/serial.log" || true
           if [ -f "${RUNNER_TEMP}/key-files" ]; then
             (cd overlay/gnome-build-meta/files/boot-keys && xargs -a "${RUNNER_TEMP}/key-files" sudo shred -u -f) || true
           fi
