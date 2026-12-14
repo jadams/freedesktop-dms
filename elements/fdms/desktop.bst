@@ -46,6 +46,15 @@ depends:
 # system
 # tuned also provides power-profiles-daemon's D-Bus API (tuned-ppd) for DMS
 - zirconium.bst:core/tuned.bst
+# performance / gaming
+# sched_ext schedulers (scx_lavd, scx_bpfland, ...) for the CachyOS kernel's
+# sched_ext, and scx_loader to switch them (scxctl). None runs until started;
+# set default_sched in /etc/scx_loader.toml to start one at boot.
+- zirconium.bst:gamerslop/scx-scheds.bst
+- zirconium.bst:gamerslop/scx-tools.bst
+# GameMode's daemon: games and Flatpak launchers (Steam, Lutris, Heroic) ask
+# for it, through the GameMode portal from inside Flatpak
+- freedesktop-sdk.bst:components/gamemode-daemon.bst
 - gnome-build-meta.bst:sdk/adwaita-icon-theme.bst
 - fdms/desktop/adwaita-cursors.bst
 - gnome-build-meta.bst:sdk/glib-networking.bst

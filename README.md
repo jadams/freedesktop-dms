@@ -91,6 +91,11 @@ The desktop matches zirconium's core/desktop set (see
   terminal: it heads `/usr/share/xdg-terminal-exec/xdg-terminals.list`, which
   niri's Mod+T, Nautilus and DMS go through. New users get DMS's own Ghostty
   config (`theme = dankcolors`, themed by matugen). foot stays as a fallback.
+- **Performance / gaming:** the sched_ext schedulers and scx_loader (from
+  zirconium) for the CachyOS kernel's sched_ext. None runs by default: start
+  one with `scxctl start -s scx_lavd` (or `scx_bpfland`, ...), or set
+  `default_sched` in `/etc/scx_loader.toml` to start it at boot. GameMode's
+  daemon, which Flatpak games and launchers reach through its portal.
 - **Kept from GNOME OS:** Nautilus, GNOME Disks, the portals, NetworkManager
   (+ VPN plugins), firewalld, fprintd, flatpak, cups, fwupd, all codecs and
   GStreamer plugin packs.
