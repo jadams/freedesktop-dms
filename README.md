@@ -263,17 +263,18 @@ Zirconium's dotfiles, [zirconium-dev/zdots](https://github.com/zirconium-dev/zdo
 (Apache-2.0), fetched at a pinned commit by `elements/fdms/niri-defaults.bst`
 (update it with `just bst source track fdms/niri-defaults.bst`). Our changes
 are two patches in `patches/zdots/`: paths instead of chezmoi templates, and
-no binds for programs we do not ship. The Ghostty config and the copy script
-are in `files/fdms/niri-defaults/`. Installed:
+no binds for programs we do not ship. Installed:
 - `/usr/share/fdms/niri/fdms.kdl`: system binds, layout, input and window
   rules.
-- `/usr/share/fdms/user-defaults/`: `~/.config/niri/config.kdl` (includes
-  the system file, DMS's `dms/*.kdl` and an optional `local.kdl`), DMS
-  settings, and GTK/Qt/foot colours.
+- `/etc/skel/`: `~/.config/niri/config.kdl` (includes the system file, DMS's
+  `dms/*.kdl` and an optional `local.kdl`), DMS settings, GTK/Qt/foot colours,
+  DMS's default Ghostty config, and the marker that keeps DMS's "What's New"
+  dialog from greeting new users with the release they start on.
 
-The user unit `fdms-user-defaults.service` copies the user part into `$HOME`
-once, before niri starts. It never overwrites files, unlike zirconium's
-chezmoi setup.
+`useradd --create-home` copies `/etc/skel` into new homes: the account the
+installer creates and the live session's user. Existing homes are never
+touched, unlike zirconium's chezmoi setup. (On GNOME OS `/etc/skel` comes
+from the image's base confext, so it is current after every update.)
 
 ## Testing in a VM
 
