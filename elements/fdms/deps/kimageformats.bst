@@ -3,7 +3,7 @@ kind: cmake
 sources:
 - kind: git_repo
   url: kde:frameworks/kimageformats.git
-  track: v6.*.*
+  track: v6.32.*
   exclude:
   - "*-beta*"
   - "*-rc*"

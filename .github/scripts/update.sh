@@ -32,6 +32,13 @@ commit() {
 
 case "${group}" in
 elements)
+    # kimageformats needs extra-cmake-modules of its own version (KDE releases
+    # them together), which comes from freedesktop-sdk: keep it on that series
+    fdsdk=$(grep -m1 -oE 'ref: freedesktop-sdk-.*-g[0-9a-f]{40}' elements/freedesktop-sdk.bst | grep -oE '[0-9a-f]{40}$')
+    ecm=$(curl -fsSL "https://gitlab.com/freedesktop-sdk/freedesktop-sdk/-/raw/${fdsdk}/elements/components/extra-cmake-modules.bst" |
+        sed -n 's/^ *ref: v\([0-9]*\.[0-9]*\)\..*/\1/p')
+    [ -n "${ecm}" ] || { echo "No extra-cmake-modules version in freedesktop-sdk ${fdsdk}" >&2; exit 1; }
+    sed -i "s/^  track: v6\..*/  track: v${ecm}.*/" elements/fdms/deps/kimageformats.bst
     mapfile -t elements < <(find elements/fdms -name '*.bst' | sort | grep -vE "${not_elements}" |
         xargs grep -l '^[[:space:]]*track:' | sed 's|^elements/||')
     echo "Tracking ${#elements[@]} elements"
