@@ -11,8 +11,8 @@ build-depends:
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
 
 runtime-depends:
-- fdms/core/greetd.bst
-- fdms/desktop/dux-greeter.bst
+- zirconium.bst:core/greetd.bst
+- zirconium.bst:desktop/dux-greeter.bst
 
 variables:
   strip-binaries: ''
@@ -21,6 +21,7 @@ config:
   install-commands:
   - |
     install -Dm0644 greetd-spawn -t "%{install-root}%{sysconfdir}/pam.d"
+    install -Dm0644 fdms-login.pam "%{install-root}%{sysconfdir}/pam.d/fdms-login"
     install -Dm0644 greetd-spawn.pam_env.conf greetd.pam_env.conf -t "%{install-root}%{datadir}/greetd"
     install -Dm0644 cli-policy.json -t "%{install-root}%{datadir}/dms"
     # live ISO session (see fdms-live-setup.service)

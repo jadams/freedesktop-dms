@@ -5,18 +5,16 @@
 
 For each entry in RELEASES: find the newest stable release, and if it differs
 from the version in the element, replace that version in every url (and
-base-dir) of the element and pin the new downloads by sha256. Projects with
-generated sources use their generator instead (ghostty).
+base-dir) of the element and pin the new downloads by sha256 (or, for
+entries with an update function, let it rewrite the element).
 
 Prints one line per element moved ("coolercontrold: 5.2.0 → 5.3.0").
 """
 
 import hashlib
 import json
-import os
 import pathlib
 import re
-import subprocess
 import sys
 import urllib.request
 
@@ -29,24 +27,9 @@ def fetch(url, headers=None):
     return urllib.request.urlopen(req, timeout=300)
 
 
-def github_latest(repo):
-    headers = {"Accept": "application/vnd.github+json"}
-    if os.environ.get("GH_TOKEN"):
-        headers["Authorization"] = f"Bearer {os.environ['GH_TOKEN']}"
-    with fetch(f"https://api.github.com/repos/{repo}/releases/latest", headers) as r:
-        return json.load(r)["tag_name"]
-
-
 def gitlab_latest(project):
     with fetch(f"https://gitlab.com/api/v4/projects/{project}/releases?per_page=20") as r:
         return next(x["tag_name"] for x in json.load(r) if not x.get("upcoming_release"))
-
-
-def newest_tag(url, pattern):
-    out = subprocess.run(["git", "ls-remote", "--tags", url], check=True, capture_output=True, text=True).stdout
-    tags = [line.split("refs/tags/")[1] for line in out.splitlines() if not line.endswith("^{}")]
-    tags = [t for t in tags if re.fullmatch(pattern, t)]
-    return max(tags, key=lambda t: [int(x) for x in re.findall(r"\d+", t)])
 
 
 CUDA_REDIST = "https://developer.download.nvidia.com/compute/cuda/redist/"
@@ -81,15 +64,6 @@ RELEASES = {
         element="elements/fdms/sysext/coolercontrold.bst",
         current=r"/coolercontrol/([0-9.]+)/coolercontrol-",
         latest=lambda: gitlab_latest(30707566)),
-    "maple-mono": dict(
-        element="elements/fdms/desktop/fonts/maple-mono.bst",
-        current=r"/releases/download/v([0-9.]+)/",
-        latest=lambda: github_latest("subframe7536/maple-font").removeprefix("v")),
-    "ghostty": dict(
-        element="elements/fdms/desktop/ghostty.bst",
-        current=r"ghostty_releases:([0-9.]+)/",
-        latest=lambda: newest_tag("https://github.com/ghostty-org/ghostty.git", r"v\d+\.\d+\.\d+").removeprefix("v"),
-        generator="utils/generate-ghostty-sources.py"),
     "cuda": dict(
         element="elements/fdms/sysext/sunshine/cuda.bst",
         current=r"redistrib_([0-9.]+)\.json",
@@ -117,9 +91,6 @@ def bump(name, spec):
     latest = spec["latest"]()
     if latest == current:
         return None
-    if "generator" in spec:
-        subprocess.run([sys.executable, str(ROOT / spec["generator"]), latest], check=True, stdout=sys.stderr)
-        return f"{name}: {current} → {latest}"
     if "update" in spec:
         path.write_text(spec["update"](path, text, current, latest))
         return f"{name}: {current} → {latest}"

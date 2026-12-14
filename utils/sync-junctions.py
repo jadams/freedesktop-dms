@@ -9,8 +9,7 @@ reaches everything), which means ours must stay what gnome-build-meta's are:
 the same freedesktop-sdk version, options and overrides. This rewrites them
 from the given checkout:
 
-- freedesktop-sdk-extra.bst and the BuildStream plugin junctions
-  (plugins/*.bst): copied as they are
+- freedesktop-sdk-extra.bst: copied as it is
 - freedesktop-sdk.bst: override targets inside gnome-build-meta point into
   gnome-build-meta.bst:, and our own overrides (FDMS_OVERRIDES) are added.
 
@@ -26,6 +25,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 FDMS_OVERRIDES = """
     # freedesktop-dms: CachyOS kernel built from source instead of the fdsdk kernel
     components/linux.bst: fdms/kernel/linux-cachyos.bst
+    # gnome-build-meta has its own iio-sensor-proxy; zirconium's iio-niri
+    # depends on freedesktop-sdk's, and the image must have only one
+    components/iio-sensor-proxy.bst: gnome-build-meta.bst:gnomeos-deps/iio-sensor-proxy.bst
 """
 
 
@@ -53,7 +55,8 @@ def main():
     gbm = pathlib.Path(sys.argv[1])
     same = lambda t: t
     files = [("freedesktop-sdk.bst", fdsdk), ("freedesktop-sdk-extra.bst", same)]
-    files += [(f"plugins/{p.name}", same) for p in sorted((gbm / "elements/plugins").glob("*.bst"))]
+    # (Our BuildStream plugin junctions, plugins/*.bst, are internal to our
+    # project and need not match gnome-build-meta's.)
     for name, transform in files:
         new = transform((gbm / "elements" / name).read_text())
         ours = ROOT / "elements" / name

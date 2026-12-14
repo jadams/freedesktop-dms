@@ -22,7 +22,7 @@ build-depends:
 
 runtime-depends:
 - fdms/desktop/niri.bst
-- fdms/desktop/dux-shell.bst
+- zirconium.bst:desktop/dux-shell.bst
 
 variables:
   strip-binaries: ''

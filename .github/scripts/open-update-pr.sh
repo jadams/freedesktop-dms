@@ -4,7 +4,7 @@
 # that build when it succeeds; the rest wait for review.
 set -euo pipefail
 : "${GROUP:?}" "${BRANCH:?}"
-auto_merge=" kernel elements sunshine releases cuda "
+auto_merge=" upstreams kernel elements sunshine releases cuda "
 
 pr=$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')
 count=$(git rev-list --count origin/main..HEAD)

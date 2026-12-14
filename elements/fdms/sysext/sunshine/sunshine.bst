@@ -44,8 +44,8 @@ depends:
 - freedesktop-sdk.bst:components/xorg-lib-xfixes.bst
 - freedesktop-sdk.bst:components/xorg-lib-xrandr.bst
 - freedesktop-sdk.bst:components/xorg-lib-xtst.bst
-- fdms/deps/qt6-qtbase.bst
-- fdms/deps/qt6-qtsvg.bst
+- zirconium.bst:deps/qt6-qtbase.bst
+- zirconium.bst:deps/qt6-qtsvg.bst
 - fdms/sysext/sunshine/miniupnpc.bst
 
 environment:

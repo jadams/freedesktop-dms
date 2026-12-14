@@ -1,4 +1,4 @@
-auth       include      greetd
+auth       include      fdms-login
 auth       required     pam_env.so conffile=/usr/share/greetd/greetd-spawn.pam_env.conf
-account    include      greetd
-session    include      greetd
+account    include      fdms-login
+session    include      fdms-login

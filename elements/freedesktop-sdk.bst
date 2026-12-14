@@ -19,7 +19,7 @@ config:
     - arch == "ppc64le":
         bootstrap_build_arch: "ppc64le"
     - arch == "riscv64":
-        bootstrap_build_arch: "riscv64"
+        bootstrap_build_arch: "x86_64"
 
   overrides:
     components/at-spi2-core.bst: gnome-build-meta.bst:sdk/at-spi2-core.bst
@@ -59,6 +59,9 @@ config:
 
     # freedesktop-dms: CachyOS kernel built from source instead of the fdsdk kernel
     components/linux.bst: fdms/kernel/linux-cachyos.bst
+    # gnome-build-meta has its own iio-sensor-proxy; zirconium's iio-niri
+    # depends on freedesktop-sdk's, and the image must have only one
+    components/iio-sensor-proxy.bst: gnome-build-meta.bst:gnomeos-deps/iio-sensor-proxy.bst
     components/_private/systemd-base.bst: gnome-build-meta.bst:core-deps/systemd-base.bst
     components/systemd.bst: gnome-build-meta.bst:core-deps/systemd.bst
     components/systemd-ukify.bst: gnome-build-meta.bst:core-deps/systemd-ukify.bst

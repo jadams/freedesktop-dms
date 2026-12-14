@@ -1,6 +1,7 @@
 #%PAM-1.0
-# freedesktop-dms: modelled on files/gdm/gdm-password.pam (oo7 instead of
-# gnome-keyring, which gnome-build-meta no longer ships).
+# freedesktop-dms: logins through greetd (included by greetd-spawn, the
+# service greetd.toml names). Modelled on files/gdm/gdm-password.pam (oo7 instead of
+# gnome-keyring, which zirconium's /etc/pam.d/greetd still uses).
 auth        substack      password-auth
 auth        optional      pam_oo7.so
 auth        include       postlogin

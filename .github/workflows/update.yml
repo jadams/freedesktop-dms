@@ -13,15 +13,15 @@ name: update
 
 on:
   schedule:
-    - cron: '17 3 * * *'   # daily: kernel
+    - cron: '17 3 * * *'   # daily: kernel, upstreams (zirconium, dakota)
     - cron: '17 4 * * 1'   # Mondays: elements, gnome-build-meta, sunshine, releases
-    - cron: '17 5 1 * *'   # monthly: cuda, zirconium
+    - cron: '17 5 1 * *'   # monthly: cuda
   workflow_dispatch:
     inputs:
       group:
         description: Group to update
         type: choice
-        options: [elements, gnome-build-meta, kernel, sunshine, releases, cuda, zirconium]
+        options: [upstreams, elements, gnome-build-meta, kernel, sunshine, releases, cuda]
 
 concurrency:
   group: update-${{ github.event.schedule || inputs.group }}
@@ -41,9 +41,9 @@ jobs:
           GROUP: ${{ inputs.group }}
         run: |
           case "${SCHEDULE}" in
-            '17 3 * * *') groups='["kernel"]' ;;
+            '17 3 * * *') groups='["kernel","upstreams"]' ;;
             '17 4 * * 1') groups='["elements","gnome-build-meta","sunshine","releases"]' ;;
-            '17 5 1 * *') groups='["cuda","zirconium"]' ;;
+            '17 5 1 * *') groups='["cuda"]' ;;
             *) groups="[\"${GROUP}\"]" ;;
           esac
           echo "groups=${groups}" >> "$GITHUB_OUTPUT"
@@ -55,7 +55,7 @@ jobs:
     permissions:
       contents: write       # push update/<group>
       pull-requests: write  # open the pull request
-      issues: write         # report what needs a person (patch conflicts, zirconium)
+      issues: write         # report what needs a person (gnome-build-meta patch conflicts)
       actions: write        # start build.yml on the branch
     strategy:
       fail-fast: false
