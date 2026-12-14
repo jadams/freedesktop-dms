@@ -276,15 +276,17 @@ the cache does not have yet.
 `.github/workflows/update.yml` keeps every pinned source current, in groups.
 Each group updates its pins on a fresh `update/<group>` branch, one commit
 per change, opens (or refreshes) a pull request and starts `build.yml` on
-that branch. Branch builds never publish. For the low-risk groups, a build
-that succeeds merges the branch into `main` (rebasing it if `main` moved)
+that branch. Branch builds never publish. Every build boots the new ISO in
+QEMU first (`.github/scripts/boot-test.py`: it waits for the live user's
+niri session); nothing is merged or published unless that passes. For the
+low-risk groups, a build that succeeds merges the branch into `main` (rebasing it if `main` moved)
 and starts the build of `main` that publishes; the others wait for review,
 and merging them publishes as usual. A group whose scripts left notes for a
 person (in the pull request) is never merged automatically.
 
 | Group | When | What | Merged |
 |---|---|---|---|
-| `kernel` | daily | `utils/bump-cachyos.py`: CachyOS kernel, its config, the NVIDIA driver | by hand |
+| `kernel` | daily | `utils/bump-cachyos.py`: CachyOS kernel, its config, the NVIDIA driver | automatically, unless the NVIDIA driver or `prepare()` changed |
 | `elements` | Mondays | `bst source track` of the elements under `elements/fdms/` (except the ones below), including their Cargo, Go and submodule pins | automatically |
 | `gnome-build-meta` | Mondays | `.github/scripts/update-gnome-build-meta.sh`: the junction, the patches, freedesktop-sdk, BuildStream plugins, the bst2 image | by hand |
 | `sunshine` | Mondays | `utils/bump-sunshine.py` (stable releases only), and its libraries | automatically |

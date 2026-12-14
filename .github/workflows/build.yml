@@ -191,10 +191,7 @@ jobs:
         run: |
           # The images, the UKI (it embeds the usr image's root hash) and
           # everything built from them are left for the next steps.
-          targets=(gnome-build-meta.bst:gnomeos/update-images.bst)
-          if [ "${{ inputs.iso }}" = true ]; then
-            targets+=(gnome-build-meta.bst:gnomeos/live-image.bst)
-          fi
+          targets=(gnome-build-meta.bst:gnomeos/update-images.bst gnome-build-meta.bst:gnomeos/live-image.bst)
           bst show --deps all --format '%{name}' "${targets[@]}" 2>/dev/null |
             sed 's/\x1b\[[0-9;]*m//g' | grep '\.bst$' |
             grep -vE '^gnome-build-meta\.bst:gnomeos/((.*/)?image|signed-boot|live-image)\.bst$|update-images' \
@@ -228,6 +225,36 @@ jobs:
           bst artifact checkout --hardlinks gnome-build-meta.bst:gnomeos/update-images.bst --directory update-images
           sudo chown -R "$(id -u):$(id -g)" update-images
           ls -la update-images
+
+      - name: Build installer ISO
+        # always: the boot test boots it (published only with the iso input)
+        env:
+          BST_CONFIG: buildstream-nopush.conf
+        run: |
+          bst build gnome-build-meta.bst:gnomeos/live-image.bst
+          bst artifact checkout --hardlinks gnome-build-meta.bst:gnomeos/live-image.bst --directory iso
+          sudo chown -R "$(id -u):$(id -g)" iso
+
+      - name: Boot test
+        # Boots the ISO in QEMU and waits for the live user's niri session
+        # (.github/scripts/boot-test.py). Nothing is merged or published
+        # unless it passes.
+        run: |
+          if [ ! -w /dev/kvm ]; then
+            if [ "${RUNNER_ENVIRONMENT}" = self-hosted ]; then
+              echo "No access to /dev/kvm (is the runner user in the kvm group?)"; exit 1
+            fi
+            echo "::warning::No KVM on this runner; skipping the boot test"; exit 0
+          fi
+          .github/scripts/boot-test.py iso/disk.iso --out "${RUNNER_TEMP}/boot-test"
+
+      - name: Boot test logs
+        if: always() && hashFiles('iso/disk.iso') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-test
+          path: ${{ runner.temp }}/boot-test/
+          if-no-files-found: ignore
 
       - name: Merge into main
         # Only main publishes. An update branch that built is rebased onto
@@ -264,15 +291,6 @@ jobs:
           aws configure set default.s3.addressing_style path
           .github/scripts/publish-sysupdate.sh
           sudo rm -rf update-images
-
-      - name: Build installer ISO
-        if: inputs.iso
-        env:
-          BST_CONFIG: buildstream-nopush.conf
-        run: |
-          bst build gnome-build-meta.bst:gnomeos/live-image.bst
-          bst artifact checkout --hardlinks gnome-build-meta.bst:gnomeos/live-image.bst --directory iso
-          sudo chown -R "$(id -u):$(id -g)" iso
 
       - name: Publish installer ISO
         if: inputs.iso && github.ref == 'refs/heads/main'

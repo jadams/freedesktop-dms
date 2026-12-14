@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Boot an ISO in QEMU and check that it reaches a desktop session.
+
+    boot-test.py <iso> [--out DIR] [--timeout SECONDS] [--check SHELL]
+
+The kernel command line is in the signed UKI, so the test is injected through
+systemd credentials (SMBIOS type 11), which systemd imports at boot:
+
+- a unit, fdms-boot-test.service, pulled in by multi-user.target, that waits
+  for boot to finish and for --check to succeed (default: the live user's
+  niri session), then writes a report to the serial port and powers off
+- the script it runs
+
+The report (DIR/report.log, from a virtio-serial port) has the kernel, the
+image version, the system state, failed units and the boot's errors, and
+ends with "FDMS-BOOT-TEST: PASS" or "FAIL". DIR/serial.log is the console. When the VM does not get that far
+before --timeout, a screenshot is saved as DIR/screen.png.
+
+Exits 0 on PASS, 1 otherwise. Needs qemu-system-x86_64, OVMF (without Secure
+Boot: the UKI is signed with our own keys) and /dev/kvm.
+"""
+
+import argparse
+import base64
+import json
+import os
+import pathlib
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zlib
+
+OVMF_CODE = "/usr/share/OVMF/OVMF_CODE_4M.fd"
+OVMF_VARS = "/usr/share/OVMF/OVMF_VARS_4M.fd"
+MARKER = "FDMS-BOOT-TEST:"
+
+# The live ISO logs the passwordless "live" user straight into niri
+DEFAULT_CHECK = "pgrep -u live -x niri >/dev/null && systemctl --user -M live@ is-active graphical-session.target"
+
+UNIT = """\
+[Unit]
+Description=freedesktop-dms boot test
+After=multi-user.target graphical.target
+
+[Service]
+# not oneshot: that would make it part of the boot it waits for
+Type=exec
+ExecStart=/bin/bash /run/credentials/@system/fdms-boot-test.sh
+"""
+
+SCRIPT = """\
+#!/bin/bash
+# Run by fdms-boot-test.service in the VM. The report goes to a port of its
+# own; the serial console has systemd's messages.
+exec >/dev/virtio-ports/fdms.report 2>&1
+echo "{marker} started, kernel $(uname -r)"
+timeout {wait} systemctl is-system-running --wait >/dev/null
+state=$(systemctl is-system-running)
+result=FAIL
+for _ in $(seq 1 {tries}); do
+    if {check}; then result=PASS; break; fi
+    sleep 5
+done
+echo "== image"
+grep -E '^(PRETTY_NAME|IMAGE_VERSION)=' /usr/lib/os-release
+echo "== kernel: $(uname -r)"
+echo "== system state: ${{state}}"
+echo "== failed units"
+systemctl --failed --no-legend --plain
+echo "== check: {check_q}"
+echo "== errors in this boot"
+journalctl -b -p err -q --no-pager | tail -n 80
+if [ "${{result}}" = FAIL ]; then
+    echo "== journal (last 300 lines)"
+    journalctl -b -q --no-pager -o short-monotonic | tail -n 300
+fi
+echo "{marker} ${{result}}"
+sync
+systemctl poweroff
+"""
+
+
+def credential(name, text):
+    return ["-smbios", f"type=11,value=io.systemd.credential.binary:{name}={base64.b64encode(text.encode()).decode()}"]
+
+
+def write_png(ppm, png):
+    """QEMU's screendump writes PPM (P6); convert it without extra tools."""
+    data = ppm.read_bytes()
+    fields, pos = [], 0
+    while len(fields) < 4:  # magic, width, height, maxval
+        while data[pos:pos + 1].isspace():
+            pos += 1
+        end = pos
+        while not data[end:end + 1].isspace():
+            end += 1
+        fields.append(data[pos:end])
+        pos = end
+    width, height = int(fields[1]), int(fields[2])
+    pixels = data[pos + 1:]
+    raw = b"".join(b"\0" + pixels[y * width * 3:(y + 1) * width * 3] for y in range(height))
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+    png.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
+def qmp(path, *commands):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(str(path))
+        f = s.makefile("rw")
+        f.readline()  # greeting
+        for cmd in ({"execute": "qmp_capabilities"}, *commands):
+            f.write(json.dumps(cmd) + "\n")
+            f.flush()
+            while "return" not in (reply := json.loads(f.readline())) and "error" not in reply:
+                pass
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("iso")
+    ap.add_argument("--out", default="boot-test")
+    ap.add_argument("--timeout", type=int, default=900, help="seconds until the VM must have reported")
+    ap.add_argument("--check", default=DEFAULT_CHECK, help="shell condition, run in the VM, that must succeed")
+    ap.add_argument("--memory", default="6G")
+    args = ap.parse_args()
+
+    out = pathlib.Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    serial, report_log = out / "serial.log", out / "report.log"
+    serial.unlink(missing_ok=True)
+    report_log.unlink(missing_ok=True)
+    # leave a third of the time for the check after boot has finished
+    wait = args.timeout * 2 // 3
+    script = SCRIPT.format(marker=MARKER, wait=wait, tries=max(1, args.timeout // 3 // 5),
+                           check=args.check, check_q=args.check.replace("'", ""))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = pathlib.Path(tmp)
+        vars_ = tmp / "OVMF_VARS.fd"
+        vars_.write_bytes(pathlib.Path(OVMF_VARS).read_bytes())
+        qmp_sock = tmp / "qmp.sock"
+        cmd = [
+            "qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host",
+            "-m", args.memory, "-smp", "4", "-no-reboot",
+            "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
+            "-drive", f"if=pflash,format=raw,file={vars_}",
+            "-drive", f"file={args.iso},media=cdrom,readonly=on",
+            "-device", "virtio-vga", "-display", "none",
+            "-serial", f"file:{serial}",
+            "-device", "virtio-serial-pci",
+            "-chardev", f"file,id=report,path={report_log}",
+            "-device", "virtserialport,chardev=report,name=fdms.report",
+            "-qmp", f"unix:{qmp_sock},server=on,wait=off",
+            "-nic", "user,model=virtio-net-pci",
+            *credential("systemd.extra-unit.fdms-boot-test.service", UNIT),
+            *credential("systemd.unit-dropin.multi-user.target", "[Unit]\nWants=fdms-boot-test.service\n"),
+            *credential("fdms-boot-test.sh", script),
+        ]
+        start = time.monotonic()
+        vm = subprocess.Popen(cmd)
+        try:
+            vm.wait(timeout=args.timeout + 120)
+        except subprocess.TimeoutExpired:
+            print(f"No report after {args.timeout + 120} s; taking a screenshot", file=sys.stderr)
+            try:
+                qmp(qmp_sock, {"execute": "screendump", "arguments": {"filename": str(tmp / "screen.ppm")}})
+                write_png(tmp / "screen.ppm", out / "screen.png")
+            except (OSError, ValueError) as e:
+                print(f"Screenshot failed: {e}", file=sys.stderr)
+            vm.kill()
+            vm.wait()
+        elapsed = int(time.monotonic() - start)
+
+    report = report_log.read_text(errors="replace") if report_log.exists() else ""
+    print(report or "(the test unit never ran: no report; see serial.log)")
+    passed = f"{MARKER} PASS" in report
+    print(f"Boot test {'passed' if passed else 'FAILED'} after {elapsed} s")
+    sys.exit(0 if passed else 1)
+
+
+if __name__ == "__main__":
+    main()

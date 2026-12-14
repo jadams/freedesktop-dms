@@ -64,6 +64,16 @@ def function(pkgbuild, name):
     return m.group(0) if m else ""
 
 
+def add_note(text):
+    """Things a person has to do; they keep the update from being merged automatically."""
+    notes = os.environ.get("UPDATE_NOTES")
+    if notes:
+        with open(notes, "a") as f:
+            f.write(text + "\n")
+    else:
+        print(text, file=sys.stderr)
+
+
 def main():
     rev = sys.argv[1] if len(sys.argv) > 1 else "master"
     element = ELEMENT.read_text()
@@ -118,6 +128,8 @@ def main():
         patch = patch.replace(f"use driver {cur_nv}.", f"use driver {nv}.")
         PATCH.write_text(patch)
         changes.append(f"NVIDIA {cur_nv} → {nv}")
+        add_note(f"### NVIDIA {cur_nv} → {nv}\n\nThe boot test has no NVIDIA GPU, so it cannot check the new driver. "
+                 "Try it on NVIDIA hardware before merging.\n")
 
     if not changes:
         print("CachyOS kernel and NVIDIA driver are current", file=sys.stderr)
@@ -132,12 +144,7 @@ def main():
         note += difflib.unified_diff((old_prepare or "").splitlines(), new_prepare.splitlines(),
                                      f"{cur_commit}/PKGBUILD", f"{commit[:12]}/PKGBUILD", lineterm="")
         note += ["```", ""]
-        notes = os.environ.get("UPDATE_NOTES")
-        if notes:
-            with open(notes, "a") as f:
-                f.write("\n".join(note) + "\n")
-        else:
-            print("\n".join(note), file=sys.stderr)
+        add_note("\n".join(note) + "\n")
 
     print("linux-cachyos: " + ", ".join(changes))
 
