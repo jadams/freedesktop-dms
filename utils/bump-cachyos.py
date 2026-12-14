@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Move the CachyOS kernel and the NVIDIA driver to what linux-cachyos ships.
+"""Move the CachyOS kernel to what linux-cachyos ships.
 
     utils/bump-cachyos.py [linux-cachyos commit]   (default: master)
 
@@ -10,9 +10,10 @@ and updates, together:
   github.com/CachyOS/linux the PKGBUILD builds (_srcname) and its sha256, the
   localversion (pkgrel) and the commit noted for config-cachyos
 - files/fdms/kernel/config-cachyos: linux-cachyos/config at that commit
-- patches/gnome-build-meta/0004-*: the NVIDIA driver (_nv_ver), the version
-  CachyOS pairs with that kernel. Only the patch's added lines change, so it
-  keeps applying.
+
+The NVIDIA driver is not CachyOS's (_nv_ver) but gnome-build-meta's, whose
+open kernel modules are built against this kernel; it moves with the
+gnome-build-meta update. A kernel it cannot be built for fails the build.
 
 prepare() is not copied: cachyos-config.sh is a hand-made subset of it. If
 prepare() changed between the two commits, its diff is written to
@@ -35,7 +36,6 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ELEMENT = ROOT / "elements/fdms/kernel/linux-cachyos.bst"
 CONFIG = ROOT / "files/fdms/kernel/config-cachyos"
-PATCH = next((ROOT / "patches/gnome-build-meta").glob("0004-*.patch"))
 REPO = "https://github.com/CachyOS/linux-cachyos.git"
 
 
@@ -77,12 +77,10 @@ def add_note(text):
 def main():
     rev = sys.argv[1] if len(sys.argv) > 1 else "master"
     element = ELEMENT.read_text()
-    patch = PATCH.read_text()
 
     cur_src = re.search(r"releases/download/(cachyos-[^/]+)/", element).group(1)
     cur_rel = re.search(r'echo "-(\d+)" > localversion\.10-pkgrel', element).group(1)
     cur_commit = re.search(r"linux-cachyos/config at ([0-9a-f]+)", element).group(1)
-    cur_nv = re.search(r"^\+  url: nvidia:XFree86/Linux-x86_64/([^/]+)/", patch, re.M).group(1)
 
     with tempfile.TemporaryDirectory() as tmp:
         run("git", "clone", "-q", "--filter=blob:none", "--no-checkout", REPO, tmp)
@@ -99,7 +97,7 @@ def main():
         print("linux-cachyos master is on a release candidate; not following it", file=sys.stderr)
         return
     major, minor, tagrel = var(pkgbuild, "_major"), var(pkgbuild, "_minor"), var(pkgbuild, "_tagrel")
-    rel, nv = var(pkgbuild, "pkgrel"), var(pkgbuild, "_nv_ver")
+    rel = var(pkgbuild, "pkgrel")
     src = f"cachyos-{major}.{minor}-{tagrel}"
 
     changes = []
@@ -120,19 +118,8 @@ def main():
     if changes:
         element = element.replace(f"linux-cachyos/config at {cur_commit}", f"linux-cachyos/config at {commit[:12]}")
 
-    if nv != cur_nv:
-        run_url = f"https://us.download.nvidia.com/XFree86/Linux-x86_64/{nv}/NVIDIA-Linux-x86_64-{nv}.run"
-        patch = re.sub(r"^\+  url: nvidia:XFree86/Linux-x86_64/[^\n]+$",
-                       f"+  url: nvidia:XFree86/Linux-x86_64/{nv}/NVIDIA-Linux-x86_64-{nv}.run", patch, count=1, flags=re.M)
-        patch = re.sub(r"^(\+  url: nvidia:[^\n]+\n\+  ref: )[0-9a-f]{64}$", rf"\g<1>{sha256_of(run_url)}", patch, count=1, flags=re.M)
-        patch = patch.replace(f"use driver {cur_nv}.", f"use driver {nv}.")
-        PATCH.write_text(patch)
-        changes.append(f"NVIDIA {cur_nv} → {nv}")
-        add_note(f"### NVIDIA {cur_nv} → {nv}\n\nThe boot test has no NVIDIA GPU, so it cannot check the new driver. "
-                 "Try it on NVIDIA hardware before merging.\n")
-
     if not changes:
-        print("CachyOS kernel and NVIDIA driver are current", file=sys.stderr)
+        print("The CachyOS kernel is current", file=sys.stderr)
         return
     ELEMENT.write_text(element)
 

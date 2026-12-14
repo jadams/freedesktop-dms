@@ -145,12 +145,13 @@ up in this order:
    that list would turn it on and block module loading from `/usr`.
 
 The kernel is built with `LLVM=1`, so `gnomeos-deps/nvidia-drivers.bst`
-builds NVIDIA kernel-open with LLVM too. Its driver version is independent of
-the kernel again.
+builds NVIDIA kernel-open with LLVM too. The driver version is gnome-build-meta's
+(it moves with the gnome-build-meta update), built against this kernel; a
+CachyOS kernel it cannot be built for fails the kernel update's build, which
+then waits until gnome-build-meta's driver catches up.
 
 **Bumping:** `utils/bump-cachyos.py` (daily in CI) follows linux-cachyos'
-PKGBUILD: the release tarball, pkgrel, `config-cachyos` and the NVIDIA
-driver CachyOS pairs with that kernel (in patch 0004). `cachyos-config.sh` is
+PKGBUILD: the release tarball, pkgrel and `config-cachyos`. `cachyos-config.sh` is
 not generated; when `prepare()` changed, the pull request shows the diff to
 port by hand. The gnome-build-meta update refreshes `fdsdk-config.sh` and
 `config-utils.sh` from freedesktop-sdk.
@@ -320,7 +321,7 @@ person (in the pull request) is never merged automatically.
 | Group | When | What | Merged |
 |---|---|---|---|
 | `upstreams` | daily | the zirconium and dakota junctions to their newest commit, and `elements/fdms/desktop/niri.bst` regenerated from zirconium's | automatically |
-| `kernel` | daily | `utils/bump-cachyos.py`: CachyOS kernel, its config, the NVIDIA driver | automatically, unless the NVIDIA driver or `prepare()` changed |
+| `kernel` | daily | `utils/bump-cachyos.py`: CachyOS kernel and its config | automatically, unless `prepare()` changed |
 | `elements` | Mondays | `bst source track` of our own elements under `elements/fdms/` (the zirconium dotfiles, the cursor theme; except the ones below) | automatically |
 | `gnome-build-meta` | Mondays | `.github/scripts/update-gnome-build-meta.sh`: the junction (along `gnome-51`), the patches, freedesktop-sdk, the bst2 image | automatically, unless gnome-build-meta changed its package list (`gnomeos-deps/deps.bst`, which ours replaces: the pull request shows the diff to carry over) |
 | `sunshine` | Mondays | `utils/bump-sunshine.py` (stable releases only), and its libraries | automatically |
