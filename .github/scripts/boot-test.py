@@ -17,7 +17,7 @@ ends with "FDMS-BOOT-TEST: PASS" or "FAIL". DIR/serial.log is the console. When 
 before --timeout, a screenshot is saved as DIR/screen.png.
 
 Exits 0 on PASS, 1 otherwise. Needs qemu-system-x86_64, OVMF (without Secure
-Boot: the UKI is signed with our own keys) and /dev/kvm.
+Boot: the UKI is signed with our own keys; see OVMF_CODE below) and /dev/kvm.
 """
 
 import argparse
@@ -33,8 +33,10 @@ import tempfile
 import time
 import zlib
 
-OVMF_CODE = "/usr/share/OVMF/OVMF_CODE_4M.fd"
-OVMF_VARS = "/usr/share/OVMF/OVMF_VARS_4M.fd"
+# Ubuntu's (the CI runner); elsewhere set OVMF_CODE and OVMF_VARS, e.g. QEMU's
+# own /usr/share/qemu/edk2-x86_64-code.fd and edk2-i386-vars.fd
+OVMF_CODE = os.environ.get("OVMF_CODE", "/usr/share/OVMF/OVMF_CODE_4M.fd")
+OVMF_VARS = os.environ.get("OVMF_VARS", "/usr/share/OVMF/OVMF_VARS_4M.fd")
 MARKER = "FDMS-BOOT-TEST:"
 
 # The live ISO logs the passwordless "live" user straight into niri
