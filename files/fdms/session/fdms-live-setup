@@ -3,7 +3,10 @@
 set -eu
 
 if ! getent passwd live >/dev/null; then
-    useradd --create-home --comment "Live User" --groups wheel live
+    # A fixed ID below the range useradd gives regular accounts (1000+), like
+    # dakota's live user: the account the installer creates is then the
+    # first regular one, uid 1000, on the installed system.
+    useradd --uid 900 --create-home --comment "Live User" --groups wheel live
     passwd --delete live
     # Open the installer when the session starts: niri's own autostart, in
     # the local overrides its config.kdl (from /etc/skel) includes. Only
