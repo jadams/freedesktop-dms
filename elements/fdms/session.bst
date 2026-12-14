@@ -31,14 +31,15 @@ config:
     install -Dm0644 zirconium/mkosi.extra%{datadir}/greetd/greetd-spawn.pam_env.conf greetd.pam_env.conf -t "%{install-root}%{datadir}/greetd"
     install -Dm0644 zirconium/mkosi.extra%{datadir}/dms/cli-policy.json -t "%{install-root}%{datadir}/dms"
     # live ISO session (see fdms-live-setup.service)
-    install -Dm0755 fdms-live-setup fdms-greetd -t "%{install-root}%{libexecdir}"
+    install -Dm0755 fdms-live-setup -t "%{install-root}%{libexecdir}"
+    install -Dm0755 fdms-live-generator -t "%{install-root}%{indep-libdir}/systemd/system-generators"
+    install -Dm0644 greetd-live.toml -t "%{install-root}%{datadir}/fdms"
     install -Dm0644 fdms-live-setup.service -t "%{install-root}%{indep-libdir}/systemd/system"
     # live ISO: merge the snapd/NVIDIA extensions from the ISO (see fdms-live-extensions)
     install -Dm0755 fdms-live-extensions -t "%{install-root}%{libexecdir}"
     install -Dm0644 fdms-live-extensions.service -t "%{install-root}%{indep-libdir}/systemd/system"
     mkdir -p "%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants"
     ln -s ../fdms-live-extensions.service "%{install-root}%{indep-libdir}/systemd/system/multi-user.target.wants/fdms-live-extensions.service"
-    install -Dm0644 greetd-fdms-live.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/fdms-live.conf"
     # let niri fall back to software rendering inside VMs
     install -Dm0755 60-fdms-niri-vm.sh -t "%{install-root}%{indep-libdir}/systemd/user-environment-generators"
     # dsearch only for real users, not the greeter

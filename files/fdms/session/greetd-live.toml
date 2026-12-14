@@ -1,0 +1,16 @@
+# freedesktop-dms: greetd on the live ISO (see fdms-live-generator). The
+# live user, created by fdms-live-setup, is logged straight into niri; the
+# greeter only appears if that session ends.
+[general]
+service = "greetd-spawn"
+
+[terminal]
+vt = 1
+
+[initial_session]
+user = "live"
+command = "niri-session"
+
+[default_session]
+user = "greeter"
+command = "/usr/bin/dms-greeter --command niri"

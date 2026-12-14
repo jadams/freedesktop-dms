@@ -1,7 +1,0 @@
-#!/bin/sh
-# freedesktop-dms: use the live config written by fdms-live-setup when
-# booted from the live ISO, the normal /etc/greetd/config.toml otherwise.
-if [ -f /run/greetd/live.toml ]; then
-    exec /usr/bin/greetd --config /run/greetd/live.toml "$@"
-fi
-exec /usr/bin/greetd "$@"

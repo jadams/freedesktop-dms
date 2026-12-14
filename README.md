@@ -176,8 +176,10 @@ gnome-initial-setup. Here, `fdms-live-setup.service` (only on
 `root=live:gnomeos`) creates a passwordless `live` user (uid 900, in
 `wheel`) that exists only in `/run`: a JSON user record in `/run/userdb`
 (read through nss-systemd) and a home on a tmpfs at `/run/live-home`,
-started from `/etc/skel`. greetd (`/usr/libexec/fdms-greetd`) logs it
-straight into `niri-session`. Installed systems get the dms-greeter.
+started from `/etc/skel`. A systemd generator, `fdms-live-generator`, gives
+greetd the live config (`/usr/share/fdms/greetd-live.toml`) on that boot
+only, which logs it straight into `niri-session`. Installed systems run
+greetd as packaged, with the dms-greeter.
 
 The installer UI opens through niri's own autostart: `fdms-live-setup` gives
 the live user a `~/.config/niri/local.kdl` with `spawn-at-startup` for it

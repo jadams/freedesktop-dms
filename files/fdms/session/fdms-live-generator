@@ -1,0 +1,25 @@
+#!/bin/sh
+# freedesktop-dms: systemd generator (installed in system-generators).
+# On the live ISO (root=live:gnomeos), greetd logs the live user straight
+# into niri: run it with the live config and after fdms-live-setup.service,
+# which creates that user. On installed systems this does nothing and
+# greetd runs as packaged, with /etc/greetd/config.toml.
+set -eu
+normal_dir=$1
+
+live=false
+for arg in $(cat /proc/cmdline); do
+    [ "${arg}" = root=live:gnomeos ] && live=true
+done
+"${live}" || exit 0
+
+mkdir -p "${normal_dir}/greetd.service.d"
+cat >"${normal_dir}/greetd.service.d/fdms-live.conf" <<'CONF'
+[Unit]
+Wants=fdms-live-setup.service
+After=fdms-live-setup.service
+
+[Service]
+ExecStart=
+ExecStart=greetd --config /usr/share/fdms/greetd-live.toml
+CONF

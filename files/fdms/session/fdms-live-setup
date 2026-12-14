@@ -52,19 +52,3 @@ KDL
     chown -R "${uid}:${uid}" "${home}"
 fi
 
-mkdir -p /run/greetd
-cat >/run/greetd/live.toml <<TOML
-[general]
-service = "greetd-spawn"
-
-[terminal]
-vt = 1
-
-[initial_session]
-user = "live"
-command = "niri-session"
-
-[default_session]
-user = "greeter"
-command = "/usr/bin/dms-greeter --command niri"
-TOML
