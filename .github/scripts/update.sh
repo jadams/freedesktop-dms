@@ -38,7 +38,12 @@ upstreams)
         old=$(sed -n 's/^  ref: //p' "elements/${junction}.bst")
         bst source track "${junction}.bst"
         new=$(sed -n 's/^  ref: //p' "elements/${junction}.bst")
-        [ "${new}" != "${old}" ] || continue
+        # refs are a commit or, where the project has tags, git describe of it
+        old=${old##*-g} new=${new##*-g}
+        if [ "${new}" = "${old}" ]; then
+            git checkout -- "elements/${junction}.bst"
+            continue
+        fi
         paths=("elements/${junction}.bst")
         if [ "${junction}" = zirconium ]; then
             utils/sync-niri.py >/dev/null
