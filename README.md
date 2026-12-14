@@ -9,6 +9,9 @@ with its image-based design kept: immutable erofs `/usr` with dm-verity, A/B
 | GNOME Shell + GDM | [niri](https://github.com/YaLTeR/niri) + DankMaterialShell (packaged as `dux-shell`), greetd + `dms-greeter` |
 | freedesktop-sdk kernel | the **CachyOS kernel built from source** (`linux-cachyos`: EEVDF + CachyOS tweaks, Clang ThinLTO, x86-64-v3) |
 
+**To install it, see [INSTALL.md](INSTALL.md)**: download the ISO, write it to
+a USB stick, install, and optionally turn Secure Boot back on with our keys.
+
 Everything else in the boot chain is GNOME OS's: a signed UKI with signed
 PCR policies, modules signed with our own key, NVIDIA kernel-open built
 from the `.run`, and the apparmor/nvidia/live UKI addons.
