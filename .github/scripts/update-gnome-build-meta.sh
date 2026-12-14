@@ -1,0 +1,108 @@
+#!/bin/bash
+# The "gnome-build-meta" group of update.sh: move the gnome-build-meta junction
+# to the newest master, check that patches/gnome-build-meta/ still applies and
+# refresh it, and keep everything that must match gnome-build-meta in step:
+# the freedesktop-sdk junctions (utils/sync-junctions.py) and the bst2
+# container image of CI.
+#
+# When a patch no longer applies, nothing is committed: an issue names the
+# patch and the upstream commits that touched its files, and this exits 1.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+junction=elements/gnome-build-meta.bst
+patches=patches/gnome-build-meta
+url=https://gitlab.gnome.org/GNOME/gnome-build-meta.git
+
+old_ref=$(sed -n 's/^  ref: //p' "${junction}" | head -n1)
+old_sha=${old_ref##*-g}
+
+work=$(mktemp -d)
+trap 'rm -rf "${work}"' EXIT
+git clone -q --filter=blob:none "${url}" "${work}/gbm"
+gbm() { git -C "${work}/gbm" "$@"; }
+new_sha=$(gbm rev-parse origin/master)
+new_ref=$(gbm describe --tags --long --abbrev=40 "${new_sha}")
+if [ "${new_sha}" = "${old_sha}" ]; then
+    echo "gnome-build-meta is current (${old_ref})"
+    exit 0
+fi
+echo "gnome-build-meta: ${old_ref} → ${new_ref}"
+
+# Apply our patches to the new master, one at a time to know which one fails
+gbm -c advice.detachedHead=false checkout -q "${new_sha}"
+for p in "${patches}"/*.patch; do
+    if ! gbm -c user.name=update -c user.email=update@invalid am -q --3way "$(realpath "${p}")" 2>"${work}/am.log"; then
+        gbm am --abort || true
+        name=$(basename "${p}")
+        files=$(sed -n 's|^diff --git a/\(.*\) b/.*|\1|p' "${p}" | sort -u)
+        {
+            echo "\`${name}\` no longer applies to gnome-build-meta ${new_ref}"
+            echo "(was ${old_ref}). The update of the gnome-build-meta group waits for it."
+            echo
+            echo '```'
+            cat "${work}/am.log"
+            echo '```'
+            echo
+            echo "Upstream commits since our base that touch its files:"
+            echo
+            # shellcheck disable=SC2086
+            gbm log --format="- [%h](https://gitlab.gnome.org/GNOME/gnome-build-meta/-/commit/%H) %s" \
+                "${old_sha}..${new_sha}" -- ${files}
+            echo
+            echo "Rebase the patch (README.md, \"Patches\"), commit it, and the next run picks the update up."
+        } > "${work}/issue.md"
+        cat "${work}/issue.md"
+        if command -v gh >/dev/null && [ -n "${GH_TOKEN:-}" ]; then
+            title="gnome-build-meta: ${name%.patch} no longer applies"
+            issue=$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')
+            if [ -n "${issue}" ]; then
+                gh issue comment "${issue}" --body-file "${work}/issue.md"
+            else
+                gh issue create --title "${title}" --body-file "${work}/issue.md"
+            fi
+        fi
+        exit 1
+    fi
+done
+
+# Refresh the patches against the new base, so offsets do not pile up
+rm "${patches}"/*.patch
+gbm -c core.abbrev=9 format-patch -q --zero-commit --no-signature --numbered -o "$(realpath "${patches}")" "${new_sha}..HEAD"
+sed -i "s|^  ref: ${old_ref}\$|  ref: ${new_ref}|" "${junction}"
+git add "${junction}" "${patches}"
+git commit -q -m "gnome-build-meta: ${old_ref} → ${new_ref}" \
+    -m "$(gbm log --reverse --format='- %s' "${old_sha}..${new_sha}")"
+
+# What must move with it, from the new (unpatched) tree
+gbm -c advice.detachedHead=false checkout -q "${new_sha}"
+python3 utils/sync-junctions.py "${work}/gbm" >/dev/null
+if ! git diff --quiet -- elements/freedesktop-sdk.bst elements/freedesktop-sdk-extra.bst elements/plugins; then
+    from=$(git show HEAD:elements/freedesktop-sdk.bst | sed -n 's/^  ref: freedesktop-sdk-\(.*\)-[0-9]*-g.*/\1/p')
+    to=$(sed -n 's/^  ref: freedesktop-sdk-\(.*\)-[0-9]*-g.*/\1/p' elements/freedesktop-sdk.bst)
+    msg="freedesktop-sdk junctions: as in gnome-build-meta"
+    [ "${from}" != "${to}" ] && msg="freedesktop-sdk: ${from} → ${to} (as in gnome-build-meta)"
+    git diff --quiet -- elements/plugins || msg="${msg}; BuildStream plugins as in gnome-build-meta"
+    git add elements/plugins
+    git commit -q -m "${msg}" -- elements/freedesktop-sdk.bst elements/freedesktop-sdk-extra.bst elements/plugins
+fi
+
+# The kernel config scripts we copy from freedesktop-sdk (files/linux/)
+fdsdk_sha=$(sed -n 's/^  ref: .*-g\([0-9a-f]\{40\}\)$/\1/p' elements/freedesktop-sdk.bst)
+for f in fdsdk-config.sh config-utils.sh; do
+    curl -fsSL "https://gitlab.com/freedesktop-sdk/freedesktop-sdk/-/raw/${fdsdk_sha}/files/linux/${f}" \
+        -o "files/fdms/kernel/${f}"
+done
+if ! git diff --quiet -- files/fdms/kernel; then
+    git commit -q -m "linux-cachyos: freedesktop-sdk's kernel config scripts at ${fdsdk_sha:0:9}" -- files/fdms/kernel
+fi
+
+# The bst2 image of CI (.github/bst2-image): follow gnome-build-meta when it
+# moves its own. (Not in the workflow files: the update job's token may not
+# change those.)
+image_id() { gbm show "$1:.gitlab-ci.yml" | sed -n 's/^  DOCKER_IMAGE_ID: "\(.*\)"/\1/p'; }
+old_image=$(image_id "${old_sha}")
+new_image=$(image_id "${new_sha}")
+if [ -n "${new_image}" ] && [ "${old_image}" != "${new_image}" ]; then
+    sed -i "s|\(/bst2:\)[0-9a-f]*\$|\1${new_image}|" .github/bst2-image
+    git commit -q -m "CI: bst2 image ${new_image:0:12}, as in gnome-build-meta" -- .github/bst2-image
+fi

@@ -1,0 +1,8 @@
+# The versions of the GitHub Actions the workflows use. Everything else is
+# kept up to date by .github/workflows/update.yml.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

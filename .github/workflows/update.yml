@@ -1,0 +1,100 @@
+# freedesktop-dms: keep the pinned sources up to date (README.md, "Keeping up
+# to date"). Each group updates its pins on a fresh update/<group> branch from
+# main, one commit per change, opens or refreshes a pull request, and starts
+# build.yml on that branch. Low-risk groups are merged and published by that
+# build when it succeeds; the others wait for review.
+#
+# These jobs run on GitHub's runners and get no secrets: tracking only needs
+# the network, and the signing keys stay with build.yml.
+#
+# Needs "Allow GitHub Actions to create and approve pull requests" in the
+# repository's Actions settings.
+name: update
+
+on:
+  schedule:
+    - cron: '17 3 * * *'   # daily: kernel
+    - cron: '17 4 * * 1'   # Mondays: elements, gnome-build-meta, sunshine, releases
+    - cron: '17 5 1 * *'   # monthly: cuda, zirconium
+  workflow_dispatch:
+    inputs:
+      group:
+        description: Group to update
+        type: choice
+        options: [elements, gnome-build-meta, kernel, sunshine, releases, cuda, zirconium]
+
+concurrency:
+  group: update-${{ github.event.schedule || inputs.group }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  groups:
+    runs-on: ubuntu-24.04
+    outputs:
+      groups: ${{ steps.pick.outputs.groups }}
+    steps:
+      - id: pick
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          GROUP: ${{ inputs.group }}
+        run: |
+          case "${SCHEDULE}" in
+            '17 3 * * *') groups='["kernel"]' ;;
+            '17 4 * * 1') groups='["elements","gnome-build-meta","sunshine","releases"]' ;;
+            '17 5 1 * *') groups='["cuda","zirconium"]' ;;
+            *) groups="[\"${GROUP}\"]" ;;
+          esac
+          echo "groups=${groups}" >> "$GITHUB_OUTPUT"
+
+  update:
+    needs: groups
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write       # push update/<group>
+      pull-requests: write  # open the pull request
+      issues: write         # report what needs a person (patch conflicts, zirconium)
+      actions: write        # start build.yml on the branch
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.groups.outputs.groups) }}
+    env:
+      GROUP: ${{ matrix.group }}
+      BRANCH: update/${{ matrix.group }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "${BRANCH}"
+          echo "BST_IMAGE=$(cat .github/bst2-image)" >> "$GITHUB_ENV"
+          # what the scripts could not do; added to the pull request
+          echo "UPDATE_NOTES=${RUNNER_TEMP}/notes.md" >> "$GITHUB_ENV"
+          cat > "${RUNNER_TEMP}/bst" <<'EOF'
+          #!/bin/bash
+          exec docker run --rm --privileged --device /dev/fuse --network=host \
+            -v "${GITHUB_WORKSPACE}:/pwd" -w /pwd \
+            -v "${RUNNER_TEMP}/bst-cache:/root/.cache/buildstream:rw" \
+            "${BST_IMAGE}" bst --no-colors "$@"
+          EOF
+          chmod +x "${RUNNER_TEMP}/bst"
+          echo "${RUNNER_TEMP}" >> "$GITHUB_PATH"
+          # bst writes as root in the container
+          echo "UID_GID=$(id -u):$(id -g)" >> "$GITHUB_ENV"
+
+      - name: Update
+        run: |
+          .github/scripts/update.sh "${GROUP}"
+          sudo chown -R "${UID_GID}" .
+
+      - name: Pull request and build
+        run: .github/scripts/open-update-pr.sh

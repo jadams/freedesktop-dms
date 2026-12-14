@@ -44,14 +44,20 @@ and every difference from upstream is in one of four places.
 
 ### Updating gnome-build-meta
 
-1. Set `ref:` in `elements/gnome-build-meta.bst` to the new commit
-   (`git describe --tags --long --abbrev=40`), and the freedesktop-sdk refs
-   in `elements/freedesktop-sdk*.bst` to what that commit uses.
-2. `just bst show gnome-build-meta.bst:gnomeos/live-image.bst`: a patch that
-   no longer applies fails here, by name. Refresh it in a gnome-build-meta
-   checkout (`git am patches/gnome-build-meta/*.patch`, fix, `git
-   format-patch`).
-3. Compare `fdms/deps.bst` against the new `gnomeos-deps/deps.bst`.
+`.github/scripts/update-gnome-build-meta.sh` does it weekly (see "Keeping
+up to date"): the junction ref, the patches refreshed against the new base,
+`elements/freedesktop-sdk*.bst` and `elements/plugins/` regenerated from
+gnome-build-meta's (`utils/sync-junctions.py`), and the bst2 image of CI
+(`.github/bst2-image`). Two things stay manual:
+
+- **A patch that no longer applies.** The script opens an issue naming it.
+  Rebase it in a gnome-build-meta checkout at the new commit
+  (`git am --3way patches/gnome-build-meta/*.patch`, fix, `git am
+  --continue`, then `git format-patch --zero-commit --no-signature --numbered
+  -o patches/gnome-build-meta <new commit>..HEAD`) and commit it; the next run
+  takes the update.
+- **The package set.** Compare `fdms/deps.bst` against the new
+  `gnomeos-deps/deps.bst` when reviewing the pull request.
 
 ## Package set
 
@@ -113,10 +119,12 @@ The kernel is built with `LLVM=1`, so `gnomeos-deps/nvidia-drivers.bst`
 builds NVIDIA kernel-open with LLVM too. Its driver version is independent of
 the kernel again.
 
-**Bumping:** change the tarball URL and `ref` in `linux-cachyos.bst`, update
-`config-cachyos` from the same linux-cachyos commit, and check that
-`cachyos-config.sh` still matches the PKGBUILD's `prepare()`. When
-freedesktop-sdk is bumped, refresh the copied `fdsdk-config.sh`.
+**Bumping:** `utils/bump-cachyos.py` (daily in CI) follows linux-cachyos'
+PKGBUILD: the release tarball, pkgrel, `config-cachyos` and the NVIDIA
+driver CachyOS pairs with that kernel (in patch 0004). `cachyos-config.sh` is
+not generated; when `prepare()` changed, the pull request shows the diff to
+port by hand. The gnome-build-meta update refreshes `fdsdk-config.sh` and
+`config-utils.sh` from freedesktop-sdk.
 
 ## Initramfs differences
 
@@ -204,10 +212,11 @@ Sunshine is built entirely from source (`elements/fdms/sysext/sunshine/`):
 - `cuda.bst`: nvcc and the static CUDA runtime, from NVIDIA's
   per-component redistributable archives. Build-only.
 - The web UI's npm packages are `remote` sources, loaded into npm's cache
-  before `npm ci --offline`. After bumping Sunshine, regenerate them with
-  `utils/generate-sunshine-npm-sources.py <tag>`. Also update the
-  submodule refs (`git ls-tree <tag> third-party/`) and the build-deps
-  sources in `ffmpeg.bst`.
+  before `npm ci --offline`.
+- `utils/bump-sunshine.py [tag]` moves all of it to a Sunshine release
+  (default: the newest stable one): the submodule refs, the npm sources
+  (`utils/generate-sunshine-npm-sources.py`) and `ffmpeg.bst` (build-deps at
+  the commit Sunshine pins, its submodules and CPM packages).
 
 To add another extension, copy `gnomeos/coolercontrol/` in patch 0008. Its
 contents come from a stub stack in `gnomeos-deps/` that `elements/gnome-build-meta.bst`
@@ -254,12 +263,40 @@ because the ISO is signed with our own keys.
 
 ## Artifact cache
 
-Built artifacts are shared between CI and local builds through a private
-Buildbarn cache on Oracle Cloud (`utils/cache-server/`, client certificates
-only). `just bst` uses it when `~/.config/fdms-cache/client-local.crt` exists
-(`utils/buildstream-cache.conf`); CI uses it through the `FDMS_CACHE_CLIENT`
-secret. With the cache, a push only rebuilds what changed, which keeps CI
-within GitHub's 6-hour job limit.
+Built artifacts are shared through a private Buildbarn cache
+(`utils/cache-server/`, client certificates only). CI runs on a self-hosted
+runner (label `fdms`) on the same machine as the cache and reaches it at
+`localhost` through the `FDMS_CACHE_CLIENT` secret. `just bst` uses a cache
+when `~/.config/fdms-cache/client-local.crt` exists
+(`utils/buildstream-cache.conf`). Each CI run builds only the dependencies
+the cache does not have yet.
+
+## Keeping up to date
+
+`.github/workflows/update.yml` keeps every pinned source current, in groups.
+Each group updates its pins on a fresh `update/<group>` branch, one commit
+per change, opens (or refreshes) a pull request and starts `build.yml` on
+that branch. Branch builds never publish. For the low-risk groups, a build
+that succeeds merges the branch into `main` (rebasing it if `main` moved)
+and starts the build of `main` that publishes; the others wait for review,
+and merging them publishes as usual. A group whose scripts left notes for a
+person (in the pull request) is never merged automatically.
+
+| Group | When | What | Merged |
+|---|---|---|---|
+| `kernel` | daily | `utils/bump-cachyos.py`: CachyOS kernel, its config, the NVIDIA driver | by hand |
+| `elements` | Mondays | `bst source track` of the elements under `elements/fdms/` (except the ones below), including their Cargo, Go and submodule pins | automatically |
+| `gnome-build-meta` | Mondays | `.github/scripts/update-gnome-build-meta.sh`: the junction, the patches, freedesktop-sdk, BuildStream plugins, the bst2 image | by hand |
+| `sunshine` | Mondays | `utils/bump-sunshine.py` (stable releases only), and its libraries | automatically |
+| `releases` | Mondays | `utils/bump-release.py`: CoolerControl, Maple Mono, Ghostty (with its Zig dependencies and Zig, `utils/generate-ghostty-sources.py`) | automatically |
+| `cuda` | monthly | `utils/bump-release.py cuda`: the newest CUDA 13.x | automatically |
+| `zirconium` | monthly | `.github/scripts/report-upstreams.sh`: an issue listing what zirconium-hawaii and dakota changed in elements we ported from them | (report only) |
+
+Run a group by hand from the Actions tab (`update`, "Run workflow"), or
+locally with `.github/scripts/update.sh <group>` (with `bst` on `PATH`).
+Dependabot updates the Actions the workflows use. The update jobs run on
+GitHub's runners without secrets; they need "Allow GitHub Actions to create
+and approve pull requests" in the repository's Actions settings.
 
 ## Updates
 
