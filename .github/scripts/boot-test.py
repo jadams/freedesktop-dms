@@ -31,6 +31,7 @@ import base64
 import json
 import os
 import pathlib
+import re
 import socket
 import struct
 import subprocess
@@ -140,6 +141,9 @@ def main():
     ap.add_argument("--disk", help="virtio disk image (created sparse, 64G, when missing)")
     ap.add_argument("--tpm", action="store_true", help="software TPM 2.0, state in DIR/tpm")
     ap.add_argument("--vars", help="UEFI variable store to keep (copied from OVMF_VARS when missing)")
+    ap.add_argument("--secure-firmware", action="store_true",
+                    help="firmware with Secure Boot support (SMM; OVMF_CODE must be a secure build); "
+                         "a fresh --vars is in Setup Mode")
     ap.add_argument("--usb", action="store_true",
                     help="attach the ISO as a USB stick (as on real hardware) instead of a CD-ROM")
     ap.add_argument("--credential", action="append", default=[], metavar="NAME=VALUE",
@@ -154,7 +158,7 @@ def main():
     # leave a third of the time for the check after boot has finished
     wait = args.timeout * 2 // 3
     script = SCRIPT.format(marker=MARKER, wait=wait, tries=max(1, args.timeout // 3 // 5),
-                           check=args.check, check_q=args.check.replace("'", ""))
+                           check=args.check, check_q=re.sub(r"[\\'\"$`]", "", args.check))
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
@@ -189,7 +193,9 @@ def main():
             extra += ["-chardev", f"socket,id=chrtpm,path={sock}",
                       "-tpmdev", "emulator,id=tpm0,chardev=chrtpm", "-device", "tpm-crb,tpmdev=tpm0"]
         cmd = [
-            "qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host",
+            "qemu-system-x86_64", "-enable-kvm", "-machine", "q35,smm=on" if args.secure_firmware else "q35",
+            *(["-global", "driver=cfi.pflash01,property=secure,value=on"] if args.secure_firmware else []),
+            "-cpu", "host",
             "-m", args.memory, "-smp", "4", "-no-reboot",
             "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
             "-drive", f"if=pflash,format=raw,file={vars_}",
