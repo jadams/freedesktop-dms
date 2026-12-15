@@ -1,0 +1,313 @@
+#!/usr/bin/python3
+# freedesktop-dms: the keyring's password prompt without GNOME Shell.
+#
+# oo7-daemon (and gnome-keyring) ask org.gnome.keyring.SystemPrompter on the
+# session bus to show their unlock, create and change-password dialogs. GNOME
+# Shell owns that name on GNOME; on niri nothing did, so callers waited
+# forever. This is a small GTK 4 implementation of the same protocol (gcr's
+# org.gnome.keyring.internal.Prompter, see gcr/gcr-system-prompter.c), using
+# gcr's Gcr.SecretExchange so the password never crosses D-Bus in the clear.
+# D-Bus starts it on demand and it quits once it has been idle for a while.
+import sys
+
+import gi
+
+gi.require_version("Gcr", "4")
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gcr, Gio, GLib, Gtk  # noqa: E402
+
+BUS_NAME = "org.gnome.keyring.SystemPrompter"
+OBJECT_PATH = "/org/gnome/keyring/Prompter"
+CALLBACK_IFACE = "org.gnome.keyring.internal.Prompter.Callback"
+IDLE_TIMEOUT_S = 30
+
+INTROSPECTION = """
+<node>
+  <interface name="org.gnome.keyring.internal.Prompter">
+    <method name="BeginPrompting">
+      <arg type="o" name="callback" direction="in"/>
+    </method>
+    <method name="PerformPrompt">
+      <arg type="o" name="callback" direction="in"/>
+      <arg type="s" name="type" direction="in"/>
+      <arg type="a{sv}" name="properties" direction="in"/>
+      <arg type="s" name="exchange" direction="in"/>
+    </method>
+    <method name="StopPrompting">
+      <arg type="o" name="callback" direction="in"/>
+    </method>
+  </interface>
+</node>
+"""
+
+# Gcr.Prompt properties and their D-Bus types
+PROPERTY_TYPES = {
+    "title": "s", "message": "s", "description": "s", "warning": "s",
+    "password-new": "b", "password-strength": "i", "choice-label": "s",
+    "choice-chosen": "b", "caller-window": "s", "continue-label": "s",
+    "cancel-label": "s",
+}
+
+
+def unwrap(value):
+    # Callers wrap each value once more (a{sv} of variants)
+    while isinstance(value, GLib.Variant):
+        value = value.unpack()
+    return value
+
+
+class Dialog:
+    """One prompt window: a password (or confirm) dialog."""
+
+    def __init__(self, props, want_password, on_done):
+        self.on_done = on_done
+        self.done = False
+        get = props.get
+        self.win = Gtk.Window(title=get("title") or "Keyring", modal=True,
+                              resizable=False, default_width=380)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                      margin_top=18, margin_bottom=18,
+                      margin_start=18, margin_end=18)
+        self.win.set_child(box)
+
+        if get("message"):
+            label = Gtk.Label(label=get("message"), xalign=0, wrap=True)
+            label.add_css_class("title-3")
+            box.append(label)
+        if get("description"):
+            box.append(Gtk.Label(label=get("description"), xalign=0,
+                                 wrap=True))
+
+        self.entry = self.confirm = None
+        if want_password:
+            self.entry = Gtk.PasswordEntry(show_peek_icon=True,
+                                           placeholder_text="Password")
+            self.entry.connect("activate", self._continue)
+            box.append(self.entry)
+            if get("password-new"):
+                self.confirm = Gtk.PasswordEntry(
+                    show_peek_icon=True, placeholder_text="Confirm password")
+                self.confirm.connect("activate", self._continue)
+                box.append(self.confirm)
+
+        self.warning = Gtk.Label(label=get("warning") or "", xalign=0,
+                                 wrap=True, visible=bool(get("warning")))
+        self.warning.add_css_class("error")
+        box.append(self.warning)
+
+        self.check = None
+        if get("choice-label"):
+            self.check = Gtk.CheckButton(label=get("choice-label"),
+                                         active=bool(get("choice-chosen")))
+            box.append(self.check)
+
+        buttons = Gtk.Box(spacing=6, halign=Gtk.Align.END)
+        cancel = Gtk.Button(label=get("cancel-label") or "Cancel")
+        ok = Gtk.Button(label=get("continue-label") or "Continue")
+        ok.add_css_class("suggested-action")
+        cancel.connect("clicked", lambda *_: self.finish(False))
+        ok.connect("clicked", self._continue)
+        buttons.append(cancel)
+        buttons.append(ok)
+        box.append(buttons)
+
+        self.win.connect("close-request",
+                         lambda *_: (self.finish(False), True)[1])
+        self.win.present()
+        if self.entry:
+            self.entry.grab_focus()
+
+    def _continue(self, *_):
+        if self.confirm is not None and \
+                self.entry.get_text() != self.confirm.get_text():
+            self.warning.set_label("The passwords do not match.")
+            self.warning.set_visible(True)
+            return
+        self.finish(True)
+
+    def finish(self, ok):
+        if self.done:
+            return
+        self.done = True
+        password = self.entry.get_text() if ok and self.entry else None
+        chosen = self.check.get_active() if self.check else None
+        self.close()
+        self.on_done(ok, password, chosen)
+
+    def close(self):
+        self.done = True
+        if self.win is not None:
+            self.win.destroy()
+            self.win = None
+
+
+class Active:
+    """A caller's prompt session, between BeginPrompting and StopPrompting."""
+
+    def __init__(self, sender, path):
+        self.sender = sender
+        self.path = path
+        self.exchange = Gcr.SecretExchange.new(None)
+        self.received = False
+        self.dialog = None
+        self.props = {}
+
+
+class Prompter:
+    def __init__(self, app):
+        self.app = app
+        self.conn = None
+        self.active = None          # one prompt at a time, like GNOME Shell
+        self.waiting = []           # (sender, path)
+        self.watches = {}           # sender -> watch id
+        self.idle = None
+
+    # --- bus ----------------------------------------------------------------
+    def register(self, conn):
+        self.conn = conn
+        node = Gio.DBusNodeInfo.new_for_xml(INTROSPECTION)
+        conn.register_object(OBJECT_PATH, node.interfaces[0],
+                             self._on_call, None, None)
+        self._arm_idle()
+
+    def _on_call(self, conn, sender, path, iface, method, params, invocation):
+        args = params.unpack()
+        try:
+            if method == "BeginPrompting":
+                self._begin(sender, args[0])
+            elif method == "PerformPrompt":
+                self._perform(sender, *args)
+            elif method == "StopPrompting":
+                self._stop(sender, args[0], send_done=True)
+        except GLib.Error as e:
+            invocation.return_gerror(e)
+            return
+        except ValueError as e:
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.Failed",
+                                         str(e))
+            return
+        invocation.return_value(None)
+        self._arm_idle()
+
+    def _call_callback(self, active, method, params):
+        self.conn.call(active.sender, active.path, CALLBACK_IFACE, method,
+                       params, None, Gio.DBusCallFlags.NO_AUTO_START, -1,
+                       None, None)
+
+    # --- protocol -----------------------------------------------------------
+    def _begin(self, sender, path):
+        if (sender, path) in self.waiting or (
+                self.active and (self.active.sender, self.active.path)
+                == (sender, path)):
+            raise ValueError("Already begun prompting for this callback")
+        if sender not in self.watches:
+            self.watches[sender] = Gio.bus_watch_name_on_connection(
+                self.conn, sender, Gio.BusNameWatcherFlags.NONE,
+                None, self._on_vanished)
+        self.waiting.append((sender, path))
+        GLib.idle_add(self._next)
+
+    def _next(self):
+        if self.active is None and self.waiting:
+            self.active = Active(*self.waiting.pop(0))
+            self._ready("")
+        return GLib.SOURCE_REMOVE
+
+    def _ready(self, reply, password=None):
+        active = self.active
+        if not active.received:
+            sent = active.exchange.begin()
+        else:
+            sent = active.exchange.send(password, -1)
+        props = {k: GLib.Variant("v", GLib.Variant(PROPERTY_TYPES[k], v))
+                 for k, v in active.props.items() if k in PROPERTY_TYPES}
+        self._call_callback(active, "PromptReady",
+                            GLib.Variant("(sa{sv}s)", (reply, props, sent)))
+
+    def _perform(self, sender, path, kind, props, exchange):
+        active = self.active
+        if active is None or (active.sender, active.path) != (sender, path):
+            raise ValueError("Not begun prompting for this callback")
+        if active.dialog is not None and not active.dialog.done:
+            raise ValueError("Already performing a prompt for this callback")
+        if kind not in ("password", "confirm"):
+            raise ValueError("Invalid type argument")
+        for key, value in props.items():
+            active.props[key] = unwrap(value)
+        if not active.exchange.receive(exchange):
+            raise ValueError("Invalid secret exchange received")
+        active.received = True
+
+        def done(ok, password, chosen):
+            if self.active is not active:
+                return
+            if chosen is not None:
+                active.props["choice-chosen"] = chosen
+            if kind == "password":
+                self._ready("yes" if ok else "no", password if ok else None)
+            else:
+                self._ready("yes" if ok else "no")
+
+        active.dialog = Dialog(active.props, kind == "password", done)
+
+    def _stop(self, sender, path, send_done):
+        if self.active and (self.active.sender, self.active.path) == \
+                (sender, path):
+            active, self.active = self.active, None
+            if active.dialog:
+                active.dialog.close()
+            if send_done:
+                self._call_callback(active, "PromptDone", None)
+        elif (sender, path) in self.waiting:
+            self.waiting.remove((sender, path))
+        GLib.idle_add(self._next)
+
+    def _on_vanished(self, conn, sender):
+        watch = self.watches.pop(sender, None)
+        if watch:
+            Gio.bus_unwatch_name(watch)
+        self.waiting = [w for w in self.waiting if w[0] != sender]
+        if self.active and self.active.sender == sender:
+            self._stop(sender, self.active.path, send_done=False)
+
+    # --- lifetime -----------------------------------------------------------
+    def _arm_idle(self):
+        if self.idle:
+            GLib.source_remove(self.idle)
+        self.idle = GLib.timeout_add_seconds(IDLE_TIMEOUT_S, self._on_idle)
+
+    def _on_idle(self):
+        self.idle = None
+        if self.active or self.waiting:
+            self._arm_idle()
+        else:
+            self.app.quit()
+        return GLib.SOURCE_REMOVE
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.prompter = Prompter(self)
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        self.hold()
+        Gio.bus_own_name(Gio.BusType.SESSION, BUS_NAME,
+                         Gio.BusNameOwnerFlags.NONE,
+                         self._on_bus, None, self._on_lost)
+
+    def do_activate(self):
+        pass
+
+    def _on_bus(self, conn, _name):
+        self.prompter.register(conn)
+
+    def _on_lost(self, *_):
+        print(f"fdms-keyring-prompter: could not own {BUS_NAME}",
+              file=sys.stderr)
+        self.quit()
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv[:1]))

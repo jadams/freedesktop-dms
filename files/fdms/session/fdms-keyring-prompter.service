@@ -1,0 +1,11 @@
+# freedesktop-dms: the keyring's password prompt (see fdms-keyring-prompter);
+# started by D-Bus when oo7-daemon needs to ask for a password.
+[Unit]
+Description=Keyring password prompt
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.gnome.keyring.SystemPrompter
+ExecStart=/usr/libexec/fdms-keyring-prompter

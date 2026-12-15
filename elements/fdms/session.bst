@@ -18,6 +18,10 @@ build-depends:
 
 runtime-depends:
 - zirconium.bst:core/greetd.bst
+# fdms-keyring-prompter
+- gnome-build-meta.bst:sdk/gcr.bst
+- gnome-build-meta.bst:sdk/gtk.bst
+- gnome-build-meta.bst:sdk/pygobject.bst
 - zirconium.bst:desktop/dux-greeter.bst
 
 variables:
@@ -45,5 +49,9 @@ config:
     install -Dm0644 oo7-daemon-fdms.conf "%{install-root}%{indep-libdir}/systemd/user/oo7-daemon.service.d/fdms.conf"
     install -d "%{install-root}%{indep-libdir}/systemd/user/default.target.wants"
     ln -s ../oo7-daemon.service "%{install-root}%{indep-libdir}/systemd/user/default.target.wants/oo7-daemon.service"
+    # the keyring's password prompt, which GNOME Shell provides on GNOME
+    install -Dm0755 fdms-keyring-prompter -t "%{install-root}%{libexecdir}"
+    install -Dm0644 org.gnome.keyring.SystemPrompter.service -t "%{install-root}%{datadir}/dbus-1/services"
+    install -Dm0644 fdms-keyring-prompter.service -t "%{install-root}%{indep-libdir}/systemd/user"
     # default terminal for xdg-terminal-exec (niri's Mod+T, Nautilus, DMS)
     install -Dm0644 xdg-terminals.list -t "%{install-root}%{datadir}/xdg-terminal-exec"
