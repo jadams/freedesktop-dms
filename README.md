@@ -318,6 +318,12 @@ runner (label `fdms`) on the same machine as the cache and reaches it at
 `localhost` through the `FDMS_CACHE_CLIENT` secret. Each CI run builds only
 the dependencies the cache does not have yet.
 
+The runner runs as its own unprivileged user, `runner` (no sudo, no docker or
+lxd group), and builds in rootless podman, so nothing a job runs is root on
+the machine and everything it writes stays the runner's. Its build cache is
+`~runner/.cache/buildstream`; for the boot test it has `/dev/kvm` through an
+ACL (`/etc/udev/rules.d/90-runner-kvm.rules`).
+
 Local builds share it through an SSH tunnel: put the SSH destination in
 `~/.config/fdms-cache/ssh-target` (e.g. `-J jumphost user@cache-host`) and
 keep `just cache-tunnel` running. `just bst` then uses the cache
