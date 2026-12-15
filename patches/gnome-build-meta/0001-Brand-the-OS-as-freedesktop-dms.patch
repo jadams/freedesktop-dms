@@ -8,7 +8,7 @@ os-name) and use them everywhere the identity reaches the system:
 os-release, sysext/confext extension-release IDs, the shim/EFI directory,
 the dm-verity keyring path, the fwupd EFI directory and the ISO volume
 label and publisher. The usr partitions are labelled fdms_usr_* instead of
-gnomeos_usr_*.
+gnomeos_usr_*. os-release's LOGO names our logo icon (fdms/branding.bst).
 
 Element and file names (gnomeos/*, gnomeos.* kernel arguments) are kept
 to keep this patch small.
@@ -27,7 +27,7 @@ to keep this patch small.
  files/gnomeos/live/rules.d/90-gnomeos-iso.rules      |  2 +-
  files/gnomeos/live/rules.d/90-gnomeos-pab.rules      |  4 ++--
  files/os-release/meson.build                         |  8 ++++----
- files/os-release/os-release.sysupdate.in             |  8 +++-----
+ files/os-release/os-release.sysupdate.in             |  9 ++++-----
  files/secure-repart-config/iso/20-usr-verity.conf    |  2 +-
  files/secure-repart-config/iso/21-usr.conf           |  2 +-
  files/secure-repart-config/main/20-usr-verity-A.conf |  2 +-
@@ -37,7 +37,7 @@ to keep this patch small.
  files/secure-repart-config/mini/10-usr.conf          |  2 +-
  files/secure-repart-config/mini/20-usr-verity.conf   |  2 +-
  project.conf                                         |  8 ++++++--
- 24 files changed, 43 insertions(+), 41 deletions(-)
+ 24 files changed, 44 insertions(+), 41 deletions(-)
 
 diff --git a/elements/core-deps/fwupd.bst b/elements/core-deps/fwupd.bst
 index d42ab1e1d..9e1aaefc2 100644
@@ -287,10 +287,10 @@ index d31d1bf7d..e0a052017 100644
  
      configure_file(
 diff --git a/files/os-release/os-release.sysupdate.in b/files/os-release/os-release.sysupdate.in
-index 6a8cfab0d..58f92a224 100644
+index 6a8cfab0d..6d9302923 100644
 --- a/files/os-release/os-release.sysupdate.in
 +++ b/files/os-release/os-release.sysupdate.in
-@@ -1,18 +1,16 @@
+@@ -1,18 +1,17 @@
 -NAME="GNOME OS"
 +NAME="freedesktop-dms"
  VERSION="@SDK_BRANCH@"
@@ -301,6 +301,7 @@ index 6a8cfab0d..58f92a224 100644
  PRETTY_NAME="@FULL_NAME@ @SDK_BRANCH@"
 -BUG_REPORT_URL="https://gitlab.gnome.org/GNOME/gnome-build-meta/-/issues/new"
 -HOME_URL="https://www.gnome.org/"
++LOGO="freedesktop-dms"
  VARIANT="@VARIANT@ (sysupdate)"
  VARIANT_ID="su-@VARIANT_ID@"
  IMAGE_VERSION="@IMAGE_VERSION@"
