@@ -250,7 +250,8 @@ same as writing `[Feature]` `Enabled=true` to
 or right away with `sudo systemctl start coolercontrold`.
 Sunshine opens network ports, so it does not start on its own: enable it
 per user with
-`systemctl --user enable --now app-dev.lizardbyte.app.Sunshine.service`.
+`systemctl --user enable --now sunshine.service` (an alias of
+`app-dev.lizardbyte.app.Sunshine.service`).
 
 Sunshine is built entirely from source (`elements/fdms/sysext/sunshine/`):
 

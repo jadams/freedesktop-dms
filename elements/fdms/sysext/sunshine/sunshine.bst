@@ -82,6 +82,18 @@ config:
   install-commands:
   - '%{make-install}'
   - |
+    # Sunshine only installs its user unit and modules-load.d file when
+    # CMake finds systemd through pkg-config, and skips them silently
+    # otherwise. Install them here regardless, and give the unit the
+    # sunshine.service name (upstream's Alias= only exists once enabled).
+    userunitdir="%{install-root}%{indep-libdir}/systemd/user"
+    unit=app-dev.lizardbyte.app.Sunshine.service
+    install -Dm644 -t "${userunitdir}" "%{build-dir}/${unit}"
+    install -Dm644 -t "%{install-root}%{indep-libdir}/modules-load.d" \
+      src_assets/linux/misc/60-sunshine.conf
+    ln -sfn "${unit}" "${userunitdir}/sunshine.service"
+    grep -qx 'ExecStart=%{bindir}/sunshine' "${userunitdir}/${unit}"
+  - |
     # Build-only: keep the npm packages' and object files' licenses out of
     # the license collection below; the web UI bundle is already installed
     rm -rf node_modules .npm npm-cache "%{build-dir}"
