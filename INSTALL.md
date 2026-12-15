@@ -93,10 +93,12 @@ The live session starts by itself, and the installer opens.
 ## 4. Install
 
 1. Pick the disk to install to. **Everything on it is erased.**
-2. Create your account: full name, user name and password, and pick the
-   system's language and time zone (the time zone follows the language's
-   country until you change it). Change them later with `sudo localectl
-   set-locale LANG=…` and `sudo timedatectl set-timezone …`.
+2. Pick the system's language, keyboard layout and time zone (the layout
+   and time zone follow the language's country until you change them; the
+   layout applies right away, so type your password with it), then create
+   your account: full name, user name and password. Change them later with
+   `sudo localectl set-locale LANG=…`, `sudo localectl set-x11-keymap …`
+   and `sudo timedatectl set-timezone …`.
 3. If the PC has a TPM 2.0, the installer shows a **recovery key**. Write it
    down and keep it somewhere safe: it unlocks the disk if the TPM ever
    refuses to (for example after a firmware update or a changed firmware

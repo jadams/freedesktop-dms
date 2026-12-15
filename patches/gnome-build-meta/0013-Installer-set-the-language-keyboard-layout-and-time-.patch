@@ -1,28 +1,36 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 13:50:45 +0000
-Subject: [PATCH 13/13] Installer: set the system language and time zone
+Subject: [PATCH 13/13] Installer: set the language, keyboard layout and time zone
 
-GNOME OS leaves the language and time zone to gnome-initial-setup, which
-is not part of freedesktop-dms, so installed systems had no
-/etc/locale.conf (so C.UTF-8) and no /etc/localtime (so UTC).
+GNOME OS leaves these to gnome-initial-setup, which is not part of
+freedesktop-dms, so installed systems had no /etc/locale.conf (so
+C.UTF-8), no /etc/localtime (so UTC) and no keyboard configuration (so
+the us layout).
 
-Add a language row and a time zone row to the account page. The
-languages are the UTF-8 locales in /usr/lib/locale, named from their
-LC_IDENTIFICATION; the time zones come from tzdata's zone tables. The
-time zone follows the language's country until it is picked by hand.
+Add language, keyboard layout and time zone rows to the account page.
+The languages are the UTF-8 locales in /usr/lib/locale, named from their
+LC_IDENTIFICATION; the layouts come from xkeyboard-config's evdev.xml;
+the time zones from tzdata's zone tables. The layout and time zone
+follow the language's country until they are picked by hand. A picked
+layout is applied to the live session through systemd-localed right
+away (the polkit rule now allows that for the live user), so the
+password is typed with it.
 
-A new D-Bus method, InstallWithSettings, carries them to the daemon,
-which checks both exist and writes /etc/locale.conf and /etc/localtime
-on the installed root after creating the user.
+A new D-Bus method, InstallWithSettings, carries the choices to the
+daemon, which checks they exist and, after creating the user, writes
+/etc/locale.conf, /etc/localtime, /etc/X11/xorg.conf.d/00-keyboard.conf
+(niri reads the layout from systemd-localed) and the matching console
+KEYMAP in /etc/vconsole.conf (from systemd's kbd-model-map).
 ---
- .../live/proto-installer/account-page.ui      |  18 +-
- .../live/proto-installer/daemon/main.rs       | 105 ++++++++--
- .../gnomeos/live/proto-installer/installer.py | 186 +++++++++++++++++-
- 3 files changed, 288 insertions(+), 21 deletions(-)
+ .../live/proto-installer/account-page.ui      |  24 +-
+ .../live/proto-installer/daemon/main.rs       | 172 ++++++++++-
+ .../gnomeos/live/proto-installer/installer.py | 282 +++++++++++++++++-
+ .../org.gnome.Installer1.rules                |   6 +-
+ 4 files changed, 462 insertions(+), 22 deletions(-)
 
 diff --git a/files/gnomeos/live/proto-installer/account-page.ui b/files/gnomeos/live/proto-installer/account-page.ui
-index d0c7eb1a9..bfb9fcd06 100644
+index d0c7eb1a9..9f85e0bbf 100644
 --- a/files/gnomeos/live/proto-installer/account-page.ui
 +++ b/files/gnomeos/live/proto-installer/account-page.ui
 @@ -10,7 +10,7 @@
@@ -30,19 +38,25 @@ index d0c7eb1a9..bfb9fcd06 100644
          <property name="icon-name">avatar-default-symbolic</property>
          <property name="title" translatable="yes">Create your account</property>
 -        <property name="description" translatable="yes">This account can administer the installed system.</property>
-+        <property name="description" translatable="yes">This account can administer the installed system. The language and time zone apply to the whole system.</property>
++        <property name="description" translatable="yes">This account can administer the installed system. The language, keyboard layout and time zone apply to the whole system.</property>
          <property name="child">
            <object class="AdwClamp">
              <property name="maximum-size">400</property>
-@@ -42,6 +42,22 @@
-                     </child>
-                   </object>
-                 </child>
+@@ -18,6 +18,28 @@
+               <object class="GtkBox">
+                 <property name="orientation">vertical</property>
+                 <property name="spacing">18</property>
 +                <child>
 +                  <object class="AdwPreferencesGroup">
 +                    <child>
 +                      <object class="AdwComboRow" id="LanguageRow">
 +                        <property name="title" translatable="yes">Language and formats</property>
++                        <property name="enable-search">True</property>
++                      </object>
++                    </child>
++                    <child>
++                      <object class="AdwComboRow" id="KeyboardRow">
++                        <property name="title" translatable="yes">Keyboard layout</property>
 +                        <property name="enable-search">True</property>
 +                      </object>
 +                    </child>
@@ -55,10 +69,10 @@ index d0c7eb1a9..bfb9fcd06 100644
 +                  </object>
 +                </child>
                  <child>
-                   <object class="GtkLabel" id="ErrorLabel">
-                     <property name="wrap">True</property>
+                   <object class="AdwPreferencesGroup">
+                     <child>
 diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
-index 6b80d8e45..c49afe002 100644
+index 6b80d8e45..58bc9192b 100644
 --- a/files/gnomeos/live/proto-installer/daemon/main.rs
 +++ b/files/gnomeos/live/proto-installer/daemon/main.rs
 @@ -173,9 +173,9 @@ impl std::fmt::Display for InstallerError {
@@ -91,17 +105,24 @@ index 6b80d8e45..c49afe002 100644
       }
      Ok(())
  }
-@@ -750,11 +752,60 @@ async fn create_user(account : &UserAccount) -> Result<(), InstallerError> {
+@@ -750,11 +752,125 @@ async fn create_user(account : &UserAccount) -> Result<(), InstallerError> {
      Ok(())
  }
  
-+// freedesktop-dms: system language and time zone, set by the installer
-+// (GNOME OS leaves them to gnome-initial-setup). None leaves the default:
-+// no /etc/locale.conf (C.UTF-8) and /etc/localtime pointing to UTC.
++// freedesktop-dms: system language, time zone and keyboard layout, set by
++// the installer (GNOME OS leaves them to gnome-initial-setup). None leaves
++// the default: no /etc/locale.conf (C.UTF-8), no /etc/localtime (UTC) and no
++// keyboard configuration (us).
 +#[derive(Debug, Clone, Default)]
 +struct Region {
 +    locale : Option<String>,
 +    timezone : Option<String>,
++    // XKB layout and variant ("" for the layout's default)
++    keyboard : Option<(String, String)>,
++}
++
++fn xkb_name_ok(name : &str) -> bool {
++    name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 +}
 +
 +/// Name of the locale directory in /usr/lib/locale ("de_DE.UTF-8" is
@@ -127,6 +148,13 @@ index 6b80d8e45..c49afe002 100644
 +            return Err(format!("Unknown time zone {timezone}"));
 +        }
 +    }
++    if let Some((layout, variant)) = &region.keyboard {
++        let known = !layout.is_empty() && xkb_name_ok(layout) && xkb_name_ok(variant)
++            && std::path::Path::new("/usr/share/X11/xkb/symbols").join(layout).is_file();
++        if !known {
++            return Err(format!("Unknown keyboard layout {layout}"));
++        }
++    }
 +    Ok(())
 +}
 +
@@ -140,6 +168,57 @@ index 6b80d8e45..c49afe002 100644
 +        let _ = tokio::fs::remove_file("/etc/localtime").await;
 +        tokio::fs::symlink(format!("../usr/share/zoneinfo/{timezone}"), "/etc/localtime").await?;
 +    }
++    if let Some((layout, variant)) = &region.keyboard {
++        write_keyboard(layout, variant).await?;
++    }
++    Ok(())
++}
++
++/// Console keymap for an XKB layout, from systemd's kbd-model-map (what
++/// localectl set-x11-keymap converts with): an exact match on layout and
++/// variant, else the layout's default variant.
++fn console_keymap(layout : &str, variant : &str) -> Option<String> {
++    let map = std::fs::read_to_string("/usr/share/systemd/kbd-model-map").ok()?;
++    let entries : Vec<Vec<&str>> = map.lines()
++        .filter(|l| !l.trim_start().starts_with('#'))
++        .map(|l| l.split_whitespace().collect::<Vec<_>>())
++        .filter(|f| f.len() >= 4 && f[1] == layout)
++        .collect();
++    let wanted = if variant.is_empty() { "-" } else { variant };
++    entries.iter().find(|f| f[3] == wanted)
++        .or_else(|| entries.iter().find(|f| f[3] == "-"))
++        .map(|f| f[0].to_string())
++}
++
++/// Write the keyboard layout as systemd-localed does: the X11 layout, which
++/// niri reads from org.freedesktop.locale1 (its xkb section is empty), and
++/// the matching console keymap.
++async fn write_keyboard(layout : &str, variant : &str) -> Result<(), InstallerError> {
++    let mut x11 = String::new();
++    x11.push_str("# Written by the freedesktop-dms installer; change with localectl set-x11-keymap.\n");
++    x11.push_str("Section \"InputClass\"\n");
++    x11.push_str("        Identifier \"system-keyboard\"\n");
++    x11.push_str("        MatchIsKeyboard \"on\"\n");
++    x11.push_str(&format!("        Option \"XkbLayout\" \"{layout}\"\n"));
++    if !variant.is_empty() {
++        x11.push_str(&format!("        Option \"XkbVariant\" \"{variant}\"\n"));
++    }
++    x11.push_str("EndSection\n");
++    tokio::fs::create_dir_all("/etc/X11/xorg.conf.d").await?;
++    tokio::fs::write("/etc/X11/xorg.conf.d/00-keyboard.conf", x11).await?;
++
++    match console_keymap(layout, variant) {
++        Some(keymap) => {
++            let existing = tokio::fs::read_to_string("/etc/vconsole.conf").await.unwrap_or_default();
++            let mut vconsole : String = existing.lines()
++                .filter(|l| !l.starts_with("KEYMAP=") && !l.starts_with("KEYMAP_TOGGLE="))
++                .map(|l| format!("{l}\n"))
++                .collect();
++            vconsole.push_str(&format!("KEYMAP={keymap}\n"));
++            tokio::fs::write("/etc/vconsole.conf", vconsole).await?;
++        }
++        None => warn!("no console keymap for keyboard layout {layout} ({variant})"),
++    }
 +    Ok(())
 +}
 +
@@ -152,7 +231,7 @@ index 6b80d8e45..c49afe002 100644
  }
  
  struct InstallerObject {
-@@ -778,10 +829,12 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
+@@ -778,10 +894,12 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
  impl InstallerObject {
      async fn start_install(&mut self, conn: &Connection, hdr: &Header<'_>,
                             device: &str, oem_install: bool,
@@ -166,7 +245,7 @@ index 6b80d8e45..c49afe002 100644
  
          let polkit = PolkitAuthorityProxy::new(&conn).await?;
          let mut subj_details = HashMap::new();
-@@ -834,6 +887,7 @@ impl InstallerObject {
+@@ -834,6 +952,7 @@ impl InstallerObject {
                  recovery_passphrase: recovery_passphrase.clone(),
                  oem_install : oem_install,
                  account : account,
@@ -174,7 +253,7 @@ index 6b80d8e45..c49afe002 100644
              }) {
                  Ok(_) => (),
                  Err(_) => return Err(Failed("Failed triggering installation".to_string())),
-@@ -845,6 +899,15 @@ impl InstallerObject {
+@@ -845,6 +964,15 @@ impl InstallerObject {
      }
  }
  
@@ -190,7 +269,7 @@ index 6b80d8e45..c49afe002 100644
  #[interface(name = "org.gnome.Installer1")]
  impl InstallerObject {
      async fn install(&mut self,
-@@ -853,7 +916,7 @@ impl InstallerObject {
+@@ -853,7 +981,7 @@ impl InstallerObject {
                       #[zbus(header)]
                       hdr: Header<'_>,
                       device: &str, oem_install: bool) -> zbus::fdo::Result<String> {
@@ -199,7 +278,7 @@ index 6b80d8e45..c49afe002 100644
      }
  
      // freedesktop-dms: install and create the first user account.
-@@ -865,16 +928,28 @@ impl InstallerObject {
+@@ -865,16 +993,30 @@ impl InstallerObject {
                                 device: &str, oem_install: bool,
                                 full_name: &str, username: &str,
                                 password: &str) -> zbus::fdo::Result<String> {
@@ -216,7 +295,7 @@ index 6b80d8e45..c49afe002 100644
 +    }
 +
 +    // freedesktop-dms: install, create the first user account and set the
-+    // system language and time zone ("" keeps the default).
++    // system language, time zone and keyboard layout ("" keeps the default).
 +    async fn install_with_settings(&mut self,
 +                                   #[zbus(connection)]
 +                                   conn: &Connection,
@@ -225,19 +304,21 @@ index 6b80d8e45..c49afe002 100644
 +                                   device: &str, oem_install: bool,
 +                                   full_name: &str, username: &str,
 +                                   password: &str, locale: &str,
-+                                   timezone: &str) -> zbus::fdo::Result<String> {
++                                   timezone: &str, keyboard_layout: &str,
++                                   keyboard_variant: &str) -> zbus::fdo::Result<String> {
 +        let account = first_account(oem_install, full_name, username, password);
 +        let non_empty = |s : &str| (!s.is_empty()).then(|| s.to_string());
 +        let region = Region {
 +            locale: non_empty(locale),
 +            timezone: non_empty(timezone),
++            keyboard: non_empty(keyboard_layout).map(|layout| (layout, keyboard_variant.to_string())),
          };
 -        self.start_install(conn, &hdr, device, oem_install, account).await
 +        self.start_install(conn, &hdr, device, oem_install, account, region).await
      }
  
      #[zbus(signal)]
-@@ -916,7 +991,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
+@@ -916,7 +1058,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
          .await?;
  
      match rx.await {
@@ -247,10 +328,10 @@ index 6b80d8e45..c49afe002 100644
      };
  
 diff --git a/files/gnomeos/live/proto-installer/installer.py b/files/gnomeos/live/proto-installer/installer.py
-index 5f9d1e300..f35f0506a 100644
+index 5f9d1e300..fc409c66c 100644
 --- a/files/gnomeos/live/proto-installer/installer.py
 +++ b/files/gnomeos/live/proto-installer/installer.py
-@@ -8,6 +8,7 @@ import dbus
+@@ -8,10 +8,12 @@ import dbus
  import dbus.mainloop.glib
  import sys
  import os
@@ -258,25 +339,32 @@ index 5f9d1e300..f35f0506a 100644
  import gettext
  import locale
  import re
-@@ -100,11 +101,13 @@ class Installer:
+ import unicodedata
++import xml.etree.ElementTree as ElementTree
+ 
+ gettext.install('org.gnome.Installer')
+ locale.textdomain('org.gnome.Installer')
+@@ -100,11 +102,15 @@ class Installer:
          self._installer.connect_to_signal('InstallationFailed', self._installation_failed)
  
      def install(self, device, oem_install, account=None):
 -        # freedesktop-dms: account is (full_name, username, password); the
 -        # daemon creates it on the installed system.
 +        # freedesktop-dms: account is (full_name, username, password, locale,
-+        # timezone); the daemon creates the user and writes /etc/locale.conf
-+        # and /etc/localtime on the installed system.
++        # timezone, (keyboard layout, variant)); the daemon creates the user
++        # and writes /etc/locale.conf, /etc/localtime and the keyboard
++        # configuration on the installed system.
          if account and not oem_install:
 -            full_name, username, password = account
 -            return self._installer.InstallWithUser(device, oem_install, full_name, username, password)
-+            full_name, username, password, lang, timezone = account
++            full_name, username, password, lang, timezone, keyboard = account
++            layout, variant = keyboard or ("", "")
 +            return self._installer.InstallWithSettings(device, oem_install, full_name, username, password,
-+                                                       lang or "", timezone or "")
++                                                       lang or "", timezone or "", layout, variant)
          return self._installer.Install(device, oem_install)
  
      def _installation_finished(self):
-@@ -171,6 +174,113 @@ class InstallOrLive(Adw.NavigationPage):
+@@ -171,6 +177,152 @@ class InstallOrLive(Adw.NavigationPage):
          self._on_try = on_try
          self._on_install = on_install
  
@@ -370,6 +458,45 @@ index 5f9d1e300..f35f0506a 100644
 +    return zones, by_country
 +
 +
++XKB_RULES = '/usr/share/X11/xkb/rules/evdev.xml'
++DEFAULT_KEYBOARD = ('us', '')
++
++
++def available_keyboards():
++    """[(label, layout, variant)] from xkeyboard-config, sorted by label."""
++    try:
++        root = ElementTree.parse(XKB_RULES).getroot()
++    except (OSError, ElementTree.ParseError):
++        return []
++    keyboards = []
++    for layout in root.iter('layout'):
++        item = layout.find('configItem')
++        name = item.findtext('name') if item is not None else None
++        if not name:
++            continue
++        keyboards.append((item.findtext('description') or name, name, ''))
++        for variant in layout.iter('variant'):
++            vitem = variant.find('configItem')
++            vname = vitem.findtext('name') if vitem is not None else None
++            if vname:
++                keyboards.append((vitem.findtext('description') or f'{name} ({vname})', name, vname))
++    return sorted(set(keyboards), key=lambda k: k[0].casefold())
++
++
++def apply_live_keyboard(layout, variant):
++    """Switch the live session to the layout (niri follows systemd-localed),
++    so the password is typed with it. Best effort."""
++    try:
++        bus = dbus.SystemBus()
++        localed = bus.get_object('org.freedesktop.locale1', '/org/freedesktop/locale1')
++        dbus.Interface(localed, 'org.freedesktop.locale1').SetX11Keyboard(
++            layout, '', variant, '', True, False,
++            reply_handler=lambda *args: None,
++            error_handler=lambda error: print(f'Cannot set the keyboard layout: {error}', file=sys.stderr))
++    except dbus.DBusException as error:
++        print(f'Cannot set the keyboard layout: {error}', file=sys.stderr)
++
++
 +def current_timezone():
 +    """The live system's time zone, unless it is the UTC default."""
 +    try:
@@ -390,16 +517,17 @@ index 5f9d1e300..f35f0506a 100644
  USERNAME_RE = re.compile(r'^[a-z_][a-z0-9_-]{0,31}$')
  RESERVED_USERNAMES = {"live", "root", "greeter"}
  
-@@ -193,6 +303,8 @@ class AccountPage(Adw.NavigationPage):
+@@ -193,6 +345,9 @@ class AccountPage(Adw.NavigationPage):
      Username = Gtk.Template.Child()
      Password = Gtk.Template.Child()
      Confirm = Gtk.Template.Child()
 +    LanguageRow = Gtk.Template.Child()
++    KeyboardRow = Gtk.Template.Child()
 +    TimezoneRow = Gtk.Template.Child()
      ErrorLabel = Gtk.Template.Child()
      NextButton = Gtk.Template.Child()
  
-@@ -201,11 +313,74 @@ class AccountPage(Adw.NavigationPage):
+@@ -201,11 +356,127 @@ class AccountPage(Adw.NavigationPage):
          self._on_next = on_next
          self._username_edited = False
          self._setting_username = False
@@ -412,8 +540,11 @@ index 5f9d1e300..f35f0506a 100644
 +    def _setup_region(self):
 +        self._locales = available_locales()
 +        self._timezones, self._zones_by_country = available_timezones()
++        self._keyboards = available_keyboards()
 +        self._timezone_edited = False
 +        self._setting_timezone = False
++        self._keyboard_edited = False
++        self._setting_keyboard = False
 +
 +        if self._locales:
 +            _string_combo(self.LanguageRow, [label for _value, label in self._locales])
@@ -421,6 +552,13 @@ index 5f9d1e300..f35f0506a 100644
 +            self.LanguageRow.set_selected(values.index(DEFAULT_LOCALE) if DEFAULT_LOCALE in values else 0)
 +        else:
 +            self.LanguageRow.set_visible(False)
++
++        if self._keyboards:
++            _string_combo(self.KeyboardRow, [label for label, _layout, _variant in self._keyboards])
++            if not self._guess_keyboard():
++                self._select_keyboard(DEFAULT_KEYBOARD)
++        else:
++            self.KeyboardRow.set_visible(False)
 +
 +        if self._timezones:
 +            _string_combo(self.TimezoneRow, self._timezones)
@@ -435,6 +573,8 @@ index 5f9d1e300..f35f0506a 100644
 +
 +        self.LanguageRow.connect("notify::selected", self._language_changed)
 +        self.TimezoneRow.connect("notify::selected", self._timezone_changed)
++        self.KeyboardRow.connect("notify::selected", self._keyboard_changed)
++        self._apply_keyboard()
 +
 +    def _select_timezone(self, zone):
 +        self._setting_timezone = True
@@ -451,9 +591,43 @@ index 5f9d1e300..f35f0506a 100644
 +                self._select_timezone(zone)
 +                return
 +
++    def _select_keyboard(self, keyboard):
++        for index, (_label, layout, variant) in enumerate(self._keyboards):
++            if (layout, variant) == keyboard:
++                self._setting_keyboard = True
++                self.KeyboardRow.set_selected(index)
++                self._setting_keyboard = False
++                return True
++        return False
++
++    def _guess_keyboard(self):
++        # Until the user picks one, follow the country of the language
++        # (de_DE -> de, fr_CA -> ca). English outside Britain and Ireland
++        # (en_CA, en_IN, ...) and unknown countries get us.
++        lang = self.get_locale() or ''
++        language, _sep, country = lang.partition('.')[0].partition('@')[0].partition('_')
++        country = country.lower()
++        if language == 'en' and country not in ('gb', 'ie'):
++            return False
++        return bool(country) and self._select_keyboard((country, ''))
++
++    def _apply_keyboard(self):
++        keyboard = self.get_keyboard()
++        if keyboard:
++            apply_live_keyboard(*keyboard)
++
 +    def _language_changed(self, *args):
 +        if not self._timezone_edited:
 +            self._guess_timezone()
++        if not self._keyboard_edited and self._keyboards:
++            if not self._guess_keyboard():
++                self._select_keyboard(DEFAULT_KEYBOARD)
++            self._apply_keyboard()
++
++    def _keyboard_changed(self, *args):
++        if not self._setting_keyboard:
++            self._keyboard_edited = True
++            self._apply_keyboard()
 +
 +    def _timezone_changed(self, *args):
 +        if not self._setting_timezone:
@@ -465,6 +639,13 @@ index 5f9d1e300..f35f0506a 100644
 +            return self._locales[index][0]
 +        return None
 +
++    def get_keyboard(self):
++        index = self.KeyboardRow.get_selected()
++        if self._keyboards and 0 <= index < len(self._keyboards):
++            _label, layout, variant = self._keyboards[index]
++            return (layout, variant)
++        return None
++
 +    def get_timezone(self):
 +        index = self.TimezoneRow.get_selected()
 +        if self._timezones and 0 <= index < len(self._timezones):
@@ -474,13 +655,28 @@ index 5f9d1e300..f35f0506a 100644
      def _full_name_changed(self, *args):
          if not self._username_edited:
              self._setting_username = True
-@@ -241,7 +416,8 @@ class AccountPage(Adw.NavigationPage):
+@@ -241,7 +512,8 @@ class AccountPage(Adw.NavigationPage):
  
      def get_account(self):
          full_name = self.FullName.get_text().strip() or self.Username.get_text()
 -        return (full_name, self.Username.get_text(), self.Password.get_text())
 +        return (full_name, self.Username.get_text(), self.Password.get_text(),
-+                self.get_locale(), self.get_timezone())
++                self.get_locale(), self.get_timezone(), self.get_keyboard())
  
      @Gtk.Template.Callback()
      def clicked_next(self, *args):
+diff --git a/files/gnomeos/live/proto-installer/org.gnome.Installer1.rules b/files/gnomeos/live/proto-installer/org.gnome.Installer1.rules
+index 52bd326c6..6f9c69f0f 100644
+--- a/files/gnomeos/live/proto-installer/org.gnome.Installer1.rules
++++ b/files/gnomeos/live/proto-installer/org.gnome.Installer1.rules
+@@ -1,5 +1,9 @@
+ polkit.addRule(function(action, subject) {
+-    if (action.id == "org.gnome.Installer1.InstallAuth" &&
++    // freedesktop-dms: the installer also switches the live session's
++    // keyboard layout (systemd-localed) as soon as one is picked, so the
++    // password is typed with it.
++    if ((action.id == "org.gnome.Installer1.InstallAuth" ||
++         action.id == "org.freedesktop.locale1.set-keyboard") &&
+         subject.active == true && subject.local == true &&
+         subject.isInGroup("wheel")) {
+         try {
