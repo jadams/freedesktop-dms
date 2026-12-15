@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 03:13:29 +0000
+Subject: [PATCH 12/12] Enroll the Secure Boot keys on real hardware too
+
+systemd-boot's default, secure-boot-enroll if-safe, enrolls the keys in
+loader/keys/auto by itself only when it runs in a virtual machine. On a
+real PC in Setup Mode it only adds "Enroll Secure Boot keys: ..." entries
+to its menu, and the menu is hidden (no timeout is configured), so the
+installed system boots as if nothing was there and the keys are never
+offered.
+
+Ship a loader.conf with secure-boot-enroll force. In Setup Mode
+systemd-boot now shows a warning and a 15 second countdown, which any
+key cancels, then enrolls the auto keys (ours plus Microsoft's) and
+reboots. Outside Setup Mode it does nothing. The installer copies the
+ESP from /usr/share/factory/efi, so new installations get the file; the
+live ISO has no keys and is unaffected.
+
+systemd-boot measures loader.conf into PCR 5, which systemd-pcrlock
+cannot predict, so installed systems no longer lock PCR 5 in their TPM
+policy.
+---
+ elements/gnomeos/signed-boot-common.bst | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/elements/gnomeos/signed-boot-common.bst b/elements/gnomeos/signed-boot-common.bst
+index 92af6a7..77da7c9 100644
+--- a/elements/gnomeos/signed-boot-common.bst
++++ b/elements/gnomeos/signed-boot-common.bst
+@@ -35,6 +35,20 @@ config:
+       ;;
+     esac
+ 
++  # systemd-boot enrolls the keys in loader/keys/auto by itself only in
++  # virtual machines ("if-safe"). On real hardware it only lists them in its
++  # menu, which is hidden, so a PC in Setup Mode never shows them. "force"
++  # enrolls them whenever the firmware is in Setup Mode, after a 15 second
++  # countdown that any key cancels; outside Setup Mode it does nothing.
++  - |
++    case "%{arch}" in
++      x86_64|aarch64)
++        cat >'%{install-root}/efi/loader/loader.conf' <<EOF
++    secure-boot-enroll force
++    EOF
++      ;;
++    esac
++
+   - mkdir -p %{install-root}/efi/EFI/
+   # We build shim only for x86_64 and aarch64
+   - |
+-- 
+2.43.0
+

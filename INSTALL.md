@@ -121,19 +121,26 @@ The installed system carries its Secure Boot keys on its EFI partition, in
   network until Secure Boot is turned off again.
 - `private/`: freedesktop-dms's keys only.
 
-The boot loader (systemd-boot) enrolls them for you whenever the firmware is
-in **Setup Mode** (Secure Boot on, but no keys enrolled):
+The boot loader (systemd-boot) enrolls the `auto` keys for you whenever the
+firmware is in **Setup Mode** (Secure Boot on, but no keys enrolled):
 
 1. *Optional, but do it:* copy the keys somewhere safe, e.g. a USB stick, in
    case the EFI partition is ever lost: `cp -r /efi/loader/keys /run/media/…/`.
 2. Reboot into the firmware settings and put Secure Boot in **Setup Mode**
    (also called "Clear Secure Boot keys", "Delete all keys" or "Reset to setup
    mode"). Save and reboot.
-3. The boot menu now has entries like **"Enroll Secure Boot keys: auto"** and
-   "…: private". Choose **auto**. It counts down for 15 seconds (any key
-   cancels), enrolls the keys and reboots.
+3. The boot loader shows `Enrolling secure boot keys from directory:
+   \loader\keys\auto` with a warning and counts down for 15 seconds (any
+   key cancels). Let it run: it enrolls the keys and reboots. If your
+   firmware is already in Setup Mode when you install (some PCs come that
+   way), this happens on the first boot of the installed system.
 4. The PC now boots with Secure Boot on. Check with
    `bootctl status | grep -i "secure boot"` (it should say `enabled (user)`).
+
+Systems installed from an ISO of nightly.20261215 or older do not show the
+countdown: their boot menu is hidden and only lists the keys. Open it once with
+`systemctl reboot --boot-loader-menu=30` and choose **Enroll Secure Boot
+keys: auto** (it counts down the same way).
 
 If the disk asks for the recovery key on the next boot, follow "TPM auto-unlock
 stopped working" below once.
