@@ -154,6 +154,10 @@ jobs:
             max-jobs: $(( $(nproc) < MEM_GB * 2 / 3 ? $(nproc) : MEM_GB * 2 / 3 ))
           cache:
             quota: 90%
+            # BuildStream's default (auto) stores a failed build's sources
+            # and build tree in its artifact, which is pushed: for the
+            # signing elements, those sources are the private keys
+            cache-buildtrees: never
           logging:
             message-format: '[%{wallclock}][%{elapsed}][%{key}][%{element}] %{action} %{message}'
           EOF
@@ -331,6 +335,7 @@ jobs:
           # distribution key loaded
           gpgconf --homedir overlay/gnome-build-meta/files/boot-keys/private-key --kill all 2>/dev/null || true
           if [ -f "${RUNNER_TEMP}/key-files" ]; then
-            (cd overlay/gnome-build-meta/files/boot-keys && xargs -a "${RUNNER_TEMP}/key-files" shred -u -f) || true
+            (cd overlay/gnome-build-meta/files/boot-keys && sort -u "${RUNNER_TEMP}/key-files" | xargs shred -u -f) || true
           fi
-          rm -rf update-images iso
+          # BuildStream's staged copy of the junctions, keys included
+          rm -rf .bst/staged-junctions update-images iso
