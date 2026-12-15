@@ -11,6 +11,7 @@ depends:
 - gnome-build-meta.bst:core/systemd-presets.bst
 - gnome-build-meta.bst:gnomeos-deps/NetworkManager-openconnect.bst
 - gnome-build-meta.bst:gnomeos-deps/NetworkManager-openvpn.bst
+- gnome-build-meta.bst:gnomeos-deps/NetworkManager-vpnc.bst
 - gnome-build-meta.bst:gnomeos-deps/alsa-ucm-conf.bst
 - gnome-build-meta.bst:gnomeos-deps/bindfs.bst
 # libfuse 2 for AppImages (fuse3 alone does not run them)
