@@ -389,6 +389,15 @@ root is mounted with `compress=zstd:1` (patch 0007). `/etc` cannot be its
 own subvolume: systemd-confext puts the overlay workdir next to the upper
 dir and overlayfs needs both on one filesystem.
 
+The encrypted root uses 4096-byte LUKS sectors and dm-crypt's
+`no_read_workqueue`/`no_write_workqueue` flags, stored in the LUKS2 header
+(patch 0013); together with AES-NI built into the kernel this keeps small I/O
+on NVMe fast. Installs from before patch 0013 can set the flags once with
+`sudo cryptsetup refresh root --perf-no_read_workqueue
+--perf-no_write_workqueue --allow-discards --persistent` (it asks for the
+passphrase or recovery key); `sudo cryptsetup status root` lists them under
+`flags:`. Their 512-byte sectors stay unless the volume is re-encrypted.
+
 ## Known gaps / TODO
 
 - Not yet verified on hardware: TPM unlock and NVIDIA on this kernel.

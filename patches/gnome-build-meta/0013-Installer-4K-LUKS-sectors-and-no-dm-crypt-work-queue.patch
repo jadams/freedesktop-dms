@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 13:47:54 -0500
+Subject: [PATCH 13/13] Installer: 4K LUKS sectors and no dm-crypt work queues
+
+Two dm-crypt defaults made the encrypted root slow on NVMe.
+
+On a block device systemd-repart uses the disk's logical sector size for
+the LUKS2 sector size (4096 is its default only for images). Most NVMe
+drives report 512 bytes, so dm-crypt encrypted every 4K block in eight
+pieces. Set FileSystemSectorSize=4096 on the root partition.
+
+dm-crypt also hands every read and write to kcryptd worker threads by
+default. The installed root is unlocked by systemd-gpt-auto-generator,
+whose options are fixed (no rd.luks.options), so the only place to turn
+the queues off is the LUKS2 header, which libcryptsetup applies at every
+activation. After systemd-repart, run cryptsetup refresh --persistent
+with --perf-no_read_workqueue and --perf-no_write_workqueue, keeping
+allow-discards from Discard=yes. A failure only costs speed and is not
+fatal.
+
+Measured on a Samsung 990 PRO (512-byte sectors) with refresh alone:
+4 KiB direct reads at queue depth 1 went from 24.6 MB/s to ~150 MB/s
+(about 165 us to 27 us per read).
+
+OEM installs, whose root is created at first boot, are unchanged.
+---
+ .../live/proto-installer/daemon/main.rs       | 25 ++++++++++++++++++-
+ 1 file changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
+index 6b80d8e45..9adbc6d43 100644
+--- a/files/gnomeos/live/proto-installer/daemon/main.rs
++++ b/files/gnomeos/live/proto-installer/daemon/main.rs
+@@ -386,7 +386,12 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool, nvidia : bool)
+     let volume_name : String;
+     if has_tpm2 {
+         encrypt = "key-file+tpm2".to_string();
+-        discard = "Discard=yes\n".to_string();
++        // freedesktop-dms: on a block device systemd-repart gives LUKS the
++        // disk's logical sector size, 512 bytes on most NVMe drives, so
++        // dm-crypt would encrypt each 4K block in eight pieces. 4096 is
++        // repart's own default for images and what cryptsetup picks for
++        // 4K-native disks.
++        discard = "Discard=yes\nFileSystemSectorSize=4096\n".to_string();
+         volume_name = "VolumeName=root\n".to_string();
+ 
+     } else {
+@@ -658,6 +663,24 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+         cryptsetup_token_status.code().filter(|code| *code == 0).ok_or(CommandError::new("cryptsetup token", cryptsetup_token_status))?;
+ 
+         debug!("cryptsetup token finished");
++
++        // freedesktop-dms: dm-crypt queues every read and write to kcryptd
++        // worker threads by default, which multiplies the latency of
++        // small I/O on NVMe. Store no_read_workqueue/no_write_workqueue in
++        // the LUKS2 header: systemd-gpt-auto-generator unlocks root with
++        // fixed options and no rd.luks.options, and libcryptsetup applies
++        // the header's flags at every activation. --allow-discards keeps
++        // the flag Discard=yes set, as refresh replaces the stored flags.
++        // Only for speed, so a failure is not fatal.
++        match Command::new("cryptsetup")
++            .args(["refresh", "--persistent",
++                   "--perf-no_read_workqueue", "--perf-no_write_workqueue",
++                   "--allow-discards",
++                   "--key-file=/run/cryptsetup-keys.d/root.key", "root"])
++            .status().await {
++            Ok(status) if status.success() => debug!("set the dm-crypt performance flags"),
++            other => warn!("cryptsetup refresh failed, root keeps the dm-crypt work queues: {other:?}"),
++        }
+     }
+ 
+     if !oem_install {
+-- 
+2.56.1
+
