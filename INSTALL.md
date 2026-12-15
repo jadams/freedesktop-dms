@@ -7,6 +7,15 @@ You need:
   itself at boot.
 - A USB stick of 8 GB or more. Everything on it is erased.
 
+## Before you install: TPM and firmware
+
+- **Do not clear the TPM** for the installation; the installer sets up what
+  it needs. Clear it only if the installer reports a TPM error, and never if
+  another system on the PC relies on it (Windows BitLocker would then ask for
+  its own recovery key).
+- Secure Boot must be **off** to boot the installer (step 3). Turning it back
+  on with our keys is step 5, after the installation.
+
 ## 1. Download the ISO
 
 The ISO is published at a fixed address and replaced by each ISO build:
@@ -100,25 +109,78 @@ README.md, "Optional extensions".
 > [!WARNING]
 > Changing the firmware's Secure Boot keys can make a PC fail to boot or to
 > update its firmware if done wrong. Only do this if you know how to undo it
-> in your firmware's settings.
+> in your firmware's settings (turn Secure Boot off, or restore the factory
+> keys).
 
-1. Let the TPM accept the new Secure Boot state; without this the disk asks
-   for the recovery key at the next boot:
+The installed system carries its Secure Boot keys on its EFI partition, in
+`/efi/loader/keys/`:
 
-   ```sh
-   run0 /usr/lib/systemd/systemd-pcrlock unlock-secureboot-policy
-   ```
+- `auto/`: freedesktop-dms's keys **plus Microsoft's**. Use this one: the
+  firmware of graphics and network cards (option ROMs) is signed by
+  Microsoft, and without Microsoft's key a PC can end up with no display or
+  network until Secure Boot is turned off again.
+- `private/`: freedesktop-dms's keys only.
 
-2. In the firmware settings, put Secure Boot in **Setup Mode** (sometimes
-   called "Clear Secure Boot keys" or "Reset to setup mode"), and reboot.
-3. The boot menu now has two extra entries to enroll freedesktop-dms's keys.
-   Choose **default**: it keeps Microsoft's keys too, so firmware
-   components of graphics and other cards (option ROMs) still load.
-   "private" leaves them out and can leave a PC without a display or
-   network at boot.
-4. Wait for the enrollment to finish (about 15 seconds) and let the PC boot.
-5. Lock the TPM policy to the new Secure Boot state again:
+The boot loader (systemd-boot) enrolls them for you whenever the firmware is
+in **Setup Mode** (Secure Boot on, but no keys enrolled):
 
-   ```sh
-   run0 systemctl enable --now systemd-pcrlock-secureboot-policy.service
-   ```
+1. *Optional, but do it:* copy the keys somewhere safe, e.g. a USB stick, in
+   case the EFI partition is ever lost: `cp -r /efi/loader/keys /run/media/…/`.
+2. Reboot into the firmware settings and put Secure Boot in **Setup Mode**
+   (also called "Clear Secure Boot keys", "Delete all keys" or "Reset to setup
+   mode"). Save and reboot.
+3. The boot menu now has entries like **"Enroll Secure Boot keys: auto"** and
+   "…: private". Choose **auto**. It counts down for 15 seconds (any key
+   cancels), enrolls the keys and reboots.
+4. The PC now boots with Secure Boot on. Check with
+   `bootctl status | grep -i "secure boot"` (it should say `enabled (user)`).
+
+If the disk asks for the recovery key on the next boot, follow "TPM auto-unlock
+stopped working" below once.
+
+## If something changes later
+
+### The firmware's Secure Boot keys were wiped or reset
+
+A firmware update or "load default settings" can reset the Secure Boot keys to
+the factory (Microsoft) ones. freedesktop-dms then does not boot while Secure
+Boot is on (the firmware reports a security violation, or skips the entry).
+
+- **Quick fix:** turn Secure Boot off in the firmware settings; the system
+  boots as before.
+- **To use Secure Boot again:** put the firmware in Setup Mode and enroll the
+  keys from the boot menu as in step 5. The keys are still on the EFI
+  partition, so the menu entries come back by themselves.
+- **If the EFI partition lost them**, use your copy: most firmware settings
+  can enroll keys from a file (look for "Enroll … from file", "Append key" or
+  "Key management"); pick `PK.auth`, `KEK.auth` and `DB.auth` from the
+  `auto` directory (enroll DB and KEK first, PK last). Or copy the directory
+  back to `/efi/loader/keys/` and use step 5.
+
+### TPM auto-unlock stopped working (the recovery key is asked for)
+
+The TPM only releases the disk key while the boot looks like the one it was
+sealed to. After any of these, the disk asks for the recovery key instead:
+
+- the TPM was cleared (in the firmware settings, or by a firmware update),
+- a firmware (BIOS) update, or the firmware settings were reset,
+- Secure Boot keys were enrolled or changed.
+
+Type the recovery key, log in, and seal the disk to the TPM again:
+
+```sh
+run0 /usr/lib/systemd/systemd-pcrlock remove-policy
+run0 /usr/lib/systemd/systemd-pcrlock make-policy
+run0 systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto /dev/disk/by-partlabel/root
+```
+
+The last command asks for the recovery key (or your current unlock key). The
+next boot unlocks by itself again. (`remove-policy` and `make-policy`
+recreate the TPM policy the disk is bound to, which is gone after a TPM clear
+and outdated after a firmware change; `systemd-cryptenroll` then replaces the
+disk's TPM slot with one bound to the new policy. The recovery key slot is
+not touched.)
+
+If you lost the recovery key: as long as the TPM still unlocks the disk, you
+can add a new one (it unlocks with the TPM and prints the new key):
+`run0 systemd-cryptenroll --unlock-tpm2-device=auto --recovery-key /dev/disk/by-partlabel/root`.
