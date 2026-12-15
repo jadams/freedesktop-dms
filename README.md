@@ -266,6 +266,11 @@ Sunshine is built entirely from source (`elements/fdms/sysext/sunshine/`):
   (`utils/generate-sunshine-npm-sources.py`) and `ffmpeg.bst` (build-deps at
   the commit Sunshine pins, its submodules and CPM packages).
 
+GNOME OS's `devel` extension (the GNOME SDK and GNOME's developer tools,
+for building GNOME on GNOME OS) and `debug` extension (debug info) are not
+built or offered (patch 0011): develop in toolbox or distrobox containers,
+which the image includes.
+
 To add another extension, copy `gnomeos/coolercontrol/` in patch 0008. Its
 contents come from a stub stack in `gnomeos-deps/` that `elements/gnome-build-meta.bst`
 overrides with an element under `elements/fdms/sysext/`.
@@ -384,7 +389,6 @@ dir and overlayfs needs both on one filesystem.
 
 - Not yet verified on hardware: TPM unlock and NVIDIA on this kernel.
 - The installer keeps its GNOME icon and internal `org.gnome.Installer` names.
-- `deps-devel.bst` (devel sysext) still pulls the GNOME developer tools.
 - The installer is not yet tested end to end (install, reboot, TPM unlock).
 - x86_64 only, and the kernel needs an x86-64-v3 CPU (Haswell / Zen 1 or
   newer).

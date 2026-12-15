@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 02/10] Make the sysupdate server configurable
+Subject: [PATCH 02/11] Make the sysupdate server configurable
 
 The transfer files hard-code GNOME's CDN. Use an @sysupdate-url@
 placeholder that sysupdate-config substitutes with the new sysupdate-url

@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:24:40 -0500
+Subject: [PATCH 11/11] Drop the devel and debug extensions
+
+freedesktop-dms does not publish them: devel is GNOME OS's developer
+extension (the GNOME SDK, GNOME's developer tools, BuildStream and test
+tools), meant for building GNOME on GNOME OS; development here happens in
+toolbox/distrobox containers. Its image was rebuilt with every update and
+is one of the largest. debug (debug info for the OS) was never built.
+
+Remove the devel image from the update images and the devel and debug
+sysupdate features and transfers, so updatectl does not offer extensions
+that are not published.
+---
+ elements/gnomeos/update-images.bst               |  4 ----
+ files/sysupdate/40-gnomeos-debug.transfer        | 16 ----------------
+ .../sysupdate/40-gnomeos-devel-confext.transfer  | 16 ----------------
+ files/sysupdate/40-gnomeos-devel.transfer        | 16 ----------------
+ files/sysupdate/debug.feature                    |  2 --
+ files/sysupdate/devel.feature                    |  2 --
+ 6 files changed, 56 deletions(-)
+ delete mode 100644 files/sysupdate/40-gnomeos-debug.transfer
+ delete mode 100644 files/sysupdate/40-gnomeos-devel-confext.transfer
+ delete mode 100644 files/sysupdate/40-gnomeos-devel.transfer
+ delete mode 100644 files/sysupdate/debug.feature
+ delete mode 100644 files/sysupdate/devel.feature
+
+diff --git a/elements/gnomeos/update-images.bst b/elements/gnomeos/update-images.bst
+index 2e487644b..ca3121e6b 100644
+--- a/elements/gnomeos/update-images.bst
++++ b/elements/gnomeos/update-images.bst
+@@ -5,10 +5,6 @@ build-depends:
+   strict: true
+   config:
+     location: "%{install-root}"
+-- filename: gnomeos/devel/image.bst
+-  strict: true
+-  config:
+-    location: "%{install-root}"
+ - filename: gnomeos/snapd/image.bst
+   strict: true
+   config:
+diff --git a/files/sysupdate/40-gnomeos-debug.transfer b/files/sysupdate/40-gnomeos-debug.transfer
+deleted file mode 100644
+index b5cde8fdd..000000000
+--- a/files/sysupdate/40-gnomeos-debug.transfer
++++ /dev/null
+@@ -1,16 +0,0 @@
+-[Transfer]
+-ProtectVersion=%A
+-Features=debug
+-
+-[Source]
+-Type=url-file
+-Path=@sysupdate-url@
+-MatchPattern=debug-%a_@v.raw \
+-             debug-%a_@v.raw.xz \
+-             debug-%a_@v.raw.zst
+-
+-[Target]
+-Type=regular-file
+-Path=/var/lib/extensions/
+-MatchPattern=debug_@v.raw
+-InstancesMax=2
+diff --git a/files/sysupdate/40-gnomeos-devel-confext.transfer b/files/sysupdate/40-gnomeos-devel-confext.transfer
+deleted file mode 100644
+index 42f5fcca9..000000000
+--- a/files/sysupdate/40-gnomeos-devel-confext.transfer
++++ /dev/null
+@@ -1,16 +0,0 @@
+-[Transfer]
+-ProtectVersion=%A
+-Features=devel
+-
+-[Source]
+-Type=url-file
+-Path=@sysupdate-url@
+-MatchPattern=devel-confext-%a_@v.raw \
+-             devel-confext-%a_@v.raw.xz \
+-             devel-confext-%a_@v.raw.zst
+-
+-[Target]
+-Type=regular-file
+-Path=/var/lib/confexts/
+-MatchPattern=devel_@v.raw
+-InstancesMax=2
+diff --git a/files/sysupdate/40-gnomeos-devel.transfer b/files/sysupdate/40-gnomeos-devel.transfer
+deleted file mode 100644
+index 24d293e66..000000000
+--- a/files/sysupdate/40-gnomeos-devel.transfer
++++ /dev/null
+@@ -1,16 +0,0 @@
+-[Transfer]
+-ProtectVersion=%A
+-Features=devel
+-
+-[Source]
+-Type=url-file
+-Path=@sysupdate-url@
+-MatchPattern=devel-%a_@v.raw \
+-             devel-%a_@v.raw.xz \
+-             devel-%a_@v.raw.zst
+-
+-[Target]
+-Type=regular-file
+-Path=/var/lib/extensions/
+-MatchPattern=devel_@v.raw
+-InstancesMax=2
+diff --git a/files/sysupdate/debug.feature b/files/sysupdate/debug.feature
+deleted file mode 100644
+index 2d5256beb..000000000
+--- a/files/sysupdate/debug.feature
++++ /dev/null
+@@ -1,2 +0,0 @@
+-[Feature]
+-Description=Debug info files
+diff --git a/files/sysupdate/devel.feature b/files/sysupdate/devel.feature
+deleted file mode 100644
+index 275ca1d0b..000000000
+--- a/files/sysupdate/devel.feature
++++ /dev/null
+@@ -1,2 +0,0 @@
+-[Feature]
+-Description=Development files

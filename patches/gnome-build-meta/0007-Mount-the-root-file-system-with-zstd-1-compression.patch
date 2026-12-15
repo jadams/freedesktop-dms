@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 07/10] Mount the root file system with zstd:1 compression
+Subject: [PATCH 07/11] Mount the root file system with zstd:1 compression
 
 The root is btrfs. compress=zstd:1 costs little CPU, saves space and
 reduces writes on SSDs. /usr is an already compressed EROFS image, so this
