@@ -21,11 +21,11 @@ kind: make
 
 sources:
 - kind: tar
-  url: github_files:CachyOS/linux/releases/download/cachyos-7.3.8-1/cachyos-7.3.8-1.tar.gz
-  ref: 4e144ec0e94322a50a2fb8d68febef8dd3c940eee5ee2250e2e4f83bcfcf138d
+  url: github_files:CachyOS/linux/releases/download/cachyos-7.3.9-1/cachyos-7.3.9-1.tar.gz
+  ref: f3542d67691f0a713ab677adafaec3398deafcd2d0d6c6c5de5a587e1b0ac4c8
 # linux-cachyos/config (moved by utils/bump-cachyos.py)
 - kind: remote
-  url: github_files:CachyOS/linux-cachyos/raw/5f922635992f7f31b954f0f4b48eb0fb0a52f650/linux-cachyos/config
+  url: github_files:CachyOS/linux-cachyos/raw/876d316c708182d17e3264658df21aab3ff2d911/linux-cachyos/config
   filename: config-cachyos
   ref: 32b3c2004bf8640a1a280f0ceeab7a434765eb4d246cb81911ecff112dde6f50
 - kind: local
@@ -86,8 +86,8 @@ variables:
 config:
   configure-commands:
   - |
-    # Same localversion files as the PKGBUILD: 7.3.8-2-cachyos
-    echo "-2" > localversion.10-pkgrel
+    # Same localversion files as the PKGBUILD: 7.3.9-1-cachyos
+    echo "-1" > localversion.10-pkgrel
     echo "-cachyos" > localversion.20-pkgname
     cp config-cachyos .config
 
