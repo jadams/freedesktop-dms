@@ -1,13 +1,12 @@
-From fd56e2847c4e898eb151500f47062c775a6783e9 Mon Sep 17 00:00:00 2001
+From ce1470ec9667f0b7b46df6849a03d91d728d7f50 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 15:04:41 +0000
-Subject: [PATCH] Use updatectl for DMS's custom update command
+Subject: [PATCH] Adjust DMS's default settings for freedesktop-dms
 
-freedesktop-dms updates with systemd-sysupdate, not bootc, so the
-updater's custom command runs updatectl update.
-
-The bar's launcher button shows the OS logo (os-release LOGO); tint it
-with the theme's text color so it follows light and dark themes.
+- The updater's custom command runs updatectl update: freedesktop-dms
+  updates with systemd-sysupdate, not bootc.
+- The bar's launcher button tints the OS logo (shipped white) with the
+  theme's text color ("surface"), so it stays visible in light themes.
 ---
  dot_config/DankMaterialShell/settings.json | 4 ++--
  1 file changed, 2 insertions(+), 2 deletions(-)

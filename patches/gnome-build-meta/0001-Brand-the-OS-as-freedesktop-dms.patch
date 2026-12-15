@@ -8,8 +8,7 @@ os-name) and use them everywhere the identity reaches the system:
 os-release, sysext/confext extension-release IDs, the shim/EFI directory,
 the dm-verity keyring path, the fwupd EFI directory and the ISO volume
 label and publisher. The usr partitions are labelled fdms_usr_* instead of
-gnomeos_usr_*. os-release's LOGO names our icon (installed by
-fdms/branding.bst), which DMS shows as the OS logo.
+gnomeos_usr_*. os-release's LOGO names our logo icon (fdms/branding.bst).
 
 Element and file names (gnomeos/*, gnomeos.* kernel arguments) are kept
 to keep this patch small.

@@ -1,14 +1,6 @@
-# freedesktop-dms: the OS logo and the boot splash. Replaces
-# gnomeos-deps/plymouth-gnome-theme.bst (see gnome-build-meta.bst), so the
-# initramfs gets our boot logo too.
-#
-# freedesktop-dms.svg: os-release's LOGO (patch 0001) names this icon, and DMS
-# shows it wherever it uses the OS logo (the bar's launcher button, the
-# greeter). It is white because DMS tints the logo with the theme's text
-# color (zdots patch 0003), and tinting only scales a light image.
-#
-# boot-logo.png: the logo and name under the firmware logo of Plymouth's bgrt
-# theme (white on transparent, 40 px high like GNOME's).
+# freedesktop-dms: the OS logo (named by os-release's LOGO, shown by DMS) and
+# the boot splash logo. Replaces gnomeos-deps/plymouth-gnome-theme.bst (see
+# gnome-build-meta.bst), so the initramfs gets the boot logo too.
 kind: manual
 
 sources:
