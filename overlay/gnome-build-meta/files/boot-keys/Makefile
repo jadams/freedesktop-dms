@@ -63,12 +63,13 @@ KEY_ID=freedesktop-dms
 # freedesktop-dms key strength (only used when generating new keys):
 # - UEFI firmware and shim only verify RSA; 4096 is the largest size that
 #   firmware commonly accepts.
-# - TPM PCR policy keys are loaded into the TPM, so the TPM must support the
-#   curve (P-384 is optional in the TPM 2.0 spec; check with
-#   `tpm2_getcap ecc-curves`). Use TPM_PCR_KEY_ALGO="-algorithm RSA -pkeyopt
-#   rsa_keygen_bits:2048" for TPMs without P-384.
+# - TPM PCR policy keys must be RSA: systemd (v262) verifies the signed PCR
+#   policy in the TPM as RSASSA only, and with an EC key the TPM rejects it
+#   (TPM_RC_SCHEME; the disk then asks for the recovery key on every boot).
+#   2048 bits is the only RSA size every TPM 2.0 must support, and what
+#   GNOME OS and ukify use.
 FIRMWARE_KEY_ALGO ?= rsa:4096
-TPM_PCR_KEY_ALGO ?= -algorithm EC -pkeyopt ec_paramgen_curve:P-384
+TPM_PCR_KEY_ALGO ?= -algorithm RSA -pkeyopt rsa_keygen_bits:2048
 
 ifeq ($(IMPORT_MODE),import)
 %.crt:
