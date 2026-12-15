@@ -16,17 +16,17 @@ sysupdate features, copy the apparmor/nvidia UKI addons, keep the usr
 partition UUIDs (usrhash relies on them) and rebrand the installer.
 ---
  .../live/proto-installer/account-page.ui      |  95 ++++++
- .../live/proto-installer/daemon/main.rs       | 311 ++++++++++++++++--
+ .../live/proto-installer/daemon/main.rs       | 304 ++++++++++++++++--
  .../live/proto-installer/erase-disk.ui        |   2 +-
  .../live/proto-installer/gresources.xml       |   1 +
  .../live/proto-installer/install-or-live.ui   |   6 +-
  .../live/proto-installer/installer-window.ui  |   2 +-
- .../gnomeos/live/proto-installer/installer.py | 144 +++++++-
+ .../gnomeos/live/proto-installer/installer.py | 132 +++++++-
  .../org.gnome.Installer-autostart.desktop.in  |   4 +-
  .../org.gnome.Installer.desktop.in            |   7 +-
  .../org.gnome.Installer1.policy               |   6 +-
- .../org.gnome.Installer1.rules                |   5 +-
- 11 files changed, 541 insertions(+), 42 deletions(-)
+ .../org.gnome.Installer1.rules                |   4 +-
+ 11 files changed, 521 insertions(+), 42 deletions(-)
  create mode 100644 files/gnomeos/live/proto-installer/account-page.ui
 
 diff --git a/files/gnomeos/live/proto-installer/account-page.ui b/files/gnomeos/live/proto-installer/account-page.ui
@@ -131,7 +131,7 @@ index 000000000..eedd649f3
 +  </template>
 +</interface>
 diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
-index b6a98a4bc..dc03da05a 100644
+index b6a98a4bc..6d7567076 100644
 --- a/files/gnomeos/live/proto-installer/daemon/main.rs
 +++ b/files/gnomeos/live/proto-installer/daemon/main.rs
 @@ -173,9 +173,9 @@ impl std::fmt::Display for InstallerError {
@@ -385,7 +385,7 @@ index b6a98a4bc..dc03da05a 100644
          try_join!(
              enable_efi(conn),
              swap_verity(
-@@ -539,14 +677,102 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+@@ -539,14 +677,95 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
              stop_zram(conn)
          )?;
          remove_loop().await?;
@@ -409,29 +409,22 @@ index b6a98a4bc..dc03da05a 100644
 +    full_name : String,
 +    username : String,
 +    password : String,
-+    // freedesktop-dms: system settings picked with the account ("" keeps
-+    // the default: C.UTF-8, the us layout and UTC)
++    // freedesktop-dms: language, keyboard layout and time zone ("" keeps the default)
 +    locale : String,
 +    keyboard_layout : String,
 +    timezone : String,
 +}
 +
-+/// Language, keyboard layout and time zone of the installed system, through
-+/// systemd-localed and systemd-timedated, which check the values. /etc is the
-+/// installed root by now. A failure only leaves the default.
++/// localectl and timedatectl check the values; a failure keeps the default.
 +async fn apply_settings(account : &UserAccount) {
 +    let lang = format!("LANG={}", account.locale);
-+    let commands : [(&str, &str, &[&str]); 3] = [
-+        (&account.locale, "localectl", &["set-locale", "--", &lang]),
-+        (&account.keyboard_layout, "localectl", &["set-x11-keymap", "--", &account.keyboard_layout]),
-+        (&account.timezone, "timedatectl", &["set-timezone", "--", &account.timezone]),
-+    ];
-+    for (value, program, args) in commands {
-+        if value.is_empty() {
-+            continue;
-+        }
-+        if let Err(err) = run_checked(Command::new(program).arg("--no-ask-password").args(args), program).await {
-+            warn!("{program} {args:?} failed: {err}");
++    for (value, args) in [(&account.locale, ["localectl", "set-locale", "--", &lang]),
++                          (&account.keyboard_layout, ["localectl", "set-x11-keymap", "--", &account.keyboard_layout]),
++                          (&account.timezone, ["timedatectl", "set-timezone", "--", &account.timezone])] {
++        if !value.is_empty() {
++            if let Err(err) = run_checked(Command::new(args[0]).args(&args[1..]), args[0]).await {
++                warn!("{args:?} failed: {err}");
++            }
 +        }
 +    }
 +}
@@ -488,7 +481,7 @@ index b6a98a4bc..dc03da05a 100644
  }
  
  struct InstallerObject {
-@@ -567,14 +793,14 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
+@@ -567,14 +786,14 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
                                  'g', 'h', 'i', 'j', 'k',
                                  'l', 'n', 'r', 't', 'u', 'v'];
  
@@ -510,7 +503,7 @@ index b6a98a4bc..dc03da05a 100644
          let polkit = PolkitAuthorityProxy::new(&conn).await?;
          let mut subj_details = HashMap::new();
          subj_details.insert("name".to_string(), match hdr.sender() {
-@@ -625,6 +851,7 @@ impl InstallerObject {
+@@ -625,6 +844,7 @@ impl InstallerObject {
                  device: device.to_string(),
                  recovery_passphrase: recovery_passphrase.clone(),
                  oem_install : oem_install,
@@ -518,7 +511,7 @@ index b6a98a4bc..dc03da05a 100644
              }) {
                  Ok(_) => (),
                  Err(_) => return Err(Failed("Failed triggering installation".to_string())),
-@@ -634,6 +861,44 @@ impl InstallerObject {
+@@ -634,6 +854,44 @@ impl InstallerObject {
  
          Ok(recovery_passphrase)
      }
@@ -536,7 +529,7 @@ index b6a98a4bc..dc03da05a 100644
 +    }
 +
 +    // freedesktop-dms: install, create the first user account and set the
-+    // system language, keyboard layout and time zone ("" keeps the default).
++    // language, keyboard layout and time zone.
 +    async fn install_with_user(&mut self,
 +                               #[zbus(connection)]
 +                               conn: &Connection,
@@ -563,7 +556,7 @@ index b6a98a4bc..dc03da05a 100644
  
      #[zbus(signal)]
      async fn installation_finished(emitter: &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>;
-@@ -674,7 +939,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
+@@ -674,7 +932,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
          .await?;
  
      match rx.await {
@@ -634,7 +627,7 @@ index 6437c1372..6a34a632a 100644
              </property>
            </object>
 diff --git a/files/gnomeos/live/proto-installer/installer.py b/files/gnomeos/live/proto-installer/installer.py
-index 3b9b76d4f..d285955da 100644
+index 3b9b76d4f..5a5b4da28 100644
 --- a/files/gnomeos/live/proto-installer/installer.py
 +++ b/files/gnomeos/live/proto-installer/installer.py
 @@ -10,6 +10,8 @@ import sys
@@ -646,21 +639,20 @@ index 3b9b76d4f..d285955da 100644
  
  gettext.install('org.gnome.Installer')
  locale.textdomain('org.gnome.Installer')
-@@ -97,7 +99,12 @@ class Installer:
+@@ -97,7 +99,11 @@ class Installer:
          self._installer.connect_to_signal('InstallationFinished', self._installation_finished)
          self._installer.connect_to_signal('InstallationFailed', self._installation_failed)
  
 -    def install(self, device, oem_install):
 +    def install(self, device, oem_install, account=None):
 +        # freedesktop-dms: account is (full_name, username, password, locale,
-+        # keyboard layout, time zone); the daemon creates the user and applies
-+        # the settings on the installed system.
++        # keyboard layout, time zone); the daemon applies it on the installed system.
 +        if account and not oem_install:
 +            return self._installer.InstallWithUser(device, oem_install, *account)
          return self._installer.Install(device, oem_install)
  
      def _installation_finished(self):
-@@ -115,7 +122,7 @@ class EraseDiskAlertDialog(Adw.AlertDialog):
+@@ -115,7 +121,7 @@ class EraseDiskAlertDialog(Adw.AlertDialog):
          response = self.choose_finish(result)
          if response == "erase":
              self._selected_row.get_block().Format("empty", {}, signature='sa{sv}', dbus_interface='org.freedesktop.UDisks2.Block')
@@ -669,7 +661,7 @@ index 3b9b76d4f..d285955da 100644
              self._app.display_recovery(recovery_key)
  
      def __init__(self, parent, app, installer, oem_mode, selected_row):
-@@ -135,7 +142,7 @@ class InstallButton(Gtk.Button):
+@@ -135,7 +141,7 @@ class InstallButton(Gtk.Button):
      def doInstall(self, *args):
          selected_row = self._selector.DiskList.get_selected_row()
          if selected_row.is_empty():
@@ -678,22 +670,17 @@ index 3b9b76d4f..d285955da 100644
              self._app.display_recovery(recovery_key)
          else:
              EraseDiskAlertDialog(self, self._app, self._installer, self._oem_mode, selected_row)
-@@ -164,6 +171,123 @@ class InstallOrLive(Adw.NavigationPage):
+@@ -164,6 +170,112 @@ class InstallOrLive(Adw.NavigationPage):
          self._on_try = on_try
          self._on_install = on_install
  
-+def list_of(*command):
-+    """Lines printed by a localectl/timedatectl list command."""
++def setup_choice(row, command, default, suffix=''):
++    """Fill a combo row from a localectl/timedatectl list command."""
 +    try:
-+        process = Gio.Subprocess.new(list(command), Gio.SubprocessFlags.STDOUT_PIPE)
-+        _ok, out, _err = process.communicate_utf8(None, None)
++        out = Gio.Subprocess.new(command.split(), Gio.SubprocessFlags.STDOUT_PIPE).communicate_utf8(None, None)[1]
 +    except GLib.Error:
-+        return []
-+    return out.split() if process.get_successful() else []
-+
-+
-+def setup_choice(row, items, default):
-+    """Fill a combo row; hidden when there is nothing to pick."""
++        out = ''
++    items = [item for item in out.split() if item.endswith(suffix)]
 +    row.set_visible(bool(items))
 +    row.set_model(Gtk.StringList.new(items))
 +    row.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, 'string'))
@@ -736,13 +723,12 @@ index 3b9b76d4f..d285955da 100644
 +
 +    def __init__(self, on_next):
 +        super().__init__()
-+        setup_choice(self.LanguageRow, [l for l in list_of('localectl', 'list-locales') if l.endswith('.UTF-8')], 'en_US.UTF-8')
-+        setup_choice(self.KeyboardRow, list_of('localectl', 'list-x11-keymap-layouts'), 'us')
-+        setup_choice(self.TimezoneRow, list_of('timedatectl', 'list-timezones'), 'UTC')
-+        # Switch the live session to the picked layout (niri follows
-+        # systemd-localed), so the password is typed with it.
-+        self.KeyboardRow.connect("notify::selected", self._keyboard_changed)
-+
++        setup_choice(self.LanguageRow, 'localectl list-locales', 'en_US.UTF-8', suffix='.UTF-8')
++        setup_choice(self.KeyboardRow, 'localectl list-x11-keymap-layouts', 'us')
++        setup_choice(self.TimezoneRow, 'timedatectl list-timezones', 'UTC')
++        # Type the password with the picked layout: the live niri follows localed.
++        self.KeyboardRow.connect("notify::selected", lambda row, _pspec: Gio.Subprocess.new(
++            ['localectl', '--no-ask-password', 'set-x11-keymap', '--', selected(row)], Gio.SubprocessFlags.NONE))
 +        self._on_next = on_next
 +        self._username_edited = False
 +        self._setting_username = False
@@ -750,11 +736,6 @@ index 3b9b76d4f..d285955da 100644
 +        self.Username.connect("changed", self._username_changed)
 +        self.Password.connect("changed", self._validate)
 +        self.Confirm.connect("changed", self._validate)
-+
-+    def _keyboard_changed(self, *args):
-+        layout = selected(self.KeyboardRow)
-+        if layout:
-+            Gio.Subprocess.new(['localectl', '--no-ask-password', 'set-x11-keymap', '--', layout], Gio.SubprocessFlags.NONE)
 +
 +    def _full_name_changed(self, *args):
 +        if not self._username_edited:
@@ -802,7 +783,7 @@ index 3b9b76d4f..d285955da 100644
  @Gtk.Template(resource_path="/org/gnome/os/proto-installer/disk-selector.ui")
  class DiskSelector(Adw.NavigationPage):
      __gtype_name__ = "DiskSelector"
-@@ -267,11 +391,12 @@ class InstallerApp(Adw.Application):
+@@ -267,11 +379,12 @@ class InstallerApp(Adw.Application):
          self.install_action.connect('activate', self.on_activate_installer)
          self.add_action(self.install_action)
          self.om_mode = False
@@ -816,7 +797,7 @@ index 3b9b76d4f..d285955da 100644
          self._status_content.StatusPage.set_description(_("Installation finished."))
  
      def _on_error(self, message):
-@@ -319,9 +444,18 @@ class InstallerApp(Adw.Application):
+@@ -319,9 +432,18 @@ class InstallerApp(Adw.Application):
          self.win.add_css_class("devel")
          def on_try():
              self.quit()
@@ -889,14 +870,13 @@ index 2decfbcae..975b44a17 100644
        <allow_any>auth_admin_keep</allow_any>
        <allow_inactive>auth_admin_keep</allow_inactive>
 diff --git a/files/gnomeos/live/proto-installer/org.gnome.Installer1.rules b/files/gnomeos/live/proto-installer/org.gnome.Installer1.rules
-index 52bd326c6..3df6cb5b1 100644
+index 52bd326c6..b91b2e969 100644
 --- a/files/gnomeos/live/proto-installer/org.gnome.Installer1.rules
 +++ b/files/gnomeos/live/proto-installer/org.gnome.Installer1.rules
-@@ -1,5 +1,8 @@
+@@ -1,5 +1,7 @@
  polkit.addRule(function(action, subject) {
 -    if (action.id == "org.gnome.Installer1.InstallAuth" &&
-+    // freedesktop-dms: the installer also switches the live session's
-+    // keyboard layout as soon as one is picked.
++    // freedesktop-dms: the installer also sets the live keyboard layout
 +    if ((action.id == "org.gnome.Installer1.InstallAuth" ||
 +         action.id == "org.freedesktop.locale1.set-keyboard") &&
          subject.active == true && subject.local == true &&
