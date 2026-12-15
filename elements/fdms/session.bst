@@ -40,5 +40,10 @@ config:
     install -Dm0755 60-fdms-niri-vm.sh -t "%{install-root}%{indep-libdir}/systemd/user-environment-generators"
     # dsearch only for real users, not the greeter
     install -Dm0644 dsearch-fdms.conf "%{install-root}%{indep-libdir}/systemd/user/dsearch.service.d/fdms.conf"
+    # the Secret Service (keyring) for niri sessions, unlocked by pam_oo7 at
+    # login; upstream only starts it with gnome-session (see the drop-in)
+    install -Dm0644 oo7-daemon-fdms.conf "%{install-root}%{indep-libdir}/systemd/user/oo7-daemon.service.d/fdms.conf"
+    install -d "%{install-root}%{indep-libdir}/systemd/user/default.target.wants"
+    ln -s ../oo7-daemon.service "%{install-root}%{indep-libdir}/systemd/user/default.target.wants/oo7-daemon.service"
     # default terminal for xdg-terminal-exec (niri's Mod+T, Nautilus, DMS)
     install -Dm0644 xdg-terminals.list -t "%{install-root}%{datadir}/xdg-terminal-exec"

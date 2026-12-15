@@ -49,7 +49,8 @@ them is in one of these places.
   `utils/sync-niri.py` (BuildStream cannot include an element through a
   junction). The zirconium junction overrides its niri with it.
 - `elements/fdms/session.bst`, `files/fdms/`: greetd/greeter PAM and config
-  (`/etc/pam.d/fdms-login`: oo7 instead of zirconium's gnome-keyring), the
+  (`/etc/pam.d/fdms-login`: oo7 instead of zirconium's gnome-keyring, with
+  oo7-daemon started for niri sessions), the
   live session.
 - `elements/fdms/sysext/`, `elements/fdms/kernel/`: the optional extensions
   and the kernel, which nobody else packages.
