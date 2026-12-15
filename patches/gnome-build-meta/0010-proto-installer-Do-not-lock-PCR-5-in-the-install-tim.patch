@@ -29,7 +29,7 @@ on the first boot of the installed system, from a USB stick it unlocks.
  1 file changed, 9 insertions(+), 1 deletion(-)
 
 diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
-index b365acb43..6b80d8e45 100644
+index 6d7567076..258c30b7d 100644
 --- a/files/gnomeos/live/proto-installer/daemon/main.rs
 +++ b/files/gnomeos/live/proto-installer/daemon/main.rs
 @@ -225,10 +225,18 @@ async fn make_policy() -> Result<(), InstallerError> {
