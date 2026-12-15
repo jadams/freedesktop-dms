@@ -1,0 +1,486 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 13:50:45 +0000
+Subject: [PATCH 13/13] Installer: set the system language and time zone
+
+GNOME OS leaves the language and time zone to gnome-initial-setup, which
+is not part of freedesktop-dms, so installed systems had no
+/etc/locale.conf (so C.UTF-8) and no /etc/localtime (so UTC).
+
+Add a language row and a time zone row to the account page. The
+languages are the UTF-8 locales in /usr/lib/locale, named from their
+LC_IDENTIFICATION; the time zones come from tzdata's zone tables. The
+time zone follows the language's country until it is picked by hand.
+
+A new D-Bus method, InstallWithSettings, carries them to the daemon,
+which checks both exist and writes /etc/locale.conf and /etc/localtime
+on the installed root after creating the user.
+---
+ .../live/proto-installer/account-page.ui      |  18 +-
+ .../live/proto-installer/daemon/main.rs       | 105 ++++++++--
+ .../gnomeos/live/proto-installer/installer.py | 186 +++++++++++++++++-
+ 3 files changed, 288 insertions(+), 21 deletions(-)
+
+diff --git a/files/gnomeos/live/proto-installer/account-page.ui b/files/gnomeos/live/proto-installer/account-page.ui
+index d0c7eb1a9..bfb9fcd06 100644
+--- a/files/gnomeos/live/proto-installer/account-page.ui
++++ b/files/gnomeos/live/proto-installer/account-page.ui
+@@ -10,7 +10,7 @@
+       <object class="AdwStatusPage">
+         <property name="icon-name">avatar-default-symbolic</property>
+         <property name="title" translatable="yes">Create your account</property>
+-        <property name="description" translatable="yes">This account can administer the installed system.</property>
++        <property name="description" translatable="yes">This account can administer the installed system. The language and time zone apply to the whole system.</property>
+         <property name="child">
+           <object class="AdwClamp">
+             <property name="maximum-size">400</property>
+@@ -42,6 +42,22 @@
+                     </child>
+                   </object>
+                 </child>
++                <child>
++                  <object class="AdwPreferencesGroup">
++                    <child>
++                      <object class="AdwComboRow" id="LanguageRow">
++                        <property name="title" translatable="yes">Language and formats</property>
++                        <property name="enable-search">True</property>
++                      </object>
++                    </child>
++                    <child>
++                      <object class="AdwComboRow" id="TimezoneRow">
++                        <property name="title" translatable="yes">Time zone</property>
++                        <property name="enable-search">True</property>
++                      </object>
++                    </child>
++                  </object>
++                </child>
+                 <child>
+                   <object class="GtkLabel" id="ErrorLabel">
+                     <property name="wrap">True</property>
+diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
+index 6b80d8e45..c49afe002 100644
+--- a/files/gnomeos/live/proto-installer/daemon/main.rs
++++ b/files/gnomeos/live/proto-installer/daemon/main.rs
+@@ -173,9 +173,9 @@ impl std::fmt::Display for InstallerError {
+     }
+ }
+ 
+-async fn do_install_handle_errors(obj_server: &zbus::ObjectServer, conn : &Connection, device: String, recovery_passphrase : String, oem_install : bool, account : Option<UserAccount>, has_tpm2 : bool, has_pcrlock : bool) -> zbus::Result<()> {
++async fn do_install_handle_errors(obj_server: &zbus::ObjectServer, conn : &Connection, device: String, recovery_passphrase : String, oem_install : bool, account : Option<UserAccount>, region : Region, has_tpm2 : bool, has_pcrlock : bool) -> zbus::Result<()> {
+     debug!("installation started");
+-    match do_install(conn, device, recovery_passphrase, oem_install, account, has_tpm2, has_pcrlock).await {
++    match do_install(conn, device, recovery_passphrase, oem_install, account, region, has_tpm2, has_pcrlock).await {
+         Err(err) => {
+             warn!("installation failed: {err}");
+             obj_server.interface("/org/gnome/Installer").await?.installation_failed(err.to_string()).await?
+@@ -538,7 +538,7 @@ async fn stop_zram(conn : &Connection) -> Result<(), InstallerError> {
+     }
+ }
+ 
+-async fn do_install(conn: &Connection, device: String, recovery_passphrase : String, oem_install : bool, account : Option<UserAccount>, has_tpm2 : bool, has_pcrlock : bool) -> Result<(), InstallerError> {
++async fn do_install(conn: &Connection, device: String, recovery_passphrase : String, oem_install : bool, account : Option<UserAccount>, region : Region, has_tpm2 : bool, has_pcrlock : bool) -> Result<(), InstallerError> {
+     let repart_d = tempfile::tempdir()?;
+     let repart_d_path = repart_d.path().to_str().ok_or(GenericInstallError::new("bad path for repart.d"))?;
+ 
+@@ -693,6 +693,8 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+             create_user(&account).await?;
+             debug!("created user {}", account.username);
+         }
++        apply_region(&region).await?;
++        debug!("applied region settings {region:?}");
+      }
+     Ok(())
+ }
+@@ -750,11 +752,60 @@ async fn create_user(account : &UserAccount) -> Result<(), InstallerError> {
+     Ok(())
+ }
+ 
++// freedesktop-dms: system language and time zone, set by the installer
++// (GNOME OS leaves them to gnome-initial-setup). None leaves the default:
++// no /etc/locale.conf (C.UTF-8) and /etc/localtime pointing to UTC.
++#[derive(Debug, Clone, Default)]
++struct Region {
++    locale : Option<String>,
++    timezone : Option<String>,
++}
++
++/// Name of the locale directory in /usr/lib/locale ("de_DE.UTF-8" is
++/// installed as "de_DE.utf8").
++fn locale_installed(locale : &str) -> bool {
++    let dir = std::path::Path::new("/usr/lib/locale");
++    let normalized = locale.replace(".UTF-8", ".utf8");
++    dir.join(locale).is_dir() || dir.join(normalized).is_dir()
++}
++
++fn validate_region(region : &Region) -> Result<(), String> {
++    if let Some(locale) = &region.locale {
++        let chars_ok = !locale.is_empty() && locale.chars().all(|c| c.is_ascii_alphanumeric() || "_.@-".contains(c));
++        if !chars_ok || !locale_installed(locale) {
++            return Err(format!("Unknown locale {locale}"));
++        }
++    }
++    if let Some(timezone) = &region.timezone {
++        let chars_ok = !timezone.is_empty() && !timezone.starts_with('/')
++            && timezone.split('/').all(|part| part != "." && part != "..")
++            && timezone.chars().all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c));
++        if !chars_ok || !std::path::Path::new("/usr/share/zoneinfo").join(timezone).is_file() {
++            return Err(format!("Unknown time zone {timezone}"));
++        }
++    }
++    Ok(())
++}
++
++/// Write /etc/locale.conf and /etc/localtime. Like create_user, this runs
++/// once the live root has been moved onto the target disk.
++async fn apply_region(region : &Region) -> Result<(), InstallerError> {
++    if let Some(locale) = &region.locale {
++        tokio::fs::write("/etc/locale.conf", format!("LANG={locale}\n")).await?;
++    }
++    if let Some(timezone) = &region.timezone {
++        let _ = tokio::fs::remove_file("/etc/localtime").await;
++        tokio::fs::symlink(format!("../usr/share/zoneinfo/{timezone}"), "/etc/localtime").await?;
++    }
++    Ok(())
++}
++
+ struct InstallationRecipe {
+     device: String,
+     recovery_passphrase : String,
+     oem_install : bool,
+     account : Option<UserAccount>,
++    region : Region,
+ }
+ 
+ struct InstallerObject {
+@@ -778,10 +829,12 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
+ impl InstallerObject {
+     async fn start_install(&mut self, conn: &Connection, hdr: &Header<'_>,
+                            device: &str, oem_install: bool,
+-                           account: Option<UserAccount>) -> zbus::fdo::Result<String> {
++                           account: Option<UserAccount>,
++                           region: Region) -> zbus::fdo::Result<String> {
+         if let Some(account) = &account {
+             validate_account(account).map_err(Failed)?;
+         }
++        validate_region(&region).map_err(Failed)?;
+ 
+         let polkit = PolkitAuthorityProxy::new(&conn).await?;
+         let mut subj_details = HashMap::new();
+@@ -834,6 +887,7 @@ impl InstallerObject {
+                 recovery_passphrase: recovery_passphrase.clone(),
+                 oem_install : oem_install,
+                 account : account,
++                region : region,
+             }) {
+                 Ok(_) => (),
+                 Err(_) => return Err(Failed("Failed triggering installation".to_string())),
+@@ -845,6 +899,15 @@ impl InstallerObject {
+     }
+ }
+ 
++/// OEM installs leave account creation to the end user.
++fn first_account(oem_install : bool, full_name : &str, username : &str, password : &str) -> Option<UserAccount> {
++    (!oem_install).then(|| UserAccount {
++        full_name: full_name.to_string(),
++        username: username.to_string(),
++        password: password.to_string(),
++    })
++}
++
+ #[interface(name = "org.gnome.Installer1")]
+ impl InstallerObject {
+     async fn install(&mut self,
+@@ -853,7 +916,7 @@ impl InstallerObject {
+                      #[zbus(header)]
+                      hdr: Header<'_>,
+                      device: &str, oem_install: bool) -> zbus::fdo::Result<String> {
+-        self.start_install(conn, &hdr, device, oem_install, None).await
++        self.start_install(conn, &hdr, device, oem_install, None, Region::default()).await
+     }
+ 
+     // freedesktop-dms: install and create the first user account.
+@@ -865,16 +928,28 @@ impl InstallerObject {
+                                device: &str, oem_install: bool,
+                                full_name: &str, username: &str,
+                                password: &str) -> zbus::fdo::Result<String> {
+-        let account = if oem_install {
+-            None
+-        } else {
+-            Some(UserAccount {
+-                full_name: full_name.to_string(),
+-                username: username.to_string(),
+-                password: password.to_string(),
+-            })
++        let account = first_account(oem_install, full_name, username, password);
++        self.start_install(conn, &hdr, device, oem_install, account, Region::default()).await
++    }
++
++    // freedesktop-dms: install, create the first user account and set the
++    // system language and time zone ("" keeps the default).
++    async fn install_with_settings(&mut self,
++                                   #[zbus(connection)]
++                                   conn: &Connection,
++                                   #[zbus(header)]
++                                   hdr: Header<'_>,
++                                   device: &str, oem_install: bool,
++                                   full_name: &str, username: &str,
++                                   password: &str, locale: &str,
++                                   timezone: &str) -> zbus::fdo::Result<String> {
++        let account = first_account(oem_install, full_name, username, password);
++        let non_empty = |s : &str| (!s.is_empty()).then(|| s.to_string());
++        let region = Region {
++            locale: non_empty(locale),
++            timezone: non_empty(timezone),
+         };
+-        self.start_install(conn, &hdr, device, oem_install, account).await
++        self.start_install(conn, &hdr, device, oem_install, account, region).await
+     }
+ 
+     #[zbus(signal)]
+@@ -916,7 +991,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
+         .await?;
+ 
+     match rx.await {
+-        Ok(recipe) => do_install_handle_errors(conn.object_server(), &conn, recipe.device, recipe.recovery_passphrase, recipe.oem_install, recipe.account, has_tpm2, has_pcrlock).await?,
++        Ok(recipe) => do_install_handle_errors(conn.object_server(), &conn, recipe.device, recipe.recovery_passphrase, recipe.oem_install, recipe.account, recipe.region, has_tpm2, has_pcrlock).await?,
+         Err(err) => Err(err)?
+     };
+ 
+diff --git a/files/gnomeos/live/proto-installer/installer.py b/files/gnomeos/live/proto-installer/installer.py
+index 5f9d1e300..f35f0506a 100644
+--- a/files/gnomeos/live/proto-installer/installer.py
++++ b/files/gnomeos/live/proto-installer/installer.py
+@@ -8,6 +8,7 @@ import dbus
+ import dbus.mainloop.glib
+ import sys
+ import os
++import ctypes
+ import gettext
+ import locale
+ import re
+@@ -100,11 +101,13 @@ class Installer:
+         self._installer.connect_to_signal('InstallationFailed', self._installation_failed)
+ 
+     def install(self, device, oem_install, account=None):
+-        # freedesktop-dms: account is (full_name, username, password); the
+-        # daemon creates it on the installed system.
++        # freedesktop-dms: account is (full_name, username, password, locale,
++        # timezone); the daemon creates the user and writes /etc/locale.conf
++        # and /etc/localtime on the installed system.
+         if account and not oem_install:
+-            full_name, username, password = account
+-            return self._installer.InstallWithUser(device, oem_install, full_name, username, password)
++            full_name, username, password, lang, timezone = account
++            return self._installer.InstallWithSettings(device, oem_install, full_name, username, password,
++                                                       lang or "", timezone or "")
+         return self._installer.Install(device, oem_install)
+ 
+     def _installation_finished(self):
+@@ -171,6 +174,113 @@ class InstallOrLive(Adw.NavigationPage):
+         self._on_try = on_try
+         self._on_install = on_install
+ 
++# freedesktop-dms: system language and time zone, for the account page.
++LOCALE_DIR = '/usr/lib/locale'
++ZONEINFO_DIR = '/usr/share/zoneinfo'
++DEFAULT_LOCALE = 'en_US.UTF-8'
++
++
++def _locale_identification():
++    """Returns a function giving (language, territory) of a locale, read from
++    its LC_IDENTIFICATION with newlocale(3), or None."""
++    try:
++        libc = ctypes.CDLL('libc.so.6', use_errno=True)
++    except OSError:
++        return lambda name: None
++    libc.newlocale.restype = ctypes.c_void_p
++    libc.newlocale.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p]
++    libc.nl_langinfo_l.restype = ctypes.c_char_p
++    libc.nl_langinfo_l.argtypes = [ctypes.c_int, ctypes.c_void_p]
++    libc.freelocale.argtypes = [ctypes.c_void_p]
++    LC_IDENTIFICATION = 12
++    LC_IDENTIFICATION_MASK = 1 << LC_IDENTIFICATION
++    LANGUAGE = (LC_IDENTIFICATION << 16) | 7
++    TERRITORY = (LC_IDENTIFICATION << 16) | 8
++
++    def identify(name):
++        loc = libc.newlocale(LC_IDENTIFICATION_MASK, name.encode(), None)
++        if not loc:
++            return None
++        try:
++            language = (libc.nl_langinfo_l(LANGUAGE, loc) or b'').decode(errors='replace')
++            territory = (libc.nl_langinfo_l(TERRITORY, loc) or b'').decode(errors='replace')
++        finally:
++            libc.freelocale(loc)
++        return (language, territory)
++    return identify
++
++
++def available_locales():
++    """[(LANG value, label)] for the UTF-8 locales in /usr/lib/locale."""
++    identify = _locale_identification()
++    locales = {}
++    try:
++        names = os.listdir(LOCALE_DIR)
++    except OSError:
++        names = []
++    for name in names:
++        base, _sep, codeset = name.partition('.')
++        codeset, _sep, modifier = codeset.partition('@')
++        if base in ('C', 'POSIX') or codeset.lower().replace('-', '') != 'utf8':
++            continue
++        value = f'{base}.UTF-8' + (f'@{modifier}' if modifier else '')
++        label = value
++        ident = identify(name)
++        if ident and ident[0]:
++            language, territory = ident
++            description = f'{language} ({territory})' if territory else language
++            if modifier:
++                description += f' [{modifier}]'
++            label = f'{description} \u2014 {value}'
++        locales[value] = label
++    return sorted(locales.items(), key=lambda item: item[1].casefold())
++
++
++def available_timezones():
++    """(sorted time zone names, {country code: [time zones]}) from tzdata's
++    zone tables; UTC first."""
++    zones = set()
++    by_country = {}
++    for table in ('zone.tab', 'zone1970.tab'):
++        try:
++            with open(os.path.join(ZONEINFO_DIR, table)) as f:
++                lines = f.readlines()
++        except OSError:
++            continue
++        for line in lines:
++            if line.startswith('#') or not line.strip():
++                continue
++            fields = line.rstrip('\n').split('\t')
++            if len(fields) < 3:
++                continue
++            zones.add(fields[2])
++            for country in fields[0].split(','):
++                zone_list = by_country.setdefault(country, [])
++                if fields[2] not in zone_list:
++                    zone_list.append(fields[2])
++    zones = sorted(z for z in zones if os.path.isfile(os.path.join(ZONEINFO_DIR, z)))
++    if os.path.isfile(os.path.join(ZONEINFO_DIR, 'UTC')):
++        zones.insert(0, 'UTC')
++    return zones, by_country
++
++
++def current_timezone():
++    """The live system's time zone, unless it is the UTC default."""
++    try:
++        target = os.readlink('/etc/localtime')
++    except OSError:
++        return None
++    _before, sep, zone = target.partition('zoneinfo/')
++    if not sep or zone in ('UTC', 'Etc/UTC'):
++        return None
++    return zone
++
++
++def _string_combo(row, items):
++    row.set_model(Gtk.StringList.new(items))
++    row.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, 'string'))
++
++
+ USERNAME_RE = re.compile(r'^[a-z_][a-z0-9_-]{0,31}$')
+ RESERVED_USERNAMES = {"live", "root", "greeter"}
+ 
+@@ -193,6 +303,8 @@ class AccountPage(Adw.NavigationPage):
+     Username = Gtk.Template.Child()
+     Password = Gtk.Template.Child()
+     Confirm = Gtk.Template.Child()
++    LanguageRow = Gtk.Template.Child()
++    TimezoneRow = Gtk.Template.Child()
+     ErrorLabel = Gtk.Template.Child()
+     NextButton = Gtk.Template.Child()
+ 
+@@ -201,11 +313,74 @@ class AccountPage(Adw.NavigationPage):
+         self._on_next = on_next
+         self._username_edited = False
+         self._setting_username = False
++        self._setup_region()
+         self.FullName.connect("changed", self._full_name_changed)
+         self.Username.connect("changed", self._username_changed)
+         self.Password.connect("changed", self._validate)
+         self.Confirm.connect("changed", self._validate)
+ 
++    def _setup_region(self):
++        self._locales = available_locales()
++        self._timezones, self._zones_by_country = available_timezones()
++        self._timezone_edited = False
++        self._setting_timezone = False
++
++        if self._locales:
++            _string_combo(self.LanguageRow, [label for _value, label in self._locales])
++            values = [value for value, _label in self._locales]
++            self.LanguageRow.set_selected(values.index(DEFAULT_LOCALE) if DEFAULT_LOCALE in values else 0)
++        else:
++            self.LanguageRow.set_visible(False)
++
++        if self._timezones:
++            _string_combo(self.TimezoneRow, self._timezones)
++            live_zone = current_timezone()
++            if live_zone in self._timezones:
++                self._select_timezone(live_zone)
++                self._timezone_edited = True
++            else:
++                self._guess_timezone()
++        else:
++            self.TimezoneRow.set_visible(False)
++
++        self.LanguageRow.connect("notify::selected", self._language_changed)
++        self.TimezoneRow.connect("notify::selected", self._timezone_changed)
++
++    def _select_timezone(self, zone):
++        self._setting_timezone = True
++        self.TimezoneRow.set_selected(self._timezones.index(zone))
++        self._setting_timezone = False
++
++    def _guess_timezone(self):
++        # Until the user picks one, follow the country of the language
++        # (en_US -> America/New_York, de_DE -> Europe/Berlin).
++        lang = self.get_locale() or ''
++        country = lang.partition('.')[0].partition('_')[2]
++        for zone in self._zones_by_country.get(country, []):
++            if zone in self._timezones:
++                self._select_timezone(zone)
++                return
++
++    def _language_changed(self, *args):
++        if not self._timezone_edited:
++            self._guess_timezone()
++
++    def _timezone_changed(self, *args):
++        if not self._setting_timezone:
++            self._timezone_edited = True
++
++    def get_locale(self):
++        index = self.LanguageRow.get_selected()
++        if self._locales and 0 <= index < len(self._locales):
++            return self._locales[index][0]
++        return None
++
++    def get_timezone(self):
++        index = self.TimezoneRow.get_selected()
++        if self._timezones and 0 <= index < len(self._timezones):
++            return self._timezones[index]
++        return None
++
+     def _full_name_changed(self, *args):
+         if not self._username_edited:
+             self._setting_username = True
+@@ -241,7 +416,8 @@ class AccountPage(Adw.NavigationPage):
+ 
+     def get_account(self):
+         full_name = self.FullName.get_text().strip() or self.Username.get_text()
+-        return (full_name, self.Username.get_text(), self.Password.get_text())
++        return (full_name, self.Username.get_text(), self.Password.get_text(),
++                self.get_locale(), self.get_timezone())
+ 
+     @Gtk.Template.Callback()
+     def clicked_next(self, *args):
