@@ -104,6 +104,9 @@ The desktop matches zirconium's core/desktop set (see
   one with `scxctl start -s scx_lavd` (or `scx_bpfland`, ...), or set
   `default_sched` in `/etc/scx_loader.toml` to start it at boot. GameMode's
   daemon, which Flatpak games and launchers reach through its portal.
+- **libfuse 2** (`elements/fdms/fuse2.bst`, the library only) for AppImages
+  made with the old type 2 runtime. GNOME OS has only fuse3; libfuse 2 mounts
+  through fuse3's `fusermount3`.
 - **Kept from GNOME OS:** Nautilus, GNOME Disks, the portals, NetworkManager
   (+ VPN plugins), firewalld, fprintd, flatpak, cups, fwupd, all codecs and
   GStreamer plugin packs.

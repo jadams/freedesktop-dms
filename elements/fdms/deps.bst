@@ -13,6 +13,8 @@ depends:
 - gnome-build-meta.bst:gnomeos-deps/NetworkManager-openvpn.bst
 - gnome-build-meta.bst:gnomeos-deps/alsa-ucm-conf.bst
 - gnome-build-meta.bst:gnomeos-deps/bindfs.bst
+# libfuse 2 for AppImages (fuse3 alone does not run them)
+- fdms/fuse2.bst
 - gnome-build-meta.bst:gnomeos-deps/debuginfod-config.bst
 - gnome-build-meta.bst:gnomeos-deps/disable-iscsi.bst
 - gnome-build-meta.bst:gnomeos-deps/firewalld.bst
