@@ -22,6 +22,7 @@ runtime-depends:
 - gnome-build-meta.bst:sdk/gcr.bst
 - gnome-build-meta.bst:sdk/gtk.bst
 - gnome-build-meta.bst:sdk/pygobject.bst
+- fdms/desktop/gtk4-layer-shell.bst
 - zirconium.bst:desktop/dux-greeter.bst
 
 variables:
