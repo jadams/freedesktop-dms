@@ -276,6 +276,9 @@ jobs:
         # to its branch so the pull request shows as merged, then to main.
         # Pushes made with the job's token start no workflows, so the build of
         # main that publishes is started explicitly.
+        # main only takes a direct push of a pull request's head (repository
+        # rule), so after a rebase wait until GitHub has the new commit as the
+        # pull request's head; pushing right away was rejected.
         if: inputs.merge && github.ref != 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -288,6 +291,17 @@ jobs:
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             rebase origin/main
           git push --force origin "HEAD:${GITHUB_REF}"
+          sha=$(git rev-parse HEAD)
+          for _ in $(seq 1 30); do
+            head=$(curl -fsS -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+              "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" |
+              jq -r '.[0].head.sha // empty') || true
+            [ "${head}" = "${sha}" ] && break
+            sleep 2
+          done
+          if [ "${head}" != "${sha}" ]; then
+            echo "::warning::the pull request's head is ${head:-unknown}, not ${sha}; pushing to main anyway"
+          fi
           git push origin "HEAD:refs/heads/main"
           cd - && git worktree remove --force "${RUNNER_TEMP}/merge"
           curl -fsS -X POST -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
