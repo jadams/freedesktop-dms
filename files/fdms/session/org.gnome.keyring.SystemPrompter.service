@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.gnome.keyring.SystemPrompter
+Exec=/usr/libexec/fdms-keyring-prompter
+SystemdService=fdms-keyring-prompter.service

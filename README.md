@@ -50,8 +50,9 @@ them is in one of these places.
   junction). The zirconium junction overrides its niri with it.
 - `elements/fdms/session.bst`, `files/fdms/`: greetd/greeter PAM and config
   (`/etc/pam.d/fdms-login`: oo7 instead of zirconium's gnome-keyring, with
-  oo7-daemon started for niri sessions), the
-  live session.
+  oo7-daemon started for niri sessions, and `fdms-keyring-prompter` for the
+  keyring's password dialogs, which GNOME Shell shows on GNOME), the live
+  session.
 - `elements/fdms/sysext/`, `elements/fdms/kernel/`: the optional extensions
   and the kernel, which nobody else packages.
 - `utils/gnome-51-keys.sh`: gnome-51 reads some signing keys under older

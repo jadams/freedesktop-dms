@@ -19,3 +19,5 @@ config:
   overrides:
     gnome-build-meta.bst: gnome-build-meta.bst
     freedesktop-sdk.bst: freedesktop-sdk.bst
+    # with GObject introspection, for fdms-keyring-prompter
+    bluefin/gtk4-layer-shell.bst: fdms/desktop/gtk4-layer-shell.bst
