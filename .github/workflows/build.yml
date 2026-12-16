@@ -53,6 +53,7 @@ jobs:
     timeout-minutes: 355
     permissions:
       contents: write  # merge update branches into main
+      pull-requests: write  # ... through their pull requests
       actions: write   # ... and start the build of main that publishes them
     steps:
       - name: Free disk space (GitHub-hosted runners)
@@ -277,28 +278,32 @@ jobs:
           if-no-files-found: ignore
 
       - name: Merge into main
-        # Only main publishes. An update branch that built is rebased onto
-        # main if main moved (several groups update on the same day), pushed
-        # to its branch so the pull request shows as merged, then to main.
-        # Pushes made with the job's token start no workflows, so the build of
+        # Only main publishes. An update branch that built is merged through
+        # its pull request, as "Rebase and merge" would: GitHub rebases it if
+        # main moved (several groups update on the same day). "sha" makes
+        # GitHub refuse if the branch changed since the commit that built.
+        # Merges made with the job's token start no workflows, so the build of
         # main that publishes is started explicitly.
         if: inputs.merge && github.ref != 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # in a worktree of its own: this one has the image version written
-          git fetch origin main
-          git worktree add --detach "${RUNNER_TEMP}/merge" HEAD
-          cd "${RUNNER_TEMP}/merge"
-          git -c user.name="github-actions[bot]" \
-            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            rebase origin/main
-          git push --force origin "HEAD:${GITHUB_REF}"
-          git push origin "HEAD:refs/heads/main"
-          cd - && git worktree remove --force "${RUNNER_TEMP}/merge"
-          curl -fsS -X POST -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
-            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/dispatches" \
-            -d '{"ref": "main"}'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const branch = process.env.GITHUB_REF_NAME;
+            const [pr] = (await github.rest.pulls.list({
+              owner, repo, state: 'open', head: `${owner}:${branch}`,
+            })).data;
+            if (!pr) {
+              core.setFailed(`no open pull request for ${branch}`);
+              return;
+            }
+            await github.rest.pulls.merge({
+              owner, repo, pull_number: pr.number, merge_method: 'rebase', sha: context.sha,
+            });
+            core.info(`merged #${pr.number}`);
+            await github.rest.actions.createWorkflowDispatch({
+              owner, repo, workflow_id: 'build.yml', ref: 'main',
+            });
 
       - name: Publish sysupdate images
         if: github.ref == 'refs/heads/main'
