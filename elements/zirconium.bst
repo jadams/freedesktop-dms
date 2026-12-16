@@ -10,7 +10,7 @@ sources:
 - kind: git_repo
   url: github:zirconium-dev/zirconium-hawaii.git
   track: testing
-  ref: 23b195043a7ce9abdfce21a1ff58922006ec62f5
+  ref: 4d0dda0552a8cdc76f80ce93705ea9c190b79fe1
 
 config:
   options:
