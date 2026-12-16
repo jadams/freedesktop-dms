@@ -1,0 +1,10 @@
+[Unit]
+Description=Prefetch the next /usr image as a delta download
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=3h
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

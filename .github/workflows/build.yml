@@ -305,6 +305,20 @@ jobs:
               owner, repo, workflow_id: 'build.yml', ref: 'main',
             });
 
+      - name: Install desync
+        # cuts the /usr image into chunks for delta downloads
+        # (publish-sysupdate.sh); the version of elements/fdms/deps/desync.bst
+        if: github.ref == 'refs/heads/main'
+        run: |
+          v=1.2.1
+          sum=d4b72ef67ba5fdf30a0f406a523bda3477d1d44abc545af165fa994092e9655a
+          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/desync.tar.gz" \
+            "https://github.com/folbricht/desync/releases/download/v${v}/desync_${v}_linux_amd64.tar.gz"
+          echo "${sum}  ${RUNNER_TEMP}/desync.tar.gz" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/bin"
+          tar -xzf "${RUNNER_TEMP}/desync.tar.gz" -C "${RUNNER_TEMP}/bin" desync
+          echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
+
       - name: Publish sysupdate images
         if: github.ref == 'refs/heads/main'
         env:
@@ -314,6 +328,8 @@ jobs:
           KEEP_VERSIONS: ${{ vars.KEEP_VERSIONS || '2' }}
         run: |
           aws configure set default.s3.addressing_style path
+          # next to the BuildStream cache, so it persists on self-hosted runners
+          export CHUNK_STORE="$(dirname "${BST_CACHE}")/fdms-chunks"
           .github/scripts/publish-sysupdate.sh
           rm -rf update-images
 

@@ -1,0 +1,14 @@
+[Unit]
+Description=Prefetch the next /usr image as a delta download
+Documentation=file:/usr/libexec/fdms-delta-prefetch
+Wants=network-online.target
+After=network-online.target
+ConditionVirtualization=!container
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/fdms-delta-prefetch
+# a background download: stay out of the way of the desktop
+Nice=10
+IOSchedulingClass=idle
+CPUSchedulingPolicy=batch
