@@ -143,6 +143,7 @@ jobs:
           echo "BST_MEMORY_SWAP=$(( MEM_GB - 3 + SWAP_GB ))g" >> "$GITHUB_ENV"
           mkdir -p "${BST_CACHE}"
           echo "BST_CACHE=${BST_CACHE}" >> "$GITHUB_ENV"
+          DISK_GB=$(df --output=size -BG "${BST_CACHE}" | tail -n 1 | tr -dc 0-9)
           cat > "${RUNNER_TEMP}/buildstream.conf" <<EOF
           scheduler:
             builders: 2
@@ -153,7 +154,12 @@ jobs:
             # at most one job per 1.5 GB of RAM: big C++/Rust links need it
             max-jobs: $(( $(nproc) < MEM_GB * 2 / 3 ? $(nproc) : MEM_GB * 2 / 3 ))
           cache:
-            quota: 90%
+            # At most 250 GB (90% of the disk on smaller ones): the shared
+            # Buildbarn cache on the runner VM takes up to ~150 GB of the same
+            # disk, and with 90% the two together could fill it. Everything
+            # here is also in Buildbarn, so what gets evicted comes back from
+            # there quickly.
+            quota: $(( DISK_GB * 9 / 10 < 250 ? DISK_GB * 9 / 10 : 250 ))G
             # BuildStream's default (auto) stores a failed build's sources
             # and build tree in its artifact, which is pushed: for the
             # signing elements, those sources are the private keys
