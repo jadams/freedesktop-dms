@@ -1,0 +1,5 @@
+# NVMe drives: no software I/O scheduler. They have many hardware queues and
+# schedule internally, so mq-deadline (this kernel's default) only adds
+# overhead: on a Samsung 990 PRO, none gave ~5-7% more parallel 4K random reads
+# than mq-deadline or adios. Override with a rule in /etc/udev/rules.d.
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none"

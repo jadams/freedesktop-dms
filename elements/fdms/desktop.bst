@@ -44,6 +44,8 @@ depends:
 - zirconium.bst:desktop/cardwire.bst
 
 # system
+# system defaults (NVMe I/O scheduler)
+- fdms/system-config.bst
 # tuned also provides power-profiles-daemon's D-Bus API (tuned-ppd) for DMS
 - zirconium.bst:core/tuned.bst
 # performance / gaming
