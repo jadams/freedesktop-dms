@@ -53,6 +53,7 @@ jobs:
     timeout-minutes: 355
     permissions:
       contents: write  # merge update branches into main
+      pull-requests: write  # ... through their pull requests
       actions: write   # ... and start the build of main that publishes them
     steps:
       - name: Free disk space (GitHub-hosted runners)
@@ -278,23 +279,25 @@ jobs:
         # Merges made with the job's token start no workflows, so the build of
         # main that publishes is started explicitly.
         if: inputs.merge && github.ref != 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          api() {
-            curl -sS --fail-with-body -H "Authorization: Bearer ${GH_TOKEN}" \
-              -H "Accept: application/vnd.github+json" "$@"
-          }
-          repo="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}"
-          pr=$(api "${repo}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" |
-            jq -r '.[0].number // empty')
-          if [ -z "${pr}" ]; then
-            echo "::error::no open pull request for ${GITHUB_REF_NAME}"
-            exit 1
-          fi
-          api -X PUT "${repo}/pulls/${pr}/merge" \
-            -d "{\"merge_method\": \"rebase\", \"sha\": \"${GITHUB_SHA}\"}"
-          api -X POST "${repo}/actions/workflows/build.yml/dispatches" -d '{"ref": "main"}'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const branch = process.env.GITHUB_REF_NAME;
+            const [pr] = (await github.rest.pulls.list({
+              owner, repo, state: 'open', head: `${owner}:${branch}`,
+            })).data;
+            if (!pr) {
+              core.setFailed(`no open pull request for ${branch}`);
+              return;
+            }
+            await github.rest.pulls.merge({
+              owner, repo, pull_number: pr.number, merge_method: 'rebase', sha: context.sha,
+            });
+            core.info(`merged #${pr.number}`);
+            await github.rest.actions.createWorkflowDispatch({
+              owner, repo, workflow_id: 'build.yml', ref: 'main',
+            });
 
       - name: Publish sysupdate images
         if: github.ref == 'refs/heads/main'
