@@ -5,7 +5,9 @@ kind: junction
 # gnome-build-meta and freedesktop-sdk junctions are replaced with ours. The
 # "upstreams" update group moves the ref to its newest commit.
 # patches/dakota/: gtk4-layer-shell with GObject introspection, which
-# fdms-keyring-prompter needs (fdms/session.bst).
+# fdms-keyring-prompter needs (fdms/session.bst), and Ghostty without its
+# Nautilus extension: xdg-terminal-exec's "Open in Terminal" opens the
+# user's chosen terminal instead.
 sources:
 - kind: git_repo
   url: github:projectbluefin/dakota.git
