@@ -5,10 +5,11 @@
 # the chunks that the installed /usr partitions already hold, downloading only
 # the chunks they lack (desync, casync-compatible). Once the rebuilt image
 # matches the signed SHA256SUMS, a /run/sysupdate.d drop-in points the /usr
-# transfer at it, so systemd-sysupdate (updatectl, DMS, the update timer)
-# installs it from disk and still verifies the signature and checksum itself.
-# Without a ready image there is no drop-in, and sysupdate downloads the full
-# image as usual; nothing here can block an update.
+# transfer at it, so systemd-sysupdate installs it from disk and still
+# verifies the signature and checksum itself. Without a ready image there is
+# no drop-in, and sysupdate downloads the full image as usual; nothing here
+# can block an update. fdms-update runs this before `updatectl update`, and
+# again after it to drop the rebuilt image once it is installed.
 #
 # Server side (.github/scripts/publish-sysupdate.sh): next to each
 # usr-<arch>_<version>_<uuid>.raw.zst, SHA256SUMS lists the uncompressed

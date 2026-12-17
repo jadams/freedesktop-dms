@@ -1,6 +1,7 @@
-# freedesktop-dms: delta downloads for /usr updates. fdms-delta-prefetch
-# rebuilds the next /usr image from the installed ones plus the chunks they
-# lack, then points systemd-sysupdate at it; see the script for the details.
+# freedesktop-dms: delta downloads for /usr updates. fdms-update (what DMS's
+# updater runs) starts fdms-delta-prefetch, which rebuilds the next /usr image
+# from the installed ones plus the chunks they lack and points
+# systemd-sysupdate at it, then runs updatectl update; see the scripts.
 kind: manual
 
 sources:
@@ -20,6 +21,6 @@ config:
   install-commands:
   - |
     install -Dm0755 fdms-delta-prefetch -t "%{install-root}%{libexecdir}"
-    install -Dm0644 fdms-delta-prefetch.service fdms-delta-prefetch.timer -t "%{install-root}%{indep-libdir}/systemd/system"
-    install -d "%{install-root}%{indep-libdir}/systemd/system/timers.target.wants"
-    ln -s ../fdms-delta-prefetch.timer "%{install-root}%{indep-libdir}/systemd/system/timers.target.wants/"
+    install -Dm0755 fdms-update -t "%{install-root}%{bindir}"
+    install -Dm0644 fdms-delta-prefetch.service -t "%{install-root}%{indep-libdir}/systemd/system"
+    install -Dm0644 50-fdms-delta-prefetch.rules -t "%{install-root}%{datadir}/polkit-1/rules.d"

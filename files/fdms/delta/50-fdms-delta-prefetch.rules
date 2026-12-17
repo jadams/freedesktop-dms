@@ -1,0 +1,11 @@
+// freedesktop-dms: members of wheel may start the delta download
+// (fdms-update) without a password. It only downloads and checks signed
+// update files; installing them is still updatectl's own authorization.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "fdms-delta-prefetch.service" &&
+        action.lookup("verb") == "start" &&
+        subject.local && subject.active && subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+});

@@ -3,8 +3,9 @@ From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 15:04:41 +0000
 Subject: [PATCH] Adjust DMS's default settings for freedesktop-dms
 
-- The updater's custom command runs updatectl update: freedesktop-dms
-  updates with systemd-sysupdate, not bootc.
+- The updater's custom command runs fdms-update (updatectl update, with
+  delta downloads): freedesktop-dms updates with systemd-sysupdate, not
+  bootc.
 - The bar's launcher button tints the OS logo (shipped white) with the
   theme's text color ("surface"), so it stays visible in light themes.
 ---
@@ -20,7 +21,7 @@ index 820a60e..82b5beb 100644
    "updaterCheckOnStart": false,
    "updaterUseCustomCommand": true,
 -  "updaterCustomCommand": "bootc update",
-+  "updaterCustomCommand": "updatectl update",
++  "updaterCustomCommand": "fdms-update",
    "updaterTerminalAdditionalParams": "",
    "updaterIntervalSeconds": 1800,
    "updaterIncludeFlatpak": true,
