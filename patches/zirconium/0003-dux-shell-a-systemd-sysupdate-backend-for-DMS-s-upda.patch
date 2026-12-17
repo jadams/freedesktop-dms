@@ -11,8 +11,8 @@ an active session), and installs with updatectl update, or fdms-update
 where freedesktop-dms ships it.
 ---
  elements/desktop/dux-shell.bst                |   2 +
- ...date-add-a-systemd-sysupdate-backend.patch | 311 ++++++++++++++++++
- 2 files changed, 313 insertions(+)
+ ...date-add-a-systemd-sysupdate-backend.patch | 364 ++++++++++++++++++
+ 2 files changed, 366 insertions(+)
  create mode 100644 patches/dux-shell/0001-sysupdate-add-a-systemd-sysupdate-backend.patch
 
 diff --git a/elements/desktop/dux-shell.bst b/elements/desktop/dux-shell.bst
@@ -30,11 +30,11 @@ index 9320445..c1bc06f 100644
  - freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
 diff --git a/patches/dux-shell/0001-sysupdate-add-a-systemd-sysupdate-backend.patch b/patches/dux-shell/0001-sysupdate-add-a-systemd-sysupdate-backend.patch
 new file mode 100644
-index 0000000..40795dc
+index 0000000..3531b0b
 --- /dev/null
 +++ b/patches/dux-shell/0001-sysupdate-add-a-systemd-sysupdate-backend.patch
-@@ -0,0 +1,311 @@
-+From 8f3aa60c01763aa08e3276a6379157c95755aa17 Mon Sep 17 00:00:00 2001
+@@ -0,0 +1,364 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 +From: John Adams <6990300+jadams@users.noreply.github.com>
 +Date: Wed, 16 Dec 2026 22:00:30 -0500
 +Subject: [PATCH] sysupdate: add a systemd-sysupdate backend
@@ -53,18 +53,18 @@ index 0000000..40795dc
 +wrapper adds delta downloads); both authorize through polkit
 +themselves.
 +---
-+ .../server/sysupdate/backend_sysupdate.go     | 187 ++++++++++++++++++
-+ .../sysupdate/backend_sysupdate_test.go       |  84 ++++++++
-+ 2 files changed, 271 insertions(+)
++ .../server/sysupdate/backend_sysupdate.go     | 213 ++++++++++++++++++
++ .../sysupdate/backend_sysupdate_test.go       | 111 +++++++++
++ 2 files changed, 324 insertions(+)
 + create mode 100644 core/internal/server/sysupdate/backend_sysupdate.go
 + create mode 100644 core/internal/server/sysupdate/backend_sysupdate_test.go
 +
 +diff --git a/core/internal/server/sysupdate/backend_sysupdate.go b/core/internal/server/sysupdate/backend_sysupdate.go
 +new file mode 100644
-+index 0000000..5332d66
++index 0000000..b9ccca9
 +--- /dev/null
 ++++ b/core/internal/server/sysupdate/backend_sysupdate.go
-+@@ -0,0 +1,187 @@
++@@ -0,0 +1,213 @@
 ++package sysupdate
 ++
 ++import (
@@ -73,6 +73,7 @@ index 0000000..40795dc
 ++	"os"
 ++	"path/filepath"
 ++	"strings"
+++	"sync"
 ++
 ++	"github.com/godbus/dbus/v5"
 ++)
@@ -241,7 +242,32 @@ index 0000000..40795dc
 ++	if opts.DryRun || !BackendHasTargets(b, opts.Targets, opts.IncludeAUR, opts.IncludeFlatpak) {
 ++		return nil
 ++	}
+++	if onLine != nil {
+++		onLine = updatectlLines(onLine)
+++	}
 ++	return Run(ctx, sysupdateUpgradeArgv(commandExists), RunOptions{OnLine: onLine, AttachStdio: opts.AttachStdio})
+++}
+++
+++// Off a terminal, updatectl redraws its progress on every tick: the whole
+++// block again (its progress bars print nothing there, leaving blank lines),
+++// then a "------" separator. updatectlLines passes each line on once. stdout
+++// and stderr are read concurrently, hence the lock.
+++func updatectlLines(onLine func(string)) func(string) {
+++	var mu sync.Mutex
+++	var last string
+++	return func(line string) {
+++		trimmed := strings.TrimSpace(line)
+++		if trimmed == "" || trimmed == "------" {
+++			return
+++		}
+++		mu.Lock()
+++		defer mu.Unlock()
+++		if line == last {
+++			return
+++		}
+++		last = line
+++		onLine(line)
+++	}
 ++}
 ++
 ++func sysupdateUpgradeArgv(exists func(string) bool) []string {
@@ -254,10 +280,10 @@ index 0000000..40795dc
 ++}
 +diff --git a/core/internal/server/sysupdate/backend_sysupdate_test.go b/core/internal/server/sysupdate/backend_sysupdate_test.go
 +new file mode 100644
-+index 0000000..a9571d4
++index 0000000..ed9c53e
 +--- /dev/null
 ++++ b/core/internal/server/sysupdate/backend_sysupdate_test.go
-+@@ -0,0 +1,84 @@
++@@ -0,0 +1,111 @@
 ++package sysupdate
 ++
 ++import (
@@ -340,6 +366,33 @@ index 0000000..40795dc
 ++	}
 ++	if got := sysupdateUpgradeArgv(has("updatectl", "fdms-update")); !reflect.DeepEqual(got, []string{"fdms-update"}) {
 ++		t.Errorf("with fdms-update: got %v", got)
+++	}
+++}
+++
+++func TestUpdatectlLines(t *testing.T) {
+++	in := []string{
+++		"Looking for a delta download of the update…",
+++		"c.2 is ready to install",
+++		"", "------", "", "------",
+++		"host@c.2: \\ Installing", "------",
+++		"host@c.2: \\ Installing", "------",
+++		"host@c.2: ✓ Done",
+++		"Removed the delta drop-in",
+++	}
+++	want := []string{
+++		"Looking for a delta download of the update…",
+++		"c.2 is ready to install",
+++		"host@c.2: \\ Installing",
+++		"host@c.2: ✓ Done",
+++		"Removed the delta drop-in",
+++	}
+++	var got []string
+++	onLine := updatectlLines(func(line string) { got = append(got, line) })
+++	for _, line := range in {
+++		onLine(line)
+++	}
+++	if !reflect.DeepEqual(got, want) {
+++		t.Errorf("got %q, want %q", got, want)
 ++	}
 ++}
 +-- 
