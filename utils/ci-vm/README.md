@@ -62,7 +62,8 @@ Secrets (Settings → Secrets and variables → Actions):
 |---|---|
 | `FDMS_CACHE_CLIENT` | the artifact cache's CA and CI client certificate; `setup.sh` writes it to `/var/lib/fdms-cache/pki/FDMS_CACHE_CLIENT.b64` |
 | `FDMS_BOOT_KEYS` | the signing keys, from `utils/export-ci-keys.sh` |
-| `OCI_S3_ACCESS_KEY`, `OCI_S3_SECRET_KEY` | the Object Storage bucket the images are published to |
+| `UPDATES_S3_ACCESS_KEY`, `UPDATES_S3_SECRET_KEY` | the sysupdate server the update images are published to (`utils/sysupdate-server`) |
+| `OCI_S3_ACCESS_KEY`, `OCI_S3_SECRET_KEY` | the Oracle Object Storage bucket the installer ISO is published to |
 
 Variables (optional): `FDMS_RUNNER` (runner label, default `fdms`),
 `FDMS_CACHE_HOST` (default `localhost`), `KEEP_VERSIONS` (default 2).

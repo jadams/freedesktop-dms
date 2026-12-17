@@ -99,11 +99,12 @@ systemctl is-active versitygw caddy
 cat <<EOF
 
 Downloads: https://${name}/<branch>/sysupdate/ (sysupdate-url).
-CI uploads (build.yml): repository variables S3_ENDPOINT=https://${name}:11000,
-S3_BUCKET=${bucket} and S3_REGION=${region}; the secrets OCI_S3_ACCESS_KEY and
-OCI_S3_SECRET_KEY are the two keys in $B/s3.env, e.g.
-  sudo sh -c '. $B/s3.env; printf %s "\$ROOT_ACCESS_KEY_ID"' | gh secret set OCI_S3_ACCESS_KEY -R <owner>/<repo>
-  sudo sh -c '. $B/s3.env; printf %s "\$ROOT_SECRET_ACCESS_KEY"' | gh secret set OCI_S3_SECRET_KEY -R <owner>/<repo>
+CI uploads (build.yml): https://${name}:11000, bucket ${bucket}, region ${region}
+(the repository variables UPDATES_S3_ENDPOINT, UPDATES_S3_BUCKET and S3_REGION
+if they differ from build.yml's defaults); the secrets UPDATES_S3_ACCESS_KEY
+and UPDATES_S3_SECRET_KEY are the two keys in $B/s3.env, e.g.
+  sudo sh -c '. $B/s3.env; printf %s "\$ROOT_ACCESS_KEY_ID"' | gh secret set UPDATES_S3_ACCESS_KEY -R <owner>/<repo>
+  sudo sh -c '. $B/s3.env; printf %s "\$ROOT_SECRET_ACCESS_KEY"' | gh secret set UPDATES_S3_SECRET_KEY -R <owner>/<repo>
 EOF
 if [ -n "${tls}" ]; then
     echo "Certificates come from Caddy's own CA (an IP address): clients need"

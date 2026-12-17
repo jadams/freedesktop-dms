@@ -1,11 +1,14 @@
 # freedesktop-dms: build the sysupdate images (and optionally the installer
-# ISO) and publish them to the Oracle Cloud Object Storage bucket that
-# sysupdate-url in project.conf points at.
+# ISO) and publish them: the images to our own sysupdate server
+# (utils/sysupdate-server), which sysupdate-url in project.conf points at, the
+# ISO to the Oracle Cloud Object Storage bucket.
 #
 # Required repository secrets:
 #   FDMS_BOOT_KEYS      output of utils/export-ci-keys.sh
-#   OCI_S3_ACCESS_KEY   Oracle "Customer secret key" (S3 compatibility) id
-#   OCI_S3_SECRET_KEY   ... and its secret
+#   UPDATES_S3_ACCESS_KEY, UPDATES_S3_SECRET_KEY
+#                       the sysupdate server's S3 keys (its s3.env)
+#   OCI_S3_ACCESS_KEY   Oracle "Customer secret key" (S3 compatibility) id,
+#   OCI_S3_SECRET_KEY   ... and its secret, for the ISO
 #   FDMS_CACHE_CLIENT   CA + CI client certificate for the artifact cache
 #                       (utils/cache-server/README.md); optional but without it
 #                       every run builds from scratch
@@ -14,11 +17,13 @@
 #                       "ubuntu-24.04" for GitHub's runners)
 #   FDMS_CACHE_HOST     artifact cache address (default localhost, the cache
 #                       next to the self-hosted runner)
-#   S3_ENDPOINT, S3_BUCKET, S3_REGION
-#                       where images are published (default: the Oracle
-#                       bucket; utils/sysupdate-server/README.md for a server
-#                       of our own). OCI_S3_ACCESS_KEY/SECRET_KEY are its keys.
-#   KEEP_VERSIONS       sysupdate versions kept in the bucket (default 2)
+#   UPDATES_S3_ENDPOINT, UPDATES_S3_BUCKET
+#                       the sysupdate server's S3 API (default
+#                       https://fdms.o.bit.sc:11000, bucket fdms)
+#   ISO_S3_ENDPOINT, ISO_S3_BUCKET
+#                       where the ISO goes (default: the Oracle bucket)
+#   S3_REGION           the region both are signed for (default us-ashburn-1)
+#   KEEP_VERSIONS       sysupdate versions kept on the server (default 2)
 name: build
 
 on:
@@ -43,8 +48,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  S3_ENDPOINT: ${{ vars.S3_ENDPOINT || 'https://idukaimbkkoi.compat.objectstorage.us-ashburn-1.oraclecloud.com' }}
-  S3_BUCKET: ${{ vars.S3_BUCKET || 'fdms' }}
+  UPDATES_S3_ENDPOINT: ${{ vars.UPDATES_S3_ENDPOINT || 'https://fdms.o.bit.sc:11000' }}
+  UPDATES_S3_BUCKET: ${{ vars.UPDATES_S3_BUCKET || 'fdms' }}
+  ISO_S3_ENDPOINT: ${{ vars.ISO_S3_ENDPOINT || 'https://idukaimbkkoi.compat.objectstorage.us-ashburn-1.oraclecloud.com' }}
+  ISO_S3_BUCKET: ${{ vars.ISO_S3_BUCKET || 'fdms' }}
   SYSUPDATE_BRANCH: nightly
   AWS_DEFAULT_REGION: ${{ vars.S3_REGION || 'us-ashburn-1' }}
   # Oracle's S3 API does not implement the newer default checksums
@@ -334,8 +341,10 @@ jobs:
       - name: Publish sysupdate images
         if: github.ref == 'refs/heads/main'
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.OCI_S3_ACCESS_KEY }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.UPDATES_S3_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.UPDATES_S3_SECRET_KEY }}
+          S3_ENDPOINT: ${{ env.UPDATES_S3_ENDPOINT }}
+          S3_BUCKET: ${{ env.UPDATES_S3_BUCKET }}
           S3_PREFIX: ${{ env.SYSUPDATE_BRANCH }}/sysupdate
           KEEP_VERSIONS: ${{ vars.KEEP_VERSIONS || '2' }}
         run: |
@@ -348,6 +357,8 @@ jobs:
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.OCI_S3_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_KEY }}
+          S3_ENDPOINT: ${{ env.ISO_S3_ENDPOINT }}
+          S3_BUCKET: ${{ env.ISO_S3_BUCKET }}
         run: |
           aws configure set default.s3.addressing_style path
           dest="s3://${S3_BUCKET}/${SYSUPDATE_BRANCH}/iso"

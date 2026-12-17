@@ -382,9 +382,10 @@ and approve pull requests" in the repository's Actions settings.
 ## Updates
 
 The `.transfer` files use `@sysupdate-url@`, filled from `sysupdate-url`
-(patch 0002): the public Oracle Cloud Object Storage bucket `fdms`.
-`.github/workflows/build.yml` builds the update images on every push to
-`main`, signs `SHA256SUMS` with the distribution key and uploads them,
+(patch 0002): our sysupdate server, `https://fdms.o.bit.sc/nightly/sysupdate/`
+(`utils/sysupdate-server/`). `.github/workflows/build.yml` builds the update
+images on every push to `main`, signs `SHA256SUMS` with the distribution key
+and uploads them,
 keeping the newest two versions (`.github/scripts/publish-sysupdate.sh`).
 Keys: `utils/export-ci-keys.sh` generates them (RSA-4096 for UEFI/shim,
 P-384 for everything else) and packs them for the `FDMS_BOOT_KEYS` secret.
