@@ -240,6 +240,8 @@ func testPrepare(t *testing.T, published string, ranges bool) {
 		PartLabels: parts,
 		DropinDir:  filepath.Join(dir, "run/sysupdate.d", transfer+".d"),
 		SourceURL:  server.URL + "/nightly/sysupdate/",
+		// c.1 is "running": its seed is trusted, not checked by desync.
+		booted: func(string) (string, string) { return "fdms_usr_c.1", filepath.Join(parts, "fdms_usr_c.1") },
 		verify: func(s, sig []byte, _ string) error {
 			if string(s) != sums || string(sig) != "signature" {
 				t.Error("verify got the wrong listing")

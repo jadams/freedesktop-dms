@@ -49,6 +49,8 @@ type Delta struct {
 
 	// verify checks SHA256SUMS against its signature (replaced in tests).
 	verify func(sums, sig []byte, keyring string) error
+	// booted finds the running /usr's label and dm-verity device (bootedUsr).
+	booted func(partLabels string) (label, dev string)
 }
 
 func NewDelta() *Delta {
@@ -57,6 +59,7 @@ func NewDelta() *Delta {
 		PartLabels: env("FDMS_DELTA_PARTLABELS", "/dev/disk/by-partlabel"),
 		DropinDir:  filepath.Join(env("FDMS_DELTA_RUNDIR", "/run"), "sysupdate.d", transfer+".d"),
 		verify:     verifySignature,
+		booted:     bootedUsr,
 	}
 	d.configure(env("FDMS_DELTA_CONFIG", "/etc/fdms-delta.conf"), "/")
 	return d
@@ -279,10 +282,11 @@ func digits(s string) int {
 // Prepare rebuilds the newest /usr image and writes the drop-in. An error
 // means sysupdate downloads the full image.
 func (d *Delta) Prepare(ctx context.Context) error {
-	for _, dir := range []string{"v", "seeds"} {
+	for _, dir := range []string{"", "v", "seeds"} {
 		if err := os.MkdirAll(filepath.Join(d.Cache, dir), 0o755); err != nil {
 			return err
 		}
+		noCopyOnWrite(filepath.Join(d.Cache, dir))
 	}
 
 	// 1. The signed listing, verified like sysupdate does.
@@ -445,6 +449,10 @@ func (d *Delta) seeds(ctx context.Context, sums Sums, idx desync.Index, vdir, im
 	suffix := fmt.Sprintf("@%d-%d-%d", params.Min/1024, params.Avg/1024, params.Max/1024)
 	dst := filepath.Join(vdir, image+".part")
 
+	var bootLabel, bootDev string
+	if d.booted != nil {
+		bootLabel, bootDev = d.booted(d.PartLabels)
+	}
 	devs, _ := filepath.Glob(filepath.Join(d.PartLabels, "fdms_usr_*"))
 	var seeds []desync.Seed
 	have := map[desync.ChunkID]bool{}
@@ -453,6 +461,12 @@ func (d *Delta) seeds(ctx context.Context, sums Sums, idx desync.Index, vdir, im
 		label := filepath.Base(dev)
 		if strings.HasPrefix(label, "fdms_usr_v_") || label == "fdms_usr_empty" {
 			continue
+		}
+		// The running /usr is read through dm-verity, which checks every
+		// block against the signed root hash: desync need not check it.
+		trusted := label == bootLabel
+		if trusted {
+			dev = bootDev
 		}
 		seedIndex := filepath.Join(d.Cache, "seeds", label+suffix+".caibx")
 		keep[filepath.Base(seedIndex)] = true
@@ -477,10 +491,15 @@ func (d *Delta) seeds(ctx context.Context, sums Sums, idx desync.Index, vdir, im
 				continue
 			}
 		}
-		seed, err := desync.NewFileSeed(dst, dev, sidx, desync.IndexRegenerationSettings{ChunkingSettings: settings})
+		fileSeed, err := desync.NewFileSeed(dst, dev, sidx, desync.IndexRegenerationSettings{ChunkingSettings: settings})
 		if err != nil {
 			say("Skipping %s: %v", label, err)
 			continue
+		}
+		var seed desync.Seed = fileSeed
+		if trusted {
+			seed = &trustedSeed{fileSeed}
+			say("Reading the running %s through dm-verity", strings.TrimPrefix(label, "fdms_usr_"))
 		}
 		seeds = append(seeds, seed)
 		for _, c := range sidx.Chunks {

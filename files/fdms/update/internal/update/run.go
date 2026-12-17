@@ -4,7 +4,9 @@
 //     changed, and point systemd-sysupdate at it (delta.go).
 //  2. Acquire and install the update through systemd-sysupdated's D-Bus API,
 //     as updatectl update does (sysupdate.go). Without a rebuilt image (no
-//     delta published, or it failed) sysupdate downloads the full image.
+//     delta published, or it failed) sysupdate downloads the full image; if
+//     sysupdate rejects the rebuilt image, it is dropped and the full image
+//     downloaded instead.
 //  3. Remove the pointer, and once the update is installed, the rebuilt image.
 //
 // It reports one line per step and every 10% of a download through Say.
@@ -66,14 +68,23 @@ func run(ctx context.Context, delta *Delta) error {
 	say("Update available: %s", version)
 
 	say("Looking for a delta download of the update…")
+	rebuilt := true
 	if err := delta.Prepare(ctx); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		rebuilt = false
 		say("No delta download this time (%v); downloading the full image.", err)
 	}
 
 	acquired, err := sysupdate.Run(ctx, "Acquire", version, "Downloading "+version)
+	if err != nil && rebuilt && ctx.Err() == nil {
+		// e.g. a rebuilt image sysupdate does not accept: the full download
+		// still can be.
+		say("Installing from the rebuilt image failed (%v); downloading the full image.", err)
+		delta.Clean(true)
+		acquired, err = sysupdate.Run(ctx, "Acquire", version, "Downloading "+version)
+	}
 	if err != nil {
 		return err
 	}
