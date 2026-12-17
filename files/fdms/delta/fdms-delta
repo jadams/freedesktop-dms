@@ -1,15 +1,19 @@
 #!/bin/bash
-# freedesktop-dms: delta downloads for the /usr image.
+# freedesktop-dms: delta downloads for the /usr image, run by fdms-update.
 #
-# Before an update is installed, rebuild the newest /usr image locally from
-# the chunks that the installed /usr partitions already hold, downloading only
-# the chunks they lack (desync, casync-compatible). Once the rebuilt image
-# matches the signed SHA256SUMS, a /run/sysupdate.d drop-in points the /usr
-# transfer at it, so systemd-sysupdate installs it from disk and still
-# verifies the signature and checksum itself. Without a ready image there is
-# no drop-in, and sysupdate downloads the full image as usual; nothing here
-# can block an update. fdms-update runs this before `updatectl update`, and
-# again after it to drop the rebuilt image once it is installed.
+#   fdms-delta prepare    rebuild the newest /usr image locally from the chunks
+#                         that the installed /usr partitions already hold,
+#                         downloading only the chunks they lack (desync,
+#                         casync-compatible). Once it matches the signed
+#                         SHA256SUMS, a /run/sysupdate.d drop-in points the
+#                         /usr transfer at it, so systemd-sysupdate installs it
+#                         from disk and still verifies the signature and
+#                         checksum itself. Without it, sysupdate downloads the
+#                         full image as usual; nothing here can block an update.
+#   fdms-delta clean      remove the drop-in (the rebuilt image is kept, for
+#                         a retry)
+#   fdms-delta clean all  also remove the rebuilt image and downloaded chunks
+#                         (after the update is installed)
 #
 # Server side (.github/scripts/publish-sysupdate.sh): next to each
 # usr-<arch>_<version>_<uuid>.raw.zst, SHA256SUMS lists the uncompressed
@@ -17,6 +21,7 @@
 # and its chunk index, ...erofs.caibx. The chunks are in a store next to the
 # sysupdate directory: <...>/sysupdate/ -> <...>/chunks/.
 set -euo pipefail
+mode=${1:-}
 
 transfer=81-gnomeos-usr.transfer
 # The FDMS_DELTA_* paths are only for testing without root.
@@ -54,12 +59,8 @@ remove_dropin() {
     fi
 }
 
-# (by command line: the 15-character process name would be cut short)
-sysupdate_running() { pgrep -f '/systemd-sysupdate( |$)' >/dev/null; }
-
 # Keep the cache from growing: remove version directories other than $1.
 prune_cache() {
-    sysupdate_running && return 0
     local d
     for d in "${cache}"/v/*/; do
         [ -d "${d}" ] || continue
@@ -67,6 +68,15 @@ prune_cache() {
         rm -rf "${d}"
     done
 }
+
+case "${mode}" in
+clean)
+    remove_dropin
+    [ "${2:-}" = all ] && { prune_cache; rm -rf "${cache}/chunks" "${cache}"/tmp.*; }
+    exit 0 ;;
+prepare) ;;
+*) echo "usage: $0 prepare | clean [all]" >&2; exit 2 ;;
+esac
 
 mkdir -p "${cache}/v" "${cache}/seeds" "${cache}/chunks"
 tmp=$(mktemp -d "${cache}/tmp.XXXXXX")
@@ -79,7 +89,7 @@ keyring=/usr/lib/systemd/import-pubring.pgp
 [ -r /etc/systemd/import-pubring.pgp ] && keyring=/etc/systemd/import-pubring.pgp
 [ -n "${KEYRING}" ] && keyring=${KEYRING}
 gpgv --quiet --keyring "${keyring}" "${tmp}/SHA256SUMS.gpg" "${tmp}/SHA256SUMS" 2>/dev/null ||
-    { log "SHA256SUMS signature check failed"; remove_dropin; exit 1; }
+    { log "SHA256SUMS signature check failed"; exit 1; }
 
 # 2. The newest version, and its chunk index. (Only the newest: the drop-in
 # limits sysupdate to the rebuilt image, so an older one would hold updates
@@ -92,7 +102,7 @@ index=$(grep -E "^usr-${arch}_.+_[0-9a-f-]+\.erofs\.caibx$" <<< "${files}" |
     grep -F "usr-${arch}_${version}_" | head -n 1 || true)
 if [ -z "${version}" ] || [ -z "${index}" ]; then
     log "No delta index for the newest version; leaving updates to sysupdate"
-    remove_dropin; prune_cache; exit 0
+    prune_cache; exit 0
 fi
 image=${index%.caibx}
 hash_of() { awk -v f="$1" '{n=$2; sub(/^\*/, "", n)} n==f {print $1}' "${tmp}/SHA256SUMS"; }
@@ -100,14 +110,14 @@ hash_of() { awk -v f="$1" '{n=$2; sub(/^\*/, "", n)} n==f {print $1}' "${tmp}/SH
 # 3. Nothing to do when that version is installed (booted or not yet).
 if [ -e "${partlabels}/fdms_usr_${version}" ]; then
     log "${version} is installed"
-    remove_dropin; prune_cache; rm -rf "${cache}/chunks"; exit 0
+    prune_cache; rm -rf "${cache}/chunks"; exit 0
 fi
 
 vdir=${cache}/v/${version}
 write_dropin() {
     mkdir -p "${dropin_dir}"
     cat > "${dropin}.tmp" <<EOF
-# Written by fdms-delta-prefetch: ${version} was rebuilt from delta chunks.
+# Written by fdms-delta: ${version} was rebuilt from delta chunks.
 [Source]
 Path=file://${vdir}/
 MatchPattern=
@@ -152,7 +162,7 @@ done
 if [ ${#seeds[@]} -eq 0 ]; then
     # e.g. the live ISO: a delta would just be the full download, done twice
     log "No installed /usr partition to seed from; leaving updates to sysupdate"
-    remove_dropin; exit 0
+    exit 0
 fi
 # Drop seed indexes of partitions that are gone or were rewritten.
 for s in "${cache}"/seeds/*.caibx; do
@@ -161,8 +171,8 @@ for s in "${cache}"/seeds/*.caibx; do
     [ -e "${partlabels}/${label}" ] || rm -f "${s}" "${s%.caibx}"
 done
 
-# 6. Rebuild. Downloaded chunks stay in the cache store, so an interrupted
-# run resumes where it stopped.
+# 6. Rebuild. Downloaded chunks stay in the cache store until the image is
+# complete, so an interrupted run resumes where it stopped.
 mkdir -p "${vdir}"
 log "Rebuilding ${image} from $((${#seeds[@]} / 2)) installed image(s) and ${STORE_URL}"
 desync extract -n 16 --print-stats -s "${STORE_URL}" -c "${cache}/chunks" \

@@ -10,7 +10,7 @@
 # with the distribution key (overlay/gnome-build-meta/files/boot-keys/private-key). Files that belong
 # only to older versions are deleted after the new SHA256SUMS is live.
 #
-# Delta downloads (fdms-delta-prefetch, elements/fdms/delta.bst): the /usr
+# Delta downloads (fdms-update, elements/fdms/delta.bst): the /usr
 # image is also cut into chunks (desync, casync format). SHA256SUMS lists the
 # uncompressed image under its name with .erofs for .raw (only its hash; the
 # file itself is never uploaded) and its chunk index (.erofs.caibx). The

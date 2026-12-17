@@ -12,7 +12,7 @@ A server of our own has no request limit.
   `/var/lib/fdms-sysupdate/s3/<bucket>/<key>`. It listens on localhost only.
 - [Caddy](https://caddyserver.com/) does HTTPS:
   - port **443**: the bucket's files, read-only, for clients (sysupdate and
-    fdms-delta-prefetch only ever GET files). No directory listings.
+    fdms-update only ever GET files). No directory listings.
   - port **11003**: the S3 API (versitygw), for CI.
   - port **80**: redirects to HTTPS, and answers Let's Encrypt.
 

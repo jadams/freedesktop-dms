@@ -1,18 +1,35 @@
 #!/bin/bash
-# freedesktop-dms: update the system. Rebuilds the new /usr image from the
-# installed one plus the chunks that changed (fdms-delta-prefetch.service),
-# so that updatectl installs it from disk instead of downloading all of it;
-# without a delta (none published, or it failed) updatectl downloads the
-# full image as usual. DMS's updater runs this. Arguments go to
-# `updatectl update`.
+# freedesktop-dms: update the system (what DMS's updater runs).
+#
+# 1. Rebuild the new /usr image from the installed one plus the chunks that
+#    changed, and point systemd-sysupdate at it (fdms-delta prepare).
+# 2. updatectl update: installs that image from disk; without one (no delta
+#    published, or it failed) it downloads the full image as usual.
+# 3. Remove the pointer, and once the update is installed, the rebuilt image.
+#
+# It runs as root through pkexec; like updatectl update, it needs no password
+# in an active local session (org.freedesktop-dms.update). It takes no
+# arguments: for other updatectl operations, use updatectl.
 set -u
 
-echo "Looking for a delta download of the update…"
-if ! systemctl start fdms-delta-prefetch.service; then
-    echo "No delta download this time (see journalctl -u fdms-delta-prefetch); updatectl downloads the full image." >&2
+if [ "$(id -u)" != 0 ]; then
+    [ $# -eq 0 ] || { echo "usage: fdms-update (no arguments; see updatectl for more)" >&2; exit 2; }
+    exec pkexec /usr/bin/fdms-update
 fi
-updatectl update "$@"
+[ $# -eq 0 ] || { echo "usage: fdms-update" >&2; exit 2; }
+
+delta=/usr/libexec/fdms-delta
+exec 9>/run/fdms-update.lock
+flock -n 9 || { echo "fdms-update is already running" >&2; exit 1; }
+trap '"${delta}" clean' EXIT
+trap 'exit 130' INT TERM HUP
+
+"${delta}" clean    # a pointer left by an interrupted run
+echo "Looking for a delta download of the update…"
+"${delta}" prepare ||
+    echo "No delta download this time; updatectl downloads the full image." >&2
+
+updatectl update
 rc=$?
-# Once the update is installed, the next run drops the rebuilt image
-[ "${rc}" -eq 0 ] && systemctl start --no-block fdms-delta-prefetch.service
+[ "${rc}" -eq 0 ] && "${delta}" clean all
 exit "${rc}"
