@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 23:07:04 -0500
+Subject: [PATCH] gtk4-layer-shell: build the GObject introspection data
+
+freedesktop-dms's keyring prompter (fdms-keyring-prompter, Python)
+uses gtk4-layer-shell through GObject introspection to show the
+keyring's password prompt as a screen overlay. Ghostty and the
+prompter then share this one build.
+---
+ elements/bluefin/gtk4-layer-shell.bst | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/elements/bluefin/gtk4-layer-shell.bst b/elements/bluefin/gtk4-layer-shell.bst
+index 1236889..263b488 100644
+--- a/elements/bluefin/gtk4-layer-shell.bst
++++ b/elements/bluefin/gtk4-layer-shell.bst
+@@ -2,6 +2,7 @@ kind: meson
+ 
+ build-depends:
+ - freedesktop-sdk.bst:public-stacks/buildsystem-meson.bst
++- gnome-build-meta.bst:sdk/gobject-introspection.bst
+ 
+ depends:
+ - gnome-build-meta.bst:sdk/gtk.bst
+@@ -15,5 +16,5 @@ sources:
+ variables:
+   meson-local: >-
+     -Dexamples=false
+-    -Dintrospection=false
++    -Dintrospection=true
+     -Dvapi=false
+-- 
+2.56.1
+

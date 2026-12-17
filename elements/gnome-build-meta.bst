@@ -23,12 +23,16 @@ config:
     recc: passthrough
 
   overrides:
-    # Our freedesktop-sdk junction carries the CachyOS kernel override; both
-    # projects must use the same one.
-    freedesktop-sdk.bst: freedesktop-sdk.bst
-    freedesktop-sdk-extra.bst: freedesktop-sdk-extra.bst
-    # The package set of the image (niri + DankMaterialShell instead of GNOME)
-    gnomeos-deps/deps.bst: fdms/deps.bst
+    # In gnome-build-meta's freedesktop-sdk, which is the one everything uses
+    # (elements/freedesktop-sdk.bst): the CachyOS kernel, built from source,
+    # instead of freedesktop-sdk's
+    freedesktop-sdk.bst:components/linux.bst: fdms/kernel/linux-cachyos.bst
+    # gnome-build-meta has its own iio-sensor-proxy; zirconium's iio-niri
+    # depends on freedesktop-sdk's, and the image must have only one
+    freedesktop-sdk.bst:components/iio-sensor-proxy.bst: gnome-build-meta.bst:gnomeos-deps/iio-sensor-proxy.bst
+    # Our packages in the image's package set (niri + DankMaterialShell
+    # instead of GNOME: patch 0014)
+    gnomeos-deps/fdms.bst: fdms/deps.bst
     # Contents of the optional extensions (patches 0008 and 0009)
     gnomeos-deps/coolercontrol.bst: fdms/sysext/coolercontrol.bst
     gnomeos-deps/sunshine.bst: fdms/sysext/sunshine.bst

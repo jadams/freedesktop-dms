@@ -6,11 +6,15 @@ kind: junction
 # zirconium builds on the same gnome-build-meta branch and freedesktop-sdk as
 # we do; its junctions to them are replaced with ours so everything is built
 # once. The "upstreams" update group moves the ref to its newest commit.
+# patches/zirconium/: niri may render in software in VMs, and links a static
+# libdisplay-info 0.3 while it needs one (ours is freedesktop-sdk's 0.4).
 sources:
 - kind: git_repo
   url: github:zirconium-dev/zirconium-hawaii.git
   track: testing
   ref: 4d0dda0552a8cdc76f80ce93705ea9c190b79fe1
+- kind: patch_queue
+  path: patches/zirconium
 
 config:
   options:
@@ -21,5 +25,3 @@ config:
     gnome-build-meta.bst: gnome-build-meta.bst
     freedesktop-sdk.bst: freedesktop-sdk.bst
     freedesktop-sdk-extra.bst: freedesktop-sdk-extra.bst
-    # niri with our patch for software rendering in VMs (see the element)
-    desktop/niri.bst: fdms/desktop/niri.bst
