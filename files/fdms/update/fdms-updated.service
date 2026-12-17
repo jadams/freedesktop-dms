@@ -1,0 +1,25 @@
+# freedesktop-dms: the update service behind fdms-update, started by D-Bus
+# activation (org.freedesktop_dms.Update1) and exiting when idle. It rebuilds
+# the /usr image from delta chunks (block devices, /var/cache, /run) and
+# drives systemd-sysupdated.
+[Unit]
+Description=freedesktop-dms update service
+After=network-online.target
+
+[Service]
+Type=dbus
+BusName=org.freedesktop_dms.Update1
+ExecStart=/usr/libexec/fdms-updated
+KillMode=mixed
+TimeoutStopSec=1min
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native

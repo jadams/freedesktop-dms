@@ -2,9 +2,10 @@
 <!DOCTYPE policyconfig PUBLIC
   "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
   "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
-<!-- freedesktop-dms: fdms-update runs as root through pkexec. Like
-     systemd-sysupdate's own update action (org.freedesktop.sysupdate1.update),
-     it needs no password in an active local session. -->
+<!-- freedesktop-dms: fdms-updated checks this for each caller of Update and
+     Cancel. Like systemd-sysupdate's own update action
+     (org.freedesktop.sysupdate1.update), it needs no password in an active
+     local session. -->
 <policyconfig>
   <vendor>freedesktop-dms</vendor>
   <action id="org.freedesktop-dms.update">
@@ -15,6 +16,5 @@
       <allow_inactive>auth_admin</allow_inactive>
       <allow_active>yes</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/fdms-update</annotate>
   </action>
 </policyconfig>

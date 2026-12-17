@@ -1,4 +1,4 @@
-package main
+package update
 
 // Delta downloads for the /usr image: rebuild the newest image locally from
 // the chunks that the installed /usr partitions already hold, downloading

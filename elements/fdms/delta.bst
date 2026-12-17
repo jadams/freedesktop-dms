@@ -1,8 +1,10 @@
 # freedesktop-dms: fdms-update, what DMS's updater runs (through its
-# systemd-sysupdate backend, patches/zirconium/). It rebuilds the next /usr
-# image from the installed ones plus the chunks they lack (desync, as a
-# library), points systemd-sysupdate at it and installs the update through
-# systemd-sysupdated's D-Bus API; see files/fdms/update/.
+# systemd-sysupdate backend, patches/zirconium/), and fdms-updated, the
+# D-Bus-activated system service that does the work as root after asking
+# polkit. It rebuilds the next /usr image from the installed ones plus the
+# chunks they lack (desync, as a library), points systemd-sysupdate at it
+# and installs the update through systemd-sysupdated's D-Bus API; see
+# files/fdms/update/.
 kind: manual
 
 sources:
@@ -96,8 +98,12 @@ config:
   # trailing comment (github.com/philhofer/fwd: "go 1.20 // ..."), which go
   # then misreads as the version "go"
   - sed -i 's|^\(## explicit; go [0-9.]*\) //.*|\1|' vendor/modules.txt
-  - go build -trimpath -o fdms-update .
+  - go build -trimpath -o . ./cmd/fdms-update ./cmd/fdms-updated
   install-commands:
   - |
     install -Dm0755 fdms-update -t "%{install-root}%{bindir}"
+    install -Dm0755 fdms-updated -t "%{install-root}%{libexecdir}"
+    install -Dm0644 fdms-updated.service -t "%{install-root}%{indep-libdir}/systemd/system"
+    install -Dm0644 org.freedesktop_dms.Update1.service -t "%{install-root}%{datadir}/dbus-1/system-services"
+    install -Dm0644 org.freedesktop_dms.Update1.conf -t "%{install-root}%{datadir}/dbus-1/system.d"
     install -Dm0644 org.freedesktop-dms.update.policy -t "%{install-root}%{datadir}/polkit-1/actions"
