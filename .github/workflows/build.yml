@@ -315,7 +315,7 @@ jobs:
 
       - name: Install desync
         # cuts the /usr image into chunks for delta downloads
-        # (publish-sysupdate.sh); the version of elements/fdms/deps/desync.bst
+        # (publish-sysupdate.sh); the desync version in files/fdms/update/go.mod
         if: github.ref == 'refs/heads/main' && vars.DELTA_UPDATES == 'true'
         run: |
           v=1.2.1

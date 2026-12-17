@@ -1,0 +1,252 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/folbricht/desync"
+	"github.com/folbricht/desync/pkg/chunkers"
+	"github.com/godbus/dbus/v5"
+)
+
+func TestVersionLess(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		less bool
+	}{
+		{"c.2", "c.10", true},
+		{"c.10", "c.2", false},
+		{"nightly.20261216.5", "nightly.20261217.1", true},
+		{"nightly.20261216.10", "nightly.20261216.9", false},
+		{"1.9", "1.10", true},
+		{"1.01", "1.1", false},
+		{"c.2", "c.2", false},
+		{"c.2", "c.2.1", true},
+	} {
+		if got := versionLess(tc.a, tc.b); got != tc.less {
+			t.Errorf("versionLess(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.less)
+		}
+	}
+}
+
+func TestNewest(t *testing.T) {
+	sums := parseSums([]byte(`
+aa  usr-x86-64_c.9_0f-1.raw.zst
+bb  usr-x86-64_c.9_0f-1.erofs.caibx
+cc  usr-x86-64_c.10_ab-2.raw.zst
+dd *usr-x86-64_c.10_ab-2.erofs.caibx
+ee  usr-x86-64_c.10_ab-2.erofs
+ff  usr-arm64_c.11_cd-3.raw.zst
+00  gnomeos-x86-64_c.10.efi
+`))
+	version, index := sums.newest("x86-64")
+	if version != "c.10" || index != "usr-x86-64_c.10_ab-2.erofs.caibx" {
+		t.Errorf("newest = %q, %q", version, index)
+	}
+	if sums.Hashes[index] != "dd" {
+		t.Errorf("hash of %s = %q", index, sums.Hashes[index])
+	}
+	// The newest version has no index: no delta, even though an older one has.
+	sums = parseSums([]byte("aa  usr-x86-64_c.9_0f-1.raw.zst\nbb  usr-x86-64_c.9_0f-1.erofs.caibx\ncc  usr-x86-64_c.10_ab-2.raw.xz\n"))
+	if version, index := sums.newest("x86-64"); version != "c.10" || index != "" {
+		t.Errorf("newest = %q, %q, want c.10 without an index", version, index)
+	}
+}
+
+func TestConfigure(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "usr/lib/sysupdate.d", transfer), "[Source]\nType=url-file\nPath=https://example.org/nightly/sysupdate/\n")
+	d := &Delta{DropinDir: filepath.Join(root, "run/sysupdate.d", transfer+".d")}
+	d.configure(filepath.Join(root, "etc/fdms-delta.conf"), root)
+	if d.SourceURL != "https://example.org/nightly/sysupdate/" || d.StoreURL != "https://example.org/nightly/chunks/" {
+		t.Errorf("from the transfer: %q, %q", d.SourceURL, d.StoreURL)
+	}
+	if d.Keyring != filepath.Join(root, "usr/lib/systemd/import-pubring.pgp") {
+		t.Errorf("keyring %q", d.Keyring)
+	}
+
+	// Drop-ins override the transfer (the last one wins), except ours.
+	write(t, filepath.Join(root, "etc/sysupdate.d", transfer+".d", "10-local.conf"), "[Source]\nPath=http://10.0.0.1/os/sysupdate\n")
+	write(t, filepath.Join(d.DropinDir, "50-fdms-delta.conf"), "[Source]\nPath=file:///var/cache/fdms-delta/v/c.2/\n")
+	write(t, filepath.Join(root, "etc/systemd/import-pubring.pgp"), "key")
+	d.configure(filepath.Join(root, "etc/fdms-delta.conf"), root)
+	if d.SourceURL != "http://10.0.0.1/os/sysupdate/" || d.StoreURL != "http://10.0.0.1/os/chunks/" {
+		t.Errorf("from the drop-in: %q, %q", d.SourceURL, d.StoreURL)
+	}
+	if d.Keyring != filepath.Join(root, "etc/systemd/import-pubring.pgp") {
+		t.Errorf("keyring %q", d.Keyring)
+	}
+
+	write(t, filepath.Join(root, "etc/fdms-delta.conf"), "# test\nSTORE_URL=\"http://cache/chunks\"\nKEYRING=/k.pgp\n")
+	d.configure(filepath.Join(root, "etc/fdms-delta.conf"), root)
+	if d.SourceURL != "http://10.0.0.1/os/sysupdate/" || d.StoreURL != "http://cache/chunks/" || d.Keyring != "/k.pgp" {
+		t.Errorf("from fdms-delta.conf: %q, %q, %q", d.SourceURL, d.StoreURL, d.Keyring)
+	}
+}
+
+// TestPrepare rebuilds a new "image" from an installed one and a chunk store
+// served over HTTP, as publish-sysupdate.sh lays them out.
+func TestPrepare(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	srv := filepath.Join(dir, "srv/nightly")
+	parts := filepath.Join(dir, "partlabels")
+	for _, d := range []string{filepath.Join(srv, "sysupdate"), filepath.Join(srv, "chunks"), parts} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// c.1 is installed; c.2 changes a stretch in the middle and grows.
+	rng := rand.New(rand.NewPCG(1, 2))
+	old := make([]byte, 6<<20)
+	for i := range old {
+		old[i] = byte(rng.Uint32())
+	}
+	changed := make([]byte, 300<<10)
+	for i := range changed {
+		changed[i] = byte(rng.Uint32())
+	}
+	next := append(append(append([]byte{}, old[:2<<20]...), changed...), old[2<<20+100<<10:]...)
+	next = append(next, changed[:200<<10]...)
+	write(t, filepath.Join(parts, "fdms_usr_c.1"), string(old))
+	write(t, filepath.Join(parts, "fdms_usr_v_c.1"), "verity")
+	write(t, filepath.Join(parts, "fdms_usr_empty"), "")
+
+	// Publish c.2: its chunks in the store, its index, SHA256SUMS.
+	image := "usr-" + sysupdateArch() + "_c.2_0123-abcd.erofs"
+	blob := filepath.Join(dir, image)
+	write(t, blob, string(next))
+	settings := chunkers.DefaultChunkingSettings()
+	idx, _, err := desync.IndexFromFile(ctx, blob, 2, settings, desync.NullProgressBar{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := desync.NewLocalStore(filepath.Join(srv, "chunks"), desync.NewStoreOptionsWithDefaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := desync.ChopFile(ctx, blob, idx.Chunks, store, 2, desync.NullProgressBar{}); err != nil {
+		t.Fatal(err)
+	}
+	var indexData bytes.Buffer
+	if _, err := idx.WriteTo(&indexData); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(srv, "sysupdate", image+".caibx"), indexData.String())
+	sums := strings.Join([]string{
+		sha256Hex([]byte("raw")) + "  " + strings.TrimSuffix(image, ".erofs") + ".raw.zst",
+		sha256Hex(indexData.Bytes()) + "  " + image + ".caibx",
+		sha256Hex(next) + "  " + image,
+	}, "\n") + "\n"
+	write(t, filepath.Join(srv, "sysupdate/SHA256SUMS"), sums)
+	write(t, filepath.Join(srv, "sysupdate/SHA256SUMS.gpg"), "signature")
+
+	var chunkRequests atomic.Int64
+	files := http.FileServer(http.Dir(filepath.Join(dir, "srv")))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/chunks/") {
+			chunkRequests.Add(1)
+		}
+		files.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+
+	d := &Delta{
+		Cache:      filepath.Join(dir, "cache"),
+		PartLabels: parts,
+		DropinDir:  filepath.Join(dir, "run/sysupdate.d", transfer+".d"),
+		SourceURL:  server.URL + "/nightly/sysupdate/",
+		StoreURL:   server.URL + "/nightly/chunks/",
+		verify: func(_ context.Context, s, sig []byte, _ string) error {
+			if string(s) != sums || string(sig) != "signature" {
+				t.Error("verify got the wrong listing")
+			}
+			return nil
+		},
+	}
+	if err := d.Prepare(ctx); err != nil {
+		t.Fatal(err)
+	}
+	vdir := filepath.Join(d.Cache, "v/c.2")
+	got, err := os.ReadFile(filepath.Join(vdir, image))
+	if err != nil || !bytes.Equal(got, next) {
+		t.Fatalf("rebuilt image differs (%v)", err)
+	}
+	if n := chunkRequests.Load(); n == 0 || n >= int64(len(idx.Chunks)) {
+		t.Errorf("downloaded %d of %d chunks, want some but not all", n, len(idx.Chunks))
+	}
+	dropin, err := os.ReadFile(d.dropin())
+	if err != nil || !strings.Contains(string(dropin), "Path=file://"+vdir+"/\n") ||
+		!strings.Contains(string(dropin), "MatchPattern=usr-%a_@v_@u.erofs\n") {
+		t.Errorf("drop-in: %q (%v)", dropin, err)
+	}
+	for _, f := range []string{"ready", "SHA256SUMS", "SHA256SUMS.gpg"} {
+		if !exists(filepath.Join(vdir, f)) {
+			t.Errorf("no %s", f)
+		}
+	}
+	if exists(filepath.Join(d.Cache, "chunks")) {
+		t.Error("downloaded chunks kept after the rebuild")
+	}
+	if seeds, _ := filepath.Glob(filepath.Join(d.Cache, "seeds/fdms_usr_c.1@*.caibx")); len(seeds) != 1 {
+		t.Errorf("seed indexes: %v", seeds)
+	}
+
+	// Again: the rebuilt image is reused, nothing is downloaded.
+	d.Clean(false)
+	if exists(d.dropin()) {
+		t.Error("Clean kept the drop-in")
+	}
+	chunkRequests.Store(0)
+	if err := d.Prepare(ctx); err != nil || chunkRequests.Load() != 0 || !exists(d.dropin()) {
+		t.Errorf("second Prepare: %v, %d chunks", err, chunkRequests.Load())
+	}
+
+	// Installed: nothing to do; Clean(true) removes the rebuilt image.
+	d.Clean(true)
+	if exists(vdir) || exists(d.dropin()) {
+		t.Error("Clean(true) kept the image or the drop-in")
+	}
+	write(t, filepath.Join(parts, "fdms_usr_c.2"), string(next))
+	if err := d.Prepare(ctx); err == nil || !strings.Contains(err.Error(), "c.2 is installed") {
+		t.Errorf("Prepare with c.2 installed: %v", err)
+	}
+}
+
+func TestJobSignals(t *testing.T) {
+	job := dbus.ObjectPath("/org/freedesktop/sysupdate1/job/_7")
+	removed := &dbus.Signal{Name: managerIface + ".JobRemoved", Body: []any{uint64(7), job, int32(-5)}}
+	if status, ok := jobRemoved(removed, job); !ok || status != -5 {
+		t.Errorf("jobRemoved = %d, %v", status, ok)
+	}
+	if _, ok := jobRemoved(removed, "/org/freedesktop/sysupdate1/job/_8"); ok {
+		t.Error("jobRemoved matched another job")
+	}
+	if got := describeStatus(-5); got != "input/output error" {
+		t.Errorf("describeStatus(-5) = %q", got)
+	}
+	changed := &dbus.Signal{Path: job, Name: "org.freedesktop.DBus.Properties.PropertiesChanged",
+		Body: []any{jobIface, map[string]dbus.Variant{"Progress": dbus.MakeVariant(uint32(42))}, []string{}}}
+	if p, ok := jobProgress(changed, job); !ok || p != 42 {
+		t.Errorf("jobProgress = %d, %v", p, ok)
+	}
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
