@@ -1,7 +1,7 @@
 # freedesktop-dms: delta downloads for /usr updates. fdms-update (what DMS's
 # updater runs) rebuilds the next /usr image from the installed ones plus the
-# chunks they lack (fdms-delta), points systemd-sysupdate at it and runs
-# updatectl update; see the scripts.
+# chunks they lack (fdms-delta), points systemd-sysupdate at it and installs
+# the update through systemd-sysupdated's D-Bus API; see the scripts.
 kind: manual
 
 sources:
@@ -13,6 +13,7 @@ build-depends:
 
 runtime-depends:
 - fdms/deps/desync.bst
+- gnome-build-meta.bst:sdk/pygobject.bst
 
 variables:
   strip-binaries: ''
