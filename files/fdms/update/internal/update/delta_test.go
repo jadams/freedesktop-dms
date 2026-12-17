@@ -443,6 +443,28 @@ MatchPattern=gnomeos_@v+@l-@d.efi \
 	}
 }
 
+// TestWithin trims an index made from a partition (image plus padding) to
+// the image, as the dm-verity device of the running /usr holds only that.
+func TestWithin(t *testing.T) {
+	dir := t.TempDir()
+	rng := rand.New(rand.NewPCG(3, 4))
+	image := random(rng, 1<<20)
+	write(t, filepath.Join(dir, "partition"), string(append(append([]byte{}, image...), random(rng, 512<<10)...)))
+	write(t, filepath.Join(dir, "device"), string(image))
+	idx, _, err := desync.IndexFromFile(context.Background(), filepath.Join(dir, "partition"), 2, chunkers.DefaultChunkingSettings(), desync.NullProgressBar{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trimmed, err := within(idx, filepath.Join(dir, "device"))
+	if err != nil || len(trimmed.Chunks) == 0 || len(trimmed.Chunks) >= len(idx.Chunks) {
+		t.Fatalf("within: %d of %d chunks (%v)", len(trimmed.Chunks), len(idx.Chunks), err)
+	}
+	last := trimmed.Chunks[len(trimmed.Chunks)-1]
+	if last.Start+last.Size > uint64(len(image)) {
+		t.Errorf("a chunk ends at %d, past the image's %d bytes", last.Start+last.Size, len(image))
+	}
+}
+
 func TestJobSignals(t *testing.T) {
 	job := dbus.ObjectPath("/org/freedesktop/sysupdate1/job/_7")
 	removed := &dbus.Signal{Name: managerIface + ".JobRemoved", Body: []any{uint64(7), job, int32(-5)}}

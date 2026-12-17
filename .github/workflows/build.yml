@@ -309,6 +309,14 @@ jobs:
               owner, repo, workflow_id: 'build.yml', ref: 'main',
             });
 
+      - name: Set up Python
+        # seekable-zstd.py (publish-sysupdate.sh) needs 3.14's compression.zstd;
+        # GitHub's ubuntu-24.04 runners have 3.12
+        if: github.ref == 'refs/heads/main'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+
       - name: Install desync
         # indexes the update files' chunks for delta downloads
         # (publish-sysupdate.sh); the desync version in files/fdms/update/go.mod

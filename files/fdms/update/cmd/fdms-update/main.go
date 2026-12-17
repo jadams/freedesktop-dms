@@ -81,6 +81,9 @@ func run() int {
 				fmt.Fprintln(os.Stderr, "Lost the connection to the system bus")
 				return 1
 			}
+			if sig.Sequence < call.ResponseSequence {
+				continue // from before Update's reply: an earlier update's
+			}
 			switch sig.Name {
 			case iface + ".Line":
 				if len(sig.Body) == 1 {

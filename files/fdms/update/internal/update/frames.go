@@ -39,6 +39,8 @@ const (
 	rangeWorkers = 8
 )
 
+// rangeClient fetches everything: a stalled server fails the request in
+// rangeTimeout instead of hanging the update.
 var rangeClient = &http.Client{Timeout: rangeTimeout}
 
 // frame is one compressed frame of the .raw.zst.

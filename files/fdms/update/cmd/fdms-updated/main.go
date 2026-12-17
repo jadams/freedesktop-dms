@@ -53,6 +53,7 @@ type service struct {
 	cancel  context.CancelFunc // set while an update runs
 	done    chan struct{}
 	clients map[string]bool // unique bus names following the update
+	pending int             // calls being authorized (a password prompt can take long)
 	idle    *time.Timer
 }
 
@@ -104,7 +105,7 @@ func main() {
 
 // Update starts an update, or adds the caller to the one running.
 func (s *service) Update(sender dbus.Sender) *dbus.Error {
-	if err := s.authorize(sender); err != nil {
+	if err := s.authorizeCall(sender); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -122,7 +123,7 @@ func (s *service) Update(sender dbus.Sender) *dbus.Error {
 
 // Cancel cancels the running update.
 func (s *service) Cancel(sender dbus.Sender) *dbus.Error {
-	if err := s.authorize(sender); err != nil {
+	if err := s.authorizeCall(sender); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -150,12 +151,15 @@ func (s *service) run(ctx context.Context, done chan struct{}) {
 		fmt.Println("Update failed:", message)
 	}
 
+	// Finished goes out before another Update can start a new run, so it
+	// reaches every client before that call's reply: fdms-update ignores
+	// what came before its reply, and nobody takes it for the new run's.
 	s.mu.Lock()
+	_ = s.conn.Emit(objPath, iface+".Finished", err == nil, message)
 	s.cancel, s.done = nil, nil
 	s.clients = map[string]bool{}
 	s.idle.Reset(idleExit)
 	s.mu.Unlock()
-	_ = s.conn.Emit(objPath, iface+".Finished", err == nil, message)
 	close(done)
 }
 
@@ -184,10 +188,27 @@ func (s *service) watchClients(signals chan *dbus.Signal) {
 func (s *service) exitIfIdle() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cancel == nil {
+	if s.cancel == nil && s.pending == 0 {
 		s.conn.Close()
 		os.Exit(0)
 	}
+}
+
+// authorizeCall is authorize, keeping the service from exiting while it
+// waits (for a password, perhaps longer than idleExit).
+func (s *service) authorizeCall(sender dbus.Sender) *dbus.Error {
+	s.mu.Lock()
+	s.pending++
+	s.idle.Stop()
+	s.mu.Unlock()
+	err := s.authorize(sender)
+	s.mu.Lock()
+	s.pending--
+	if s.pending == 0 && s.cancel == nil {
+		s.idle.Reset(idleExit)
+	}
+	s.mu.Unlock()
+	return err
 }
 
 // authorize lets root through and asks polkit about everyone else, with

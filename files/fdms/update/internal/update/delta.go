@@ -286,7 +286,7 @@ func fetchOnce(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := rangeClient.Do(req) // with a timeout, unlike http.DefaultClient
 	if err != nil {
 		return nil, err
 	}

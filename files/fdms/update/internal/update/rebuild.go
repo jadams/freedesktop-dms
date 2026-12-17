@@ -289,6 +289,15 @@ func (d *Delta) seeds(ctx context.Context, sums Sums, idx desync.Index, a *artif
 				continue
 			}
 		}
+		if trusted {
+			// An index made from the raw partition can run past the image's
+			// end (the partition's padding), where the dm-verity device
+			// ends: without a check, those chunks would fail the rebuild.
+			if sidx, err = within(sidx, src); err != nil {
+				say("Skipping %s: %v", name, err)
+				continue
+			}
+		}
 		fileSeed, err := desync.NewFileSeed(part, src, sidx, desync.IndexRegenerationSettings{ChunkingSettings: settings})
 		if err != nil {
 			say("Skipping %s: %v", name, err)
@@ -305,6 +314,20 @@ func (d *Delta) seeds(ctx context.Context, sums Sums, idx desync.Index, a *artif
 		}
 	}
 	return seeds, have, nil
+}
+
+// within drops the chunks of idx that end past the end of file.
+func within(idx desync.Index, file string) (desync.Index, error) {
+	size, err := desync.GetFileSize(file)
+	if err != nil {
+		return idx, err
+	}
+	n := len(idx.Chunks)
+	for n > 0 && idx.Chunks[n-1].Start+idx.Chunks[n-1].Size > size {
+		n--
+	}
+	idx.Chunks = idx.Chunks[:n:n]
+	return idx, nil
 }
 
 // publishedIndex fetches the index the server lists for an installed copy's
