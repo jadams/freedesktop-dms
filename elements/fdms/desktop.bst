@@ -44,6 +44,8 @@ depends:
 - zirconium.bst:desktop/cardwire.bst
 
 # system
+# delta downloads for system updates
+- fdms/delta.bst
 # tuned also provides power-profiles-daemon's D-Bus API (tuned-ppd) for DMS
 - zirconium.bst:core/tuned.bst
 # performance / gaming

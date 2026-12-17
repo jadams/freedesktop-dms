@@ -13,15 +13,21 @@ bst *ARGS:
     mkdir -p "$HOME/.cache/buildstream"
     touch "$HOME/.config/buildstream.conf"
     # Shared artifact cache (utils/cache-server/README.md): used when the
-    # client certificate is in ~/.config/fdms-cache and `just cache-tunnel`
-    # is running
+    # client certificate is in ~/.config/fdms-cache, at the address in
+    # ~/.config/fdms-cache/host, or through `just cache-tunnel` without one
     cache=()
     if [ -f "$HOME/.config/fdms-cache/client-local.crt" ]; then
-        if (echo >/dev/tcp/127.0.0.1/11001) 2>/dev/null; then
+        host=localhost
+        [ -s "$HOME/.config/fdms-cache/host" ] && host=$(tr -d ' \n' < "$HOME/.config/fdms-cache/host")
+        if timeout 5 bash -c "echo >/dev/tcp/${host}/11001" 2>/dev/null; then
+            conf="$HOME/.config/fdms-cache/buildstream-cache.conf"
+            sed "s|https://localhost:|https://${host}:|" utils/buildstream-cache.conf > "${conf}"
             cache=(-v "$HOME/.config/fdms-cache:/root/.config/fdms-cache:ro"
-                   -v "$PWD/utils/buildstream-cache.conf:/root/.config/buildstream-cache.conf:ro")
-        else
+                   -v "${conf}:/root/.config/buildstream-cache.conf:ro")
+        elif [ "${host}" = localhost ]; then
             echo "Shared cache not reachable (start \`just cache-tunnel\`); building without it" >&2
+        else
+            echo "Shared cache at ${host} not reachable; building without it" >&2
         fi
     fi
     podman run --rm $([ -t 0 ] && echo -it) \

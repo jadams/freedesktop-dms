@@ -1,4 +1,6 @@
 local common = import 'common.libsonnet';
+// written by setup.sh (FDMS_CACHE_GIB)
+local site = import 'site.libsonnet';
 local GiB = 1024 * 1024 * 1024;
 local MiB = 1024 * 1024;
 {
@@ -12,7 +14,7 @@ local MiB = 1024 * 1024;
   supportedCompressors: ['ZSTD'],
   contentAddressableStorageServer: {
     contentAddressableStorage: {
-      chunkStorage: common.localStore('cas-chunks', 150 * GiB, 512 * MiB, 3, chunking=true),
+      chunkStorage: common.localStore('cas-chunks', site.casGiB * GiB, 512 * MiB, 3, chunking=true),
       chunkMappingStorage: common.localStore('cas-chunk-mappings', 256 * MiB, 16 * MiB, 1),
     },
     getAuthorizer: { allow: {} },

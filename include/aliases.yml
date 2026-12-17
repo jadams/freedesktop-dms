@@ -11,4 +11,6 @@ aliases:
   pypi: https://files.pythonhosted.org/packages/
   # freedesktop-dms elements
   npm: https://registry.npmjs.org/
+  # Go modules, for go_mod_vendor sources (fdms/delta.bst)
+  golang-proxy: https://proxy.golang.org/
   nvidia_cuda_redist: https://developer.download.nvidia.com/compute/cuda/redist/

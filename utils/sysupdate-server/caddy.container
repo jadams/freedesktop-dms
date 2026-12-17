@@ -1,0 +1,20 @@
+[Unit]
+Description=freedesktop-dms sysupdate server (HTTPS, Caddy)
+After=network-online.target versitygw.service
+Wants=network-online.target versitygw.service
+
+[Container]
+Image=docker.io/library/caddy:2.11.9
+Network=host
+Volume=/var/lib/fdms-sysupdate/Caddyfile:/etc/caddy/Caddyfile:ro,z
+# The S3 buckets, served read-only as plain files
+Volume=/var/lib/fdms-sysupdate/s3:/srv:ro,z
+# Certificates and Caddy's state
+Volume=/var/lib/fdms-sysupdate/caddy:/data:z
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

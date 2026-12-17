@@ -1,0 +1,6 @@
+# freedesktop-dms: fdms-updated, started on demand (see fdms-updated.service)
+[D-BUS Service]
+Name=org.freedesktop_dms.Update1
+Exec=/bin/false
+User=root
+SystemdService=fdms-updated.service
