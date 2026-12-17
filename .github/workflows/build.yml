@@ -189,6 +189,26 @@ jobs:
           EOF
             done
             { echo "artifacts:"; echo "  servers:"; cat "${RUNNER_TEMP}/cache-servers"; } >> "${RUNNER_TEMP}/buildstream.conf"
+            # The same server's action cache, for recc: the kernel's compiler
+            # calls (elements/fdms/kernel/linux-cachyos.bst), so a kernel
+            # update only recompiles the files that changed
+            cat >> "${RUNNER_TEMP}/buildstream.conf" <<EOF
+          remote-execution:
+            storage-service:
+              url: https://${FDMS_CACHE_HOST}:11001
+              auth:
+                server-cert: /root/.config/fdms-cache/ca.crt
+                client-cert: /root/.config/fdms-cache/client-ci.crt
+                client-key: /root/.config/fdms-cache/client-ci.key
+            action-cache-service:
+              url: https://${FDMS_CACHE_HOST}:11001
+              push: true
+              auth:
+                server-cert: /root/.config/fdms-cache/ca.crt
+                client-cert: /root/.config/fdms-cache/client-ci.crt
+                client-key: /root/.config/fdms-cache/client-ci.key
+          EOF
+            echo "BST_RECC=upload-local-build" >> "$GITHUB_ENV"
           else
             echo "::warning::FDMS_CACHE_CLIENT is not set; building without the shared artifact cache"
           fi
@@ -209,7 +229,7 @@ jobs:
             -v "${BST_CACHE}:/root/.cache/buildstream:rw" \
             -v "${RUNNER_TEMP}/${BST_CONFIG:-buildstream.conf}:/root/.config/buildstream.conf:ro" \
             -v "${RUNNER_TEMP}/fdms-cache:/root/.config/fdms-cache:ro" \
-            "${BST_IMAGE}" bst --colors "$@"
+            "${BST_IMAGE}" bst --colors -o recc "${BST_RECC:-passthrough}" "$@"
           EOF
           chmod +x "${RUNNER_TEMP}/bst"
           echo "${RUNNER_TEMP}" >> "$GITHUB_PATH"
