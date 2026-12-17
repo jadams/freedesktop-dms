@@ -205,8 +205,8 @@ index b6a98a4bc..6d7567076 100644
 +
 +/// Copy the NVIDIA extensions onto the installed root (the live root has
 +/// already been moved to the target disk) and enable their sysupdate feature.
-+/// snapd and AppArmor are not on the ISO: their features are enabled by
-+/// default, so sysupdate installs them like codecs-extra.
++/// AppArmor is not on the ISO: its feature is enabled by default, so
++/// sysupdate installs it like codecs-extra; snapd is opt-in.
 +async fn install_extensions(nvidia : bool) -> Result<(), InstallerError> {
 +    let version = image_version()?;
 +    // (image on the ISO, target directory, name as sysupdate installs it)
