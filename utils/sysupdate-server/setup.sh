@@ -68,18 +68,18 @@ ${name} {
 }
 
 # The S3 API (versitygw), for uploads
-${name}:11003 {
+${name}:11000 {
 	${tls}
 	reverse_proxy 127.0.0.1:7070
 }
 EOF
 
 if systemctl is-active -q firewalld 2>/dev/null; then
-    for p in 80/tcp 443/tcp 11003/tcp; do
+    for p in 80/tcp 443/tcp 11000/tcp; do
         firewall-cmd -q --permanent --add-port="${p}"
     done
     firewall-cmd -q --reload
-    echo "firewalld: opened 80, 443 and 11003/tcp"
+    echo "firewalld: opened 80, 443 and 11000/tcp"
 fi
 
 systemctl daemon-reload
@@ -90,7 +90,7 @@ systemctl is-active versitygw caddy
 cat <<EOF
 
 Downloads: https://${name}/<branch>/sysupdate/ (sysupdate-url).
-CI uploads (build.yml): repository variables S3_ENDPOINT=https://${name}:11003,
+CI uploads (build.yml): repository variables S3_ENDPOINT=https://${name}:11000,
 S3_BUCKET=${bucket} and S3_REGION=${region}; the secrets OCI_S3_ACCESS_KEY and
 OCI_S3_SECRET_KEY are the two keys in $B/s3.env, e.g.
   sudo sh -c '. $B/s3.env; printf %s "\$ROOT_ACCESS_KEY_ID"' | gh secret set OCI_S3_ACCESS_KEY -R <owner>/<repo>

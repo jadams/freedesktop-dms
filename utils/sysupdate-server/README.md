@@ -13,7 +13,7 @@ server of our own has neither limit.
 - [Caddy](https://caddyserver.com/) does HTTPS:
   - port **443**: the bucket's files, read-only, for clients (sysupdate and
     fdms-update only ever GET files). No directory listings.
-  - port **11003**: the S3 API (versitygw), for CI.
+  - port **11000**: the S3 API (versitygw), for CI.
   - port **80**: redirects to HTTPS, and answers Let's Encrypt.
 
 Both run as podman quadlets, from images published for x86-64 and arm64. The
@@ -36,7 +36,7 @@ sudo FDMS_SERVER_NAME=updates.example.org utils/sysupdate-server/setup.sh
   `us-ashburn-1`, the region build.yml signs requests for).
 - The S3 keys are created once, in `/var/lib/fdms-sysupdate/s3.env` (root
   only).
-- With firewalld running, ports 80, 443 and 11003 are opened. A cloud
+- With firewalld running, ports 80, 443 and 11000 are opened. A cloud
   firewall (an Oracle security list, for example) is separate: open them
   there too.
 
@@ -53,7 +53,7 @@ have to receive an image with the new URL from the old bucket first:
    its `project.conf`) to `https://<name>/%{sysupdate-branch}/sysupdate/`,
    and let CI publish that image to the Oracle bucket as usual. Install it
    everywhere (until then, an image with the new URL just finds no updates).
-2. **CI**: set the repository variables `S3_ENDPOINT=https://<name>:11003`,
+2. **CI**: set the repository variables `S3_ENDPOINT=https://<name>:11000`,
    `S3_BUCKET` and `S3_REGION` (as setup.sh prints them), and the secrets
    `OCI_S3_ACCESS_KEY` and `OCI_S3_SECRET_KEY` to the keys in `s3.env`.
    Without the variables, build.yml keeps using the Oracle bucket.
