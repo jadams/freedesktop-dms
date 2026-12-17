@@ -24,24 +24,23 @@ name: build
 on:
   push:
     branches: [main]
-    # Changes that cannot change the images: no build, and no new nightly
-    # that only differs in its version
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - Justfile
-      - .github/dependabot.yml
-      - .github/workflows/update.yml
-      - .github/scripts/update*.sh
-      - .github/scripts/commit-updates.py
-      - .github/scripts/open-update-pr.sh
-      - 'utils/bump-*.py'
-      - utils/generate-sunshine-npm-sources.py
-      - utils/export-ci-keys.sh
-      - utils/buildstream-cache.conf
-      - 'utils/cache-server/**'
-      - 'utils/sysupdate-server/**'
-      - 'utils/ci-vm/**'
+    # Only changes to what the OS is built from, so that no build (and no
+    # new nightly that only differs in its version) follows changes to the
+    # docs, the update tooling or the servers' setup
+    paths:
+      - 'elements/**'
+      - 'files/**'
+      - 'include/**'
+      - 'overlay/**'
+      - 'patches/**'
+      - project.conf
+      - utils/gnome-51-keys.sh
+      - .github/bst2-image
+      - .github/workflows/build.yml
+      - .github/scripts/boot-test.py
+      - .github/scripts/publish-sysupdate.sh
+      - .github/scripts/seekable-zstd.py
+      - '!**.md'
   workflow_dispatch:
     inputs:
       iso:
