@@ -33,17 +33,21 @@ them is in one of these places.
 | What | Where |
 |---|---|
 | Changes to GNOME OS, one patch per change | `patches/gnome-build-meta/*.patch` |
-| GNOME OS elements replaced by ours | `overrides:` in `elements/gnome-build-meta.bst` (the package set `gnomeos-deps/deps.bst` → `fdms/deps.bst`, and both freedesktop-sdk junctions) |
+| GNOME OS elements replaced by ours | `overrides:` in `elements/gnome-build-meta.bst` (our packages, the optional extensions' contents, the branding, and in its freedesktop-sdk the kernel) |
 | Files laid over gnome-build-meta that are not patches | `overlay/gnome-build-meta/`: the signing keys and their tooling (`files/boot-keys`, keys gitignored) and `include/image-version.yml` (written by CI) |
 | The desktop, from zirconium and dakota | `elements/zirconium.bst`, `elements/dakota.bst` (their gnome-build-meta and freedesktop-sdk junctions are replaced by ours), picked in `elements/fdms/desktop.bst` |
+| Changes to zirconium and dakota | `patches/zirconium/*.patch`, `patches/dakota/*.patch` |
 | Everything we add | `elements/fdms/`, `files/fdms/` |
 
-- `elements/freedesktop-sdk.bst` is our copy of gnome-build-meta's junction,
-  plus `components/linux.bst` → `fdms/kernel/linux-cachyos.bst` (the CachyOS
-  kernel, `files/fdms/kernel/`).
-- `elements/fdms/deps.bst` is the image's package list: gnome-build-meta's
-  `gnomeos-deps/deps.bst` with GNOME Shell and apps replaced by
-  `fdms/desktop.bst`.
+- `elements/freedesktop-sdk.bst` and `freedesktop-sdk-extra.bst` are links
+  to gnome-build-meta's junctions, so everything uses the one
+  freedesktop-sdk gnome-build-meta builds with. `elements/gnome-build-meta.bst`
+  overrides its `components/linux.bst` with `fdms/kernel/linux-cachyos.bst`
+  (the CachyOS kernel, `files/fdms/kernel/`).
+- The image's package list is gnome-build-meta's `gnomeos-deps/deps.bst`,
+  changed by patch 0014: GNOME Shell and the apps out, the freedesktop-sdk
+  platform instead of GNOME's, and our own packages (`fdms/deps.bst`: the
+  desktop, `fdms/desktop.bst`) through a placeholder the junction overrides.
 - `patches/zirconium/`: patches to zirconium, applied to its junction like
   gnome-build-meta's. niri may use a software renderer in VMs (set by
   `files/fdms/session/60-fdms-niri-vm.sh`), and links a static
@@ -69,10 +73,9 @@ them is in one of these places.
 
 `.github/scripts/update-gnome-build-meta.sh` does it weekly (see "Keeping
 up to date"): the junction ref (the newest commit of the branch it tracks,
-`gnome-51`), the patches refreshed against the new base,
-`elements/freedesktop-sdk*.bst` regenerated from gnome-build-meta's
-(`utils/sync-junctions.py`), and the bst2 image of CI
-(`.github/bst2-image`). Three things stay manual:
+`gnome-51`), the patches refreshed against the new base (freedesktop-sdk
+moves with it), and the bst2 image of CI (`.github/bst2-image`). Two things
+stay manual:
 
 - **The next GNOME release.** Change the junction's `track:` (e.g. to
   `gnome-52`) once zirconium and dakota have moved, and rebase the patches
@@ -86,10 +89,6 @@ up to date"): the junction ref (the newest commit of the branch it tracks,
   --continue`, then `git format-patch --zero-commit --no-signature --numbered
   -o patches/gnome-build-meta <new commit>..HEAD`) and commit it; the next run
   takes the update.
-- **The package set**, when gnome-build-meta changed its
-  `gnomeos-deps/deps.bst` (which `fdms/deps.bst` replaces): the pull request
-  shows the diff and is not merged automatically. Carry over what fits, push
-  it to the branch and merge. Other updates merge once they build and boot.
 
 ## Package set
 
@@ -361,7 +360,7 @@ person (in the pull request) is never merged automatically.
 | `upstreams` | daily | the zirconium and dakota junctions to their newest commit | automatically |
 | `kernel` | daily | `utils/bump-cachyos.py`: CachyOS kernel and its config | automatically, unless `prepare()` changed |
 | `elements` | Mondays | `bst source track` of our own elements under `elements/fdms/` (the zirconium dotfiles and shared files, DMS's Ghostty config; except the ones below) | automatically |
-| `gnome-build-meta` | Mondays | `.github/scripts/update-gnome-build-meta.sh`: the junction (along `gnome-51`), the patches, freedesktop-sdk, the bst2 image | automatically, unless gnome-build-meta changed its package list (`gnomeos-deps/deps.bst`, which ours replaces: the pull request shows the diff to carry over) |
+| `gnome-build-meta` | Mondays | `.github/scripts/update-gnome-build-meta.sh`: the junction (along `gnome-51`), the patches, freedesktop-sdk, the bst2 image | automatically (a patch that no longer applies, including the package set's, opens an issue instead) |
 | `sunshine` | Mondays | `utils/bump-sunshine.py` (stable releases only), and its libraries | automatically |
 | `releases` | Mondays | `utils/bump-release.py`: CoolerControl | automatically |
 | `cuda` | monthly | `utils/bump-release.py cuda`: the newest CUDA 13.x | automatically |

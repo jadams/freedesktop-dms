@@ -4,7 +4,7 @@ Date: Sat, 12 Dec 2026 15:32:03 -0500
 Subject: [PATCH 04/11] Support the CachyOS kernel
 
 freedesktop-dms builds linux-cachyos instead of the freedesktop-sdk kernel
-(see elements/freedesktop-sdk.bst in freedesktop-dms):
+(see elements/gnome-build-meta.bst in freedesktop-dms):
 
 - Build the NVIDIA open modules with Clang/LLVM like the kernel itself.
 - Add the drivers the CachyOS config builds as modules (block, cdrom,

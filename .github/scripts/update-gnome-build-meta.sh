@@ -4,13 +4,12 @@
 # one zirconium and dakota build on; moving to the next one is done by hand),
 # check that patches/gnome-build-meta/ still applies and
 # refresh it, and keep everything that must match gnome-build-meta in step:
-# the freedesktop-sdk junctions (utils/sync-junctions.py) and the bst2
-# container image of CI.
+# the kernel config scripts from its freedesktop-sdk, and the bst2 container
+# image of CI. (Our freedesktop-sdk junctions are links to gnome-build-meta's,
+# so they move with it.)
 #
 # When a patch no longer applies, nothing is committed: an issue names the
 # patch and the upstream commits that touched its files, and this exits 1.
-# When gnome-build-meta changed its package list, a note in the pull request
-# shows how, and the update waits for a person.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 junction=elements/gnome-build-meta.bst
@@ -70,23 +69,6 @@ for p in "${patches}"/*.patch; do
     fi
 done
 
-# Our image replaces gnome-build-meta's package list with fdms/deps.bst, so
-# what it adds to or drops from that list reaches us only by hand: leave a
-# note, which keeps the update from merging by itself (open-update-pr.sh).
-# (Its deps-x86_64.bst is included by ours, so changes there reach us.)
-if ! gbm diff --quiet "${old_sha}" "${new_sha}" -- elements/gnomeos-deps/deps.bst; then
-    {
-        echo "### gnome-build-meta changed its package list"
-        echo
-        echo "Our image uses \`elements/fdms/deps.bst\` instead of these. Carry over what"
-        echo "fits (or nothing), push it to this branch, and merge."
-        echo
-        echo '```diff'
-        gbm diff "${old_sha}" "${new_sha}" -- elements/gnomeos-deps/deps.bst
-        echo '```'
-    } >> "${UPDATE_NOTES:-/dev/stderr}"
-fi
-
 # Refresh the patches against the new base, so offsets do not pile up
 rm "${patches}"/*.patch
 gbm -c core.abbrev=9 format-patch -q --zero-commit --no-signature --numbered -o "$(realpath "${patches}")" "${new_sha}..HEAD"
@@ -97,20 +79,10 @@ git commit -q -m "gnome-build-meta: ${old_ref} → ${new_ref}" \
 
 # What must move with it, from the new (unpatched) tree
 gbm -c advice.detachedHead=false checkout -q "${new_sha}"
-python3 utils/sync-junctions.py "${work}/gbm" >/dev/null
-if ! git diff --quiet -- elements/freedesktop-sdk.bst elements/freedesktop-sdk-extra.bst elements/plugins; then
-    from=$(git show HEAD:elements/freedesktop-sdk.bst | sed -n 's/^  ref: freedesktop-sdk-\(.*\)-[0-9]*-g.*/\1/p')
-    to=$(sed -n 's/^  ref: freedesktop-sdk-\(.*\)-[0-9]*-g.*/\1/p' elements/freedesktop-sdk.bst)
-    msg="freedesktop-sdk junctions: as in gnome-build-meta"
-    [ "${from}" != "${to}" ] && msg="freedesktop-sdk: ${from} → ${to} (as in gnome-build-meta)"
-    git diff --quiet -- elements/plugins || msg="${msg}; BuildStream plugins as in gnome-build-meta"
-    git add elements/plugins
-    git commit -q -m "${msg}" -- elements/freedesktop-sdk.bst elements/freedesktop-sdk-extra.bst elements/plugins
-fi
 
 # The kernel config scripts the kernel downloads from freedesktop-sdk
-# (files/linux/): at the commit of our freedesktop-sdk junction
-fdsdk_sha=$(sed -n 's/^  ref: .*-g\([0-9a-f]\{40\}\)$/\1/p' elements/freedesktop-sdk.bst)
+# (files/linux/): at the commit of gnome-build-meta's freedesktop-sdk junction
+fdsdk_sha=$(sed -n 's/^  ref: .*-g\([0-9a-f]\{40\}\)$/\1/p' "${work}/gbm/elements/freedesktop-sdk.bst")
 kernel=elements/fdms/kernel/linux-cachyos.bst
 for f in fdsdk-config.sh config-utils.sh; do
     sha=$(curl -fsSL "https://gitlab.com/freedesktop-sdk/freedesktop-sdk/-/raw/${fdsdk_sha}/files/linux/${f}" | sha256sum | cut -c1-64)

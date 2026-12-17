@@ -4,11 +4,15 @@ kind: junction
 # the Zig toolchain it is built with come from here. Like zirconium.bst, its
 # gnome-build-meta and freedesktop-sdk junctions are replaced with ours. The
 # "upstreams" update group moves the ref to its newest commit.
+# patches/dakota/: gtk4-layer-shell with GObject introspection, which
+# fdms-keyring-prompter needs (fdms/session.bst).
 sources:
 - kind: git_repo
   url: github:projectbluefin/dakota.git
   track: testing
   ref: stable-20261215-6-g220b8f2642983a4295b2b21dced58284f60871bf
+- kind: patch_queue
+  path: patches/dakota
 
 config:
   options:
@@ -19,5 +23,3 @@ config:
   overrides:
     gnome-build-meta.bst: gnome-build-meta.bst
     freedesktop-sdk.bst: freedesktop-sdk.bst
-    # with GObject introspection, for fdms-keyring-prompter
-    bluefin/gtk4-layer-shell.bst: fdms/desktop/gtk4-layer-shell.bst

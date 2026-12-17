@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 23:09:29 -0500
+Subject: [PATCH 14/14] Use the freedesktop-dms package set
+
+The image has niri and DankMaterialShell instead of GNOME Shell and the
+GNOME apps, so deps.bst:
+
+- depends on gnomeos-deps/fdms.bst, which the parent project overrides
+  with its desktop and its other packages;
+- drops core/meta-gnome-core-apps.bst and core/meta-gnome-core-shell.bst,
+  and keeps what they pull in that the system still needs: fwupd,
+  tpm2-tss, desktop-file-utils, and the file system and partitioning
+  tools;
+- has the freedesktop-sdk platform (all codecs and GStreamer plugin
+  packs) instead of sdk-platform.bst, GNOME's whole Flatpak platform
+  (Yelp, gjs/mozjs, WebKitGTK, ...), plus the fonts, gst-plugin-gtk4 and
+  pinentry that came with it;
+- drops gnome-mimeapps, the ibus input methods, fish, words, and in
+  nightly builds the incubator apps and gnome-nightly-config.
+---
+ elements/gnomeos-deps/deps.bst | 37 +++++++++++++++++++++-------------
+ elements/gnomeos-deps/fdms.bst |  3 +++
+ 2 files changed, 26 insertions(+), 14 deletions(-)
+ create mode 100644 elements/gnomeos-deps/fdms.bst
+
+diff --git a/elements/gnomeos-deps/deps.bst b/elements/gnomeos-deps/deps.bst
+index 93965d935..1be816bcb 100644
+--- a/elements/gnomeos-deps/deps.bst
++++ b/elements/gnomeos-deps/deps.bst
+@@ -1,15 +1,33 @@
+ kind: stack
+ 
+ depends:
+-# This is core.bst without the mobile and dev-tools categories
+-- core/meta-gnome-core-apps.bst
++# freedesktop-dms: its desktop (niri and DankMaterialShell) and its other
++# packages, instead of GNOME Shell and the GNOME apps; the parent project
++# overrides this element
++- gnomeos-deps/fdms.bst
+ - core/meta-gnome-core-os-services.bst
+-- core/meta-gnome-core-shell.bst
+-- sdk-platform.bst
++# freedesktop-dms: instead of sdk-platform.bst (GNOME's whole Flatpak
++# platform: Yelp, gjs/mozjs, WebKitGTK, ...). The freedesktop-sdk platform
++# keeps all codecs and GStreamer plugin packs; the GNOME libraries the
++# desktop needs come in as its dependencies, and these as GNOME's would
++- freedesktop-sdk.bst:platform.bst
++- sdk/adwaita-fonts.bst
++- sdk/cantarell-fonts.bst
++- sdk/gst-plugin-gtk4.bst
++- sdk/pinentry.bst
++# freedesktop-dms: what GNOME Shell and the apps pull in that the system
++# still needs (firmware updates, TPM, file system and partitioning tools)
++- core-deps/fwupd.bst
++- freedesktop-sdk.bst:components/tpm2-tss.bst
++- freedesktop-sdk.bst:components/desktop-file-utils.bst
++- freedesktop-sdk.bst:components/dosfstools.bst
++- freedesktop-sdk.bst:components/e2fsprogs.bst
++- freedesktop-sdk.bst:components/exfat-progs.bst
++- freedesktop-sdk.bst:components/f2fs-tools.bst
++- freedesktop-sdk.bst:components/parted.bst
+ 
+ - core/systemd-presets.bst
+ - gnomeos-deps/preset-all.bst
+-- gnomeos-deps/gnome-mimeapps.bst
+ - gnomeos-deps/ntsync.bst
+ 
+ - freedesktop-sdk.bst:components/xdg-desktop-portal.bst
+@@ -37,7 +55,6 @@ depends:
+ - gnomeos-deps/alsa-ucm-conf.bst
+ - freedesktop-sdk-extra.bst:components/android-udev-rules.bst
+ - gnomeos-deps/bindfs.bst
+-- freedesktop-sdk-extra.bst:components/fish.bst
+ - gnomeos-deps/fprintd.bst
+ - freedesktop-sdk-extra.bst:components/nss-mdns.bst
+ - freedesktop-sdk-extra.bst:components/opensc.bst
+@@ -48,17 +65,11 @@ depends:
+ - gnomeos-deps/zswap-generator.bst
+ - core-deps/boltd.bst
+ 
+-- gnomeos-deps/ibus-anthy.bst
+-- gnomeos-deps/ibus-hangul.bst
+-- gnomeos-deps/ibus-libpinyin.bst
+-- gnomeos-deps/ibus-typing-booster.bst
+-
+ - gnomeos-deps/NetworkManager-openconnect.bst
+ - gnomeos-deps/NetworkManager-openvpn.bst
+ - gnomeos-deps/NetworkManager-vpnc.bst
+ 
+ - gnomeos-deps/noto-cjk.bst
+-- freedesktop-sdk-extra.bst:components/words.bst
+ 
+ - freedesktop-sdk-extra.bst:components/mokutil.bst
+ - gnomeos-deps/sysext-utils.bst
+@@ -129,6 +140,4 @@ depends:
+ - channel == "nightly":
+     depends:
+       (>):
+-      - incubator/meta-gnome-incubator-apps.bst
+       - gnomeos-deps/flathub-beta-config.bst
+-      - gnomeos-deps/gnome-nightly-config.bst
+diff --git a/elements/gnomeos-deps/fdms.bst b/elements/gnomeos-deps/fdms.bst
+new file mode 100644
+index 000000000..1afe0c98e
+--- /dev/null
++++ b/elements/gnomeos-deps/fdms.bst
+@@ -0,0 +1,3 @@
++# freedesktop-dms: its desktop and its own packages, in the image's package
++# set (deps.bst). The parent project overrides this element with them.
++kind: stack
