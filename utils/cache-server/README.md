@@ -37,7 +37,9 @@ sudo utils/cache-server/setup.sh
 It runs on Debian and Ubuntu (apt-get) and on Oracle Linux, Fedora and RHEL
 (dnf), on x86-64 or arm64; the Buildbarn images are published for both. On
 SELinux systems the quadlets' volumes are labelled with `:z` (shared, as both
-containers mount the same directories).
+containers mount the same directories). Neither container runs as root: root
+in them is UID and GID 2000065536 on the host, which owns the chunk store and
+the server's key; the CA's and the clients' keys stay readable by root only.
 
 - The chunk store's size: `FDMS_CACHE_GIB` (default 150), e.g.
   `sudo FDMS_CACHE_GIB=130 utils/cache-server/setup.sh` on a 200 GB disk. It

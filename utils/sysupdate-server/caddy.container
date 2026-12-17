@@ -5,6 +5,10 @@ Wants=network-online.target versitygw.service
 
 [Container]
 Image=docker.io/library/caddy:2.11.9
+# Root in the container is an unprivileged UID and GID on the host, the same
+# for both of this server's containers; setup.sh gives it the files they write
+UIDMap=0:2000000000:65536
+GIDMap=0:2000000000:65536
 Network=host
 Volume=/var/lib/fdms-sysupdate/Caddyfile:/etc/caddy/Caddyfile:ro,z
 # The S3 buckets, served read-only as plain files

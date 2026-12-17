@@ -5,6 +5,10 @@ Wants=network-online.target bb-storage.service
 
 [Container]
 Image=ghcr.io/buildbarn/bb-remote-asset:20261209T003011Z-14fbab0
+# Root in the container is an unprivileged UID and GID on the host, the same
+# for both of this server's containers; setup.sh gives it the files they write
+UIDMap=0:2000065536:65536
+GIDMap=0:2000065536:65536
 Network=host
 Volume=/var/lib/fdms-cache/config:/config:ro,z
 Volume=/var/lib/fdms-cache/pki:/pki:ro,z
