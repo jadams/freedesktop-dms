@@ -3,9 +3,10 @@ From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 15:04:41 +0000
 Subject: [PATCH] Adjust DMS's default settings for freedesktop-dms
 
-- The updater's custom command runs fdms-update (updatectl update, with
-  delta downloads): freedesktop-dms updates with systemd-sysupdate, not
-  bootc.
+- The updater uses DMS's own backends, not a custom command (zirconium's
+  runs bootc update): our DMS has a systemd-sysupdate backend
+  (patches/zirconium/), which checks for OS updates and installs them with
+  fdms-update, and Flatpaks update alongside.
 - The bar's launcher button tints the OS logo (shipped white) with the
   theme's text color ("surface"), so it stays visible in light themes.
 ---
@@ -19,9 +20,9 @@ index 820a60e..82b5beb 100644
 @@ -458,7 +458,7 @@
    "customPowerActionPowerOff": "",
    "updaterCheckOnStart": false,
-   "updaterUseCustomCommand": true,
--  "updaterCustomCommand": "bootc update",
-+  "updaterCustomCommand": "fdms-update",
+-  "updaterUseCustomCommand": true,
++  "updaterUseCustomCommand": false,
+   "updaterCustomCommand": "bootc update",
    "updaterTerminalAdditionalParams": "",
    "updaterIntervalSeconds": 1800,
    "updaterIncludeFlatpak": true,

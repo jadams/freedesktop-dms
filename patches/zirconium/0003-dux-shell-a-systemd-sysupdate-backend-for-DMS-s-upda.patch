@@ -1,0 +1,350 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 22:45:09 -0500
+Subject: [PATCH] dux-shell: a systemd-sysupdate backend for DMS's updater
+
+DMS's update daemon has no backend for systemd-sysupdate, so on
+image-based systems that update with it (GNOME OS and its derivatives)
+it never shows OS updates. The patch adds one: it checks through
+systemd-sysupdated's D-Bus API, the one updatectl uses (no password in
+an active session), and installs with updatectl update, or fdms-update
+where freedesktop-dms ships it.
+---
+ elements/desktop/dux-shell.bst                |   2 +
+ ...date-add-a-systemd-sysupdate-backend.patch | 311 ++++++++++++++++++
+ 2 files changed, 313 insertions(+)
+ create mode 100644 patches/dux-shell/0001-sysupdate-add-a-systemd-sysupdate-backend.patch
+
+diff --git a/elements/desktop/dux-shell.bst b/elements/desktop/dux-shell.bst
+index 9320445..c1bc06f 100644
+--- a/elements/desktop/dux-shell.bst
++++ b/elements/desktop/dux-shell.bst
+@@ -502,6 +502,8 @@ sources:
+   - module: tailscale.com
+     version: v1.104.1
+     sha256sum: 648ad9fb1ecb2e4075fa46be7a0e01568d666cc1161d02c76ace48d8e41da6c4
++- kind: patch_queue
++  path: patches/dux-shell
+ 
+ build-depends:
+ - freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
+diff --git a/patches/dux-shell/0001-sysupdate-add-a-systemd-sysupdate-backend.patch b/patches/dux-shell/0001-sysupdate-add-a-systemd-sysupdate-backend.patch
+new file mode 100644
+index 0000000..40795dc
+--- /dev/null
++++ b/patches/dux-shell/0001-sysupdate-add-a-systemd-sysupdate-backend.patch
+@@ -0,0 +1,311 @@
++From 8f3aa60c01763aa08e3276a6379157c95755aa17 Mon Sep 17 00:00:00 2001
++From: John Adams <6990300+jadams@users.noreply.github.com>
++Date: Wed, 16 Dec 2026 22:00:30 -0500
++Subject: [PATCH] sysupdate: add a systemd-sysupdate backend
++
++Image-based systems that update with systemd-sysupdate (GNOME OS and
++its derivatives, ParticleOS) had no system backend, so DMS never showed
++their OS updates. The backend asks systemd-sysupdated over D-Bus, the
++API updatectl uses: the host target's GetVersion and CheckNew, plus
++Describe for a changelog link. In an active session these need no
++authorization. A new version is one update, named after os-release's
++NAME.
++
++It is available when updatectl exists, the host has sysupdate
++transfers and systemd-sysupdated lists a host target. The upgrade runs
++updatectl update, or fdms-update where freedesktop-dms ships it (that
++wrapper adds delta downloads); both authorize through polkit
++themselves.
++---
++ .../server/sysupdate/backend_sysupdate.go     | 187 ++++++++++++++++++
++ .../sysupdate/backend_sysupdate_test.go       |  84 ++++++++
++ 2 files changed, 271 insertions(+)
++ create mode 100644 core/internal/server/sysupdate/backend_sysupdate.go
++ create mode 100644 core/internal/server/sysupdate/backend_sysupdate_test.go
++
++diff --git a/core/internal/server/sysupdate/backend_sysupdate.go b/core/internal/server/sysupdate/backend_sysupdate.go
++new file mode 100644
++index 0000000..5332d66
++--- /dev/null
+++++ b/core/internal/server/sysupdate/backend_sysupdate.go
++@@ -0,0 +1,187 @@
+++package sysupdate
+++
+++import (
+++	"context"
+++	"encoding/json"
+++	"os"
+++	"path/filepath"
+++	"strings"
+++
+++	"github.com/godbus/dbus/v5"
+++)
+++
+++// systemd-sysupdate: image-based systems (GNOME OS and its derivatives,
+++// ParticleOS) that update the whole OS image with sysupdate transfers.
+++// Checks go through systemd-sysupdated's D-Bus API, the one updatectl uses;
+++// in an active session they need no authorization. The upgrade runs
+++// updatectl update, or a wrapper the distribution ships for it.
+++
+++const (
+++	sysupdateBusName       = "org.freedesktop.sysupdate1"
+++	sysupdateManagerPath   = "/org/freedesktop/sysupdate1"
+++	sysupdateManagerIface  = "org.freedesktop.sysupdate1.Manager"
+++	sysupdateTargetIface   = "org.freedesktop.sysupdate1.Target"
+++	sysupdateHostClass     = "host"
+++	sysupdateBackendID     = "systemd-sysupdate"
+++	sysupdateDescribeFlags = uint64(0)
+++)
+++
+++// Directories holding the host's transfers; without any, the system does not
+++// update through sysupdate even when systemd-sysupdated is installed.
+++var sysupdateTransferDirs = []string{"/etc/sysupdate.d", "/run/sysupdate.d", "/usr/local/lib/sysupdate.d", "/usr/lib/sysupdate.d"}
+++
+++// Upgrade commands, the first one found wins. A distribution wrapper must
+++// take no arguments, need no terminal and end with updatectl update
+++// (freedesktop-dms's fdms-update adds delta downloads).
+++var sysupdateUpgradeCommands = [][]string{
+++	{"fdms-update"},
+++	{"updatectl", "update"},
+++}
+++
+++func init() {
+++	RegisterSystemBackend(func() Backend { return &sysupdateBackend{} })
+++}
+++
+++type sysupdateBackend struct{}
+++
+++func (sysupdateBackend) ID() string           { return sysupdateBackendID }
+++func (sysupdateBackend) DisplayName() string  { return "System image" }
+++func (sysupdateBackend) Repo() RepoKind       { return RepoOSTree }
+++func (sysupdateBackend) NeedsAuth() bool      { return false }
+++func (sysupdateBackend) RunsInTerminal() bool { return false }
+++
+++func (sysupdateBackend) IsAvailable(ctx context.Context) bool {
+++	if !commandExists("updatectl") || !hasSysupdateTransfers() {
+++		return false
+++	}
+++	conn, err := dbus.ConnectSystemBus(dbus.WithContext(ctx))
+++	if err != nil {
+++		return false
+++	}
+++	defer conn.Close()
+++	_, err = sysupdateHostTarget(ctx, conn)
+++	return err == nil
+++}
+++
+++func hasSysupdateTransfers() bool {
+++	for _, dir := range sysupdateTransferDirs {
+++		if m, _ := filepath.Glob(filepath.Join(dir, "*.transfer")); len(m) > 0 {
+++			return true
+++		}
+++	}
+++	return false
+++}
+++
+++type sysupdateTarget struct {
+++	Class string
+++	Name  string
+++	Path  dbus.ObjectPath
+++}
+++
+++func sysupdateHostTarget(ctx context.Context, conn *dbus.Conn) (dbus.BusObject, error) {
+++	var targets []sysupdateTarget
+++	err := conn.Object(sysupdateBusName, sysupdateManagerPath).
+++		CallWithContext(ctx, sysupdateManagerIface+".ListTargets", 0).Store(&targets)
+++	if err != nil {
+++		return nil, err
+++	}
+++	for _, t := range targets {
+++		if t.Class == sysupdateHostClass {
+++			return conn.Object(sysupdateBusName, t.Path), nil
+++		}
+++	}
+++	return nil, os.ErrNotExist
+++}
+++
+++func (sysupdateBackend) CheckUpdates(ctx context.Context) ([]Package, error) {
+++	conn, err := dbus.ConnectSystemBus(dbus.WithContext(ctx))
+++	if err != nil {
+++		return nil, err
+++	}
+++	defer conn.Close()
+++	host, err := sysupdateHostTarget(ctx, conn)
+++	if err != nil {
+++		return nil, err
+++	}
+++
+++	var current, next string
+++	if err := host.CallWithContext(ctx, sysupdateTargetIface+".GetVersion", 0).Store(&current); err != nil {
+++		return nil, err
+++	}
+++	// The newest available version that is newer than the newest installed
+++	// one; "" when there is none.
+++	if err := host.CallWithContext(ctx, sysupdateTargetIface+".CheckNew", 0).Store(&next); err != nil {
+++		return nil, err
+++	}
+++	if next == "" {
+++		return nil, nil
+++	}
+++
+++	// Only for the changelog link: a failure here is not a failed check.
+++	var description string
+++	_ = host.CallWithContext(ctx, sysupdateTargetIface+".Describe", 0, next, sysupdateDescribeFlags).Store(&description)
+++
+++	return sysupdatePackages(osReleaseName(), current, next, description), nil
+++}
+++
+++func sysupdatePackages(name, current, next, description string) []Package {
+++	if next == "" || next == current {
+++		return nil
+++	}
+++	if name == "" {
+++		name = "system"
+++	}
+++	pkg := Package{
+++		Name:        name,
+++		Repo:        RepoOSTree,
+++		Backend:     sysupdateBackendID,
+++		FromVersion: current,
+++		ToVersion:   next,
+++	}
+++	var d struct {
+++		ChangelogURLs []string `json:"changelogUrls"`
+++	}
+++	if json.Unmarshal([]byte(description), &d) == nil && len(d.ChangelogURLs) > 0 {
+++		pkg.ChangelogURL = d.ChangelogURLs[0]
+++	}
+++	return []Package{pkg}
+++}
+++
+++// The OS's NAME from os-release, e.g. "GNOME OS".
+++func osReleaseName() string {
+++	for _, path := range []string{"/etc/os-release", "/usr/lib/os-release"} {
+++		data, err := os.ReadFile(path)
+++		if err != nil {
+++			continue
+++		}
+++		return parseOSReleaseName(string(data))
+++	}
+++	return ""
+++}
+++
+++func parseOSReleaseName(data string) string {
+++	for line := range strings.SplitSeq(data, "\n") {
+++		value, ok := strings.CutPrefix(strings.TrimSpace(line), "NAME=")
+++		if !ok {
+++			continue
+++		}
+++		return strings.Trim(value, `"'`)
+++	}
+++	return ""
+++}
+++
+++func (b sysupdateBackend) Upgrade(ctx context.Context, opts UpgradeOptions, onLine func(string)) error {
+++	if opts.DryRun || !BackendHasTargets(b, opts.Targets, opts.IncludeAUR, opts.IncludeFlatpak) {
+++		return nil
+++	}
+++	return Run(ctx, sysupdateUpgradeArgv(commandExists), RunOptions{OnLine: onLine, AttachStdio: opts.AttachStdio})
+++}
+++
+++func sysupdateUpgradeArgv(exists func(string) bool) []string {
+++	for _, argv := range sysupdateUpgradeCommands {
+++		if exists(argv[0]) {
+++			return argv
+++		}
+++	}
+++	return sysupdateUpgradeCommands[len(sysupdateUpgradeCommands)-1]
+++}
++diff --git a/core/internal/server/sysupdate/backend_sysupdate_test.go b/core/internal/server/sysupdate/backend_sysupdate_test.go
++new file mode 100644
++index 0000000..a9571d4
++--- /dev/null
+++++ b/core/internal/server/sysupdate/backend_sysupdate_test.go
++@@ -0,0 +1,84 @@
+++package sysupdate
+++
+++import (
+++	"reflect"
+++	"testing"
+++)
+++
+++func TestSysupdatePackages(t *testing.T) {
+++	tests := []struct {
+++		name                     string
+++		os, current, next, descr string
+++		want                     []Package
+++	}{
+++		{
+++			name:    "no new version",
+++			os:      "GNOME OS",
+++			current: "49.1",
+++			want:    nil,
+++		},
+++		{
+++			name:    "new version",
+++			os:      "GNOME OS",
+++			current: "49.1",
+++			next:    "49.2",
+++			descr:   `{"version":"49.2","newest":true,"changelogUrls":["https://example.org/49.2"]}`,
+++			want: []Package{{
+++				Name: "GNOME OS", Repo: RepoOSTree, Backend: "systemd-sysupdate",
+++				FromVersion: "49.1", ToVersion: "49.2", ChangelogURL: "https://example.org/49.2",
+++			}},
+++		},
+++		{
+++			name:    "no description, no os name",
+++			current: "nightly.20261216.3",
+++			next:    "nightly.20261216.5",
+++			want: []Package{{
+++				Name: "system", Repo: RepoOSTree, Backend: "systemd-sysupdate",
+++				FromVersion: "nightly.20261216.3", ToVersion: "nightly.20261216.5",
+++			}},
+++		},
+++		{
+++			name:    "next is the current version",
+++			current: "49.2",
+++			next:    "49.2",
+++			want:    nil,
+++		},
+++	}
+++	for _, tt := range tests {
+++		t.Run(tt.name, func(t *testing.T) {
+++			got := sysupdatePackages(tt.os, tt.current, tt.next, tt.descr)
+++			if !reflect.DeepEqual(got, tt.want) {
+++				t.Errorf("got %+v, want %+v", got, tt.want)
+++			}
+++		})
+++	}
+++}
+++
+++func TestParseOSReleaseName(t *testing.T) {
+++	data := "ID=fdms\nPRETTY_NAME=\"freedesktop-dms nightly\"\nNAME=\"freedesktop-dms\"\nVERSION_ID=1\n"
+++	if got := parseOSReleaseName(data); got != "freedesktop-dms" {
+++		t.Errorf("got %q", got)
+++	}
+++	if got := parseOSReleaseName("ID=x\n"); got != "" {
+++		t.Errorf("got %q, want empty", got)
+++	}
+++}
+++
+++func TestSysupdateUpgradeArgv(t *testing.T) {
+++	has := func(names ...string) func(string) bool {
+++		return func(n string) bool {
+++			for _, x := range names {
+++				if x == n {
+++					return true
+++				}
+++			}
+++			return false
+++		}
+++	}
+++	if got := sysupdateUpgradeArgv(has("updatectl")); !reflect.DeepEqual(got, []string{"updatectl", "update"}) {
+++		t.Errorf("updatectl only: got %v", got)
+++	}
+++	if got := sysupdateUpgradeArgv(has("updatectl", "fdms-update")); !reflect.DeepEqual(got, []string{"fdms-update"}) {
+++		t.Errorf("with fdms-update: got %v", got)
+++	}
+++}
++-- 
++2.56.1
++
+-- 
+2.56.1
+

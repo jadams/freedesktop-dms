@@ -104,8 +104,8 @@ The live session starts by itself, and the installer opens.
    setting).
 4. When the installer is done, reboot and remove the USB stick.
 
-The installed system updates with `systemd-sysupdate`: use the updater in
-the DMS bar, or run `fdms-update`. It runs `updatectl update`, and when it
+The installed system updates with `systemd-sysupdate`: DMS's updater shows
+new versions and installs them, or run `fdms-update`. It runs `updatectl update`, and when it
 can, downloads only the parts of `/usr` that changed. Optional
 extensions are enabled with `sudo updatectl enable <feature> --now`, see
 README.md, "Optional extensions".

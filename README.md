@@ -53,8 +53,10 @@ them is in one of these places.
   `files/fdms/session/60-fdms-niri-vm.sh`), and links a static
   libdisplay-info 0.3 while its libdisplay-info-sys needs 0.3 (zirconium
   reverts freedesktop-sdk to 0.3 in its own freedesktop-sdk junction, which
-  ours replaces). A zirconium update they no longer apply to fails to
-  build, and waits for them to be rebased by hand.
+  ours replaces). DMS (zirconium's `dux-shell.bst`) gets a
+  systemd-sysupdate backend for its updater, so it shows OS updates and
+  installs them with `fdms-update`. A zirconium update they no longer apply
+  to fails to build, and waits for them to be rebased by hand.
 - `elements/fdms/session.bst`, `files/fdms/`: greetd/greeter PAM and config
   (`/etc/pam.d/fdms-login`: oo7 instead of zirconium's gnome-keyring, with
   oo7-daemon started for niri sessions, and `fdms-keyring-prompter` for the

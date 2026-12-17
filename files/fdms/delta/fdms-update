@@ -1,5 +1,6 @@
 #!/bin/bash
-# freedesktop-dms: update the system (what DMS's updater runs).
+# freedesktop-dms: update the system (what DMS's updater runs, through its
+# systemd-sysupdate backend: patches/zirconium/).
 #
 # 1. Rebuild the new /usr image from the installed one plus the chunks that
 #    changed, and point systemd-sysupdate at it (fdms-delta prepare).
