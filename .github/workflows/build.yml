@@ -24,7 +24,24 @@ name: build
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**']
+    # Changes that cannot change the images: no build, and no new nightly
+    # that only differs in its version
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - Justfile
+      - .github/dependabot.yml
+      - .github/workflows/update.yml
+      - .github/scripts/update*.sh
+      - .github/scripts/commit-updates.py
+      - .github/scripts/open-update-pr.sh
+      - 'utils/bump-*.py'
+      - utils/generate-sunshine-npm-sources.py
+      - utils/export-ci-keys.sh
+      - utils/buildstream-cache.conf
+      - 'utils/cache-server/**'
+      - 'utils/sysupdate-server/**'
+      - 'utils/ci-vm/**'
   workflow_dispatch:
     inputs:
       iso:
@@ -151,7 +168,12 @@ jobs:
           DISK_GB=$(df --output=size -BG "${BST_CACHE}" | tail -n 1 | tr -dc 0-9)
           cat > "${RUNNER_TEMP}/buildstream.conf" <<EOF
           scheduler:
-            builders: 2
+            # Four on 24 GB or more: most runs rebuild only the image
+            # assembly chains (filesystem, layer) of /usr and each extension,
+            # which are independent and light on memory; two kept them
+            # waiting. The memory limit below still guards against several
+            # big links at once.
+            builders: $(( MEM_GB >= 24 ? 4 : 2 ))
             fetchers: 8
             network-retries: 3
             on-error: quit

@@ -338,11 +338,13 @@ the machine and everything it writes stays the runner's. Its build cache is
 `~runner/.cache/buildstream`; for the boot test it has `/dev/kvm` through an
 ACL (`/etc/udev/rules.d/90-runner-kvm.rules`).
 
-Local builds share it through an SSH tunnel: put the SSH destination in
-`~/.config/fdms-cache/ssh-target` (e.g. `-J jumphost user@cache-host`) and
-keep `just cache-tunnel` running. `just bst` then uses the cache
-(`utils/buildstream-cache.conf`, with the client certificate in
-`~/.config/fdms-cache/`), and builds without it when the tunnel is down.
+Local builds share it with the client certificate in `~/.config/fdms-cache/`
+(`utils/cache-server/README.md`, "Clients"), either directly, with the cache's
+name in `~/.config/fdms-cache/host`, or through an SSH tunnel: the SSH
+destination in `~/.config/fdms-cache/ssh-target` (e.g. `-J jumphost
+user@cache-host`) and `just cache-tunnel` running. `just bst` then uses the
+cache (`utils/buildstream-cache.conf`), and builds without it when it is not
+reachable.
 
 ## Keeping up to date
 
