@@ -1,13 +1,14 @@
 // Package update updates freedesktop-dms, as root (fdms-updated):
 //
-//  1. Rebuild the new /usr image from the installed one plus the chunks that
-//     changed, and point systemd-sysupdate at it (delta.go).
+//  1. Rebuild the update's files from the installed ones plus the chunks
+//     that changed, and point systemd-sysupdate at them (delta.go).
 //  2. Acquire and install the update through systemd-sysupdated's D-Bus API,
-//     as updatectl update does (sysupdate.go). Without a rebuilt image (no
-//     delta published, or it failed) sysupdate downloads the full image; if
-//     sysupdate rejects the rebuilt image, it is dropped and the full image
+//     as updatectl update does (sysupdate.go). A file without a rebuilt copy
+//     (no delta published, or it failed) is downloaded whole; if sysupdate
+//     fails with the rebuilt files, they are dropped and the whole update
 //     downloaded instead.
-//  3. Remove the pointer, and once the update is installed, the rebuilt image.
+//  3. Remove the pointers, and once the update is installed, the rebuilt
+//     files.
 //
 // It reports one line per step and every 10% of a download through Say.
 package update
@@ -69,19 +70,19 @@ func run(ctx context.Context, delta *Delta) error {
 
 	say("Looking for a delta download of the update…")
 	rebuilt := true
-	if err := delta.Prepare(ctx); err != nil {
+	if _, err := delta.Prepare(ctx, version); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		rebuilt = false
-		say("No delta download this time (%v); downloading the full image.", err)
+		say("No delta download this time (%v); downloading the full update.", err)
 	}
 
 	acquired, err := sysupdate.Run(ctx, "Acquire", version, "Downloading "+version)
 	if err != nil && rebuilt && ctx.Err() == nil {
-		// e.g. a rebuilt image sysupdate does not accept: the full download
+		// e.g. a rebuilt file sysupdate does not accept: the full download
 		// still can be.
-		say("Installing from the rebuilt image failed (%v); downloading the full image.", err)
+		say("Acquiring from the rebuilt files failed (%v); downloading the full update.", err)
 		delta.Clean(true)
 		acquired, err = sysupdate.Run(ctx, "Acquire", version, "Downloading "+version)
 	}

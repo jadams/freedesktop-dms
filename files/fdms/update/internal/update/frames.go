@@ -151,11 +151,12 @@ type frameStore struct {
 	dec     *zstd.Decoder
 	mu      sync.Mutex
 	local   map[int]bool
+	zstd    bool          // frames are zstd frames, not plain chunks
 	fetched atomic.Uint64 // compressed bytes downloaded
 	onFetch func(uint64)  // progress, by compressed bytes
 }
 
-func newFrameStore(url, path string, frames []frame, idx desync.Index) (*frameStore, error) {
+func newFrameStore(url, path string, frames []frame, idx desync.Index, compressed bool) (*frameStore, error) {
 	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
 		return nil, err
@@ -165,7 +166,7 @@ func newFrameStore(url, path string, frames []frame, idx desync.Index) (*frameSt
 		file.Close()
 		return nil, err
 	}
-	s := &frameStore{url: url, file: file, frames: frames, dec: dec,
+	s := &frameStore{url: url, file: file, frames: frames, dec: dec, zstd: compressed,
 		byID: map[desync.ChunkID]int{}, local: map[int]bool{}, onFetch: func(uint64) {}}
 	for i, c := range idx.Chunks {
 		if _, ok := s.byID[c.ID]; !ok {
@@ -181,6 +182,9 @@ func (s *frameStore) chunk(id desync.ChunkID, i int) (*desync.Chunk, error) {
 	buf := make([]byte, f.size)
 	if _, err := s.file.ReadAt(buf, int64(f.off)); err != nil {
 		return nil, err
+	}
+	if !s.zstd {
+		return desync.NewChunkWithID(id, buf, false)
 	}
 	data, err := s.dec.DecodeAll(buf, nil)
 	if err != nil {

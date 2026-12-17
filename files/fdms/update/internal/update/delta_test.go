@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
@@ -20,58 +20,12 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-func TestVersionLess(t *testing.T) {
-	for _, tc := range []struct {
-		a, b string
-		less bool
-	}{
-		{"c.2", "c.10", true},
-		{"c.10", "c.2", false},
-		{"nightly.20261216.5", "nightly.20261217.1", true},
-		{"nightly.20261216.10", "nightly.20261216.9", false},
-		{"1.9", "1.10", true},
-		{"1.01", "1.1", false},
-		{"c.2", "c.2", false},
-		{"c.2", "c.2.1", true},
-	} {
-		if got := versionLess(tc.a, tc.b); got != tc.less {
-			t.Errorf("versionLess(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.less)
-		}
-	}
-}
-
-func TestNewest(t *testing.T) {
-	sums := parseSums([]byte(`
-aa  usr-x86-64_c.9_0f-1.raw.zst
-bb  usr-x86-64_c.9_0f-1.erofs.caibx
-cc  usr-x86-64_c.10_ab-2.raw.zst
-dd *usr-x86-64_c.10_ab-2.erofs.caibx
-ee  usr-x86-64_c.10_ab-2.erofs
-ff  usr-arm64_c.11_cd-3.raw.zst
-00  gnomeos-x86-64_c.10.efi
-`))
-	version, index, zst := sums.newest("x86-64")
-	if version != "c.10" || index != "usr-x86-64_c.10_ab-2.erofs.caibx" || zst != "usr-x86-64_c.10_ab-2.raw.zst" {
-		t.Errorf("newest = %q, %q, %q", version, index, zst)
-	}
-	if sums.Hashes[index] != "dd" {
-		t.Errorf("hash of %s = %q", index, sums.Hashes[index])
-	}
-	// The newest version has no index: no delta, even though an older one has.
-	sums = parseSums([]byte("aa  usr-x86-64_c.9_0f-1.raw.zst\nbb  usr-x86-64_c.9_0f-1.erofs.caibx\ncc  usr-x86-64_c.10_ab-2.raw.xz\n"))
-	if version, index, zst := sums.newest("x86-64"); version != "c.10" || index != "" || zst != "" {
-		t.Errorf("newest = %q, %q, %q, want c.10 without an index or .raw.zst", version, index, zst)
-	}
-}
-
-func TestConfigure(t *testing.T) {
-	root := t.TempDir()
-	write(t, filepath.Join(root, "usr/lib/sysupdate.d", transfer), `[Transfer]
+const usrTransferText = `[Transfer]
 ProtectVersion=%A
 
 [Source]
 Type=url-file
-Path=https://example.org/nightly/sysupdate/
+Path=SERVER
 MatchPattern=usr-%a_@v_@u.raw \
              usr-%a_@v_@u.raw.zst
 
@@ -79,9 +33,35 @@ MatchPattern=usr-%a_@v_@u.raw \
 Type=partition
 Path=/
 MatchPattern=fdms_usr_@v
-`)
-	d := &Delta{DropinDir: filepath.Join(root, "run/sysupdate.d", transfer+".d")}
-	d.configure(filepath.Join(root, "etc/fdms-delta.conf"), root)
+`
+
+func TestPatterns(t *testing.T) {
+	arch := sysupdateArch()
+	for _, tc := range []struct {
+		pattern, name, version string
+		match                  bool
+	}{
+		{"usr-%a_@v_@u.raw.zst", "usr-" + arch + "_c.7_0ff4-31d2.raw.zst", "c.7", true},
+		{"usr-%a_@v_@u.raw", "usr-" + arch + "_c.7_0ff4-31d2.raw.zst", "c.7", false},
+		{"usr-%a_@v_@u.raw.zst", "usr-" + arch + "_c.70_0ff4-31d2.raw.zst", "c.7", false},
+		{"gnomeos_@v+@l-@d.efi", "gnomeos_nightly.20261216.5+2-1.efi", "nightly.20261216.5", true},
+		{"gnomeos_@v.efi", "gnomeos_nightly.20261216.5+2-1.efi", "", false},
+		{"fdms_usr_@v", "fdms_usr_v_c.7", "", false},
+		{"fdms_usr_@v", "fdms_usr_c.7", "c.7", true},
+		{"fdms_usr_v_@v", "fdms_usr_v_c.7", "c.7", true},
+	} {
+		m := patternRegexp(tc.pattern, arch, "").FindStringSubmatch(tc.name)
+		if got := m != nil && m[1] == tc.version; got != tc.match {
+			t.Errorf("%s ~ %s: %q, want version %q: %v", tc.pattern, tc.name, m, tc.version, tc.match)
+		}
+	}
+}
+
+func TestConfigure(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "usr/lib/sysupdate.d", usrTransfer), strings.Replace(usrTransferText, "SERVER", "https://example.org/nightly/sysupdate/", 1))
+	d := &Delta{Root: root, RunDir: filepath.Join(root, "run")}
+	d.configure(filepath.Join(root, "etc/fdms-delta.conf"))
 	if d.SourceURL != "https://example.org/nightly/sysupdate/" {
 		t.Errorf("from the transfer: %q", d.SourceURL)
 	}
@@ -90,10 +70,10 @@ MatchPattern=fdms_usr_@v
 	}
 
 	// Drop-ins override the transfer (the last one wins), except ours.
-	write(t, filepath.Join(root, "etc/sysupdate.d", transfer+".d", "10-local.conf"), "[Source]\nPath=http://10.0.0.1/os/sysupdate\n")
-	write(t, filepath.Join(d.DropinDir, "50-fdms-delta.conf"), "[Source]\nPath=file:///var/cache/fdms-delta/v/c.2/\n")
+	write(t, filepath.Join(root, "etc/sysupdate.d", usrTransfer+".d", "10-local.conf"), "[Source]\nPath=http://10.0.0.1/os/sysupdate\n")
+	write(t, d.dropin(usrTransfer), "[Source]\nPath=file:///var/cache/fdms-delta/v/c.2/\n")
 	write(t, filepath.Join(root, "etc/systemd/import-pubring.pgp"), "key")
-	d.configure(filepath.Join(root, "etc/fdms-delta.conf"), root)
+	d.configure(filepath.Join(root, "etc/fdms-delta.conf"))
 	if d.SourceURL != "http://10.0.0.1/os/sysupdate/" {
 		t.Errorf("from the drop-in: %q", d.SourceURL)
 	}
@@ -102,22 +82,27 @@ MatchPattern=fdms_usr_@v
 	}
 
 	write(t, filepath.Join(root, "etc/fdms-delta.conf"), "# test\nSOURCE_URL=\"http://cache/os/sysupdate\"\nKEYRING=/k.pgp\n")
-	d.configure(filepath.Join(root, "etc/fdms-delta.conf"), root)
+	d.configure(filepath.Join(root, "etc/fdms-delta.conf"))
 	if d.SourceURL != "http://cache/os/sysupdate/" || d.Keyring != "/k.pgp" {
 		t.Errorf("from fdms-delta.conf: %q, %q", d.SourceURL, d.Keyring)
 	}
 }
 
-// TestPrepare rebuilds a new "image" from an installed one and the frames of
-// a seekable .raw.zst served over HTTP, as publish-sysupdate.sh lays them
-// out. The installed version's index is published (correct, wrong or not at
-// all): Prepare uses it, or indexes the partition itself.
-func TestPrepare(t *testing.T) {
-	for _, published := range []string{"listed", "wrong", "unlisted"} {
-		t.Run(published, func(t *testing.T) { testPrepare(t, published, true) })
+func TestFeatures(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "usr/lib/sysupdate.d/a.feature"), "[Feature]\nDescription=A\nEnabled=yes\n")
+	write(t, filepath.Join(root, "usr/lib/sysupdate.d/b.feature"), "[Feature]\nDescription=B\n")
+	write(t, filepath.Join(root, "usr/lib/sysupdate.d/c.feature"), "[Feature]\nDescription=C\n")
+	write(t, filepath.Join(root, "etc/sysupdate.d/c.feature.d/enable.conf"), "[Feature]\nEnabled=true\n")
+	write(t, filepath.Join(root, "etc/sysupdate.d/a.feature.d/disable.conf"), "[Feature]\nEnabled=no\n")
+	for name, want := range map[string]bool{"a": false, "b": false, "c": true, "missing": false} {
+		if got := featureEnabled(root, name); got != want {
+			t.Errorf("feature %s enabled: %v, want %v", name, got, want)
+		}
 	}
-	// A server without range requests: no delta (the full download follows).
-	t.Run("no ranges", func(t *testing.T) { testPrepare(t, "listed", false) })
+	if (transfer{}).enabled(root) != true || (transfer{Features: []string{"c", "b"}}).enabled(root) {
+		t.Error("a transfer needs all its features")
+	}
 }
 
 // seekable compresses data one frame per chunk of idx, with a seek table,
@@ -139,107 +124,220 @@ func seekable(t *testing.T, data []byte, idx desync.Index) []byte {
 	return append(out, table...)
 }
 
-func testPrepare(t *testing.T, published string, ranges bool) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	srv := filepath.Join(dir, "srv/nightly")
-	parts := filepath.Join(dir, "partlabels")
-	for _, d := range []string{filepath.Join(srv, "sysupdate"), parts} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+// server publishes files as publish-sysupdate.sh does.
+type server struct {
+	t     *testing.T
+	dir   string
+	lines []string
+}
 
-	// c.1 is installed; c.2 changes a stretch in the middle and grows.
-	rng := rand.New(rand.NewPCG(1, 2))
-	old := make([]byte, 6<<20)
-	for i := range old {
-		old[i] = byte(rng.Uint32())
-	}
-	changed := make([]byte, 300<<10)
-	for i := range changed {
-		changed[i] = byte(rng.Uint32())
-	}
-	next := append(append(append([]byte{}, old[:2<<20]...), changed...), old[2<<20+100<<10:]...)
-	next = append(next, changed[:200<<10]...)
-	write(t, filepath.Join(parts, "fdms_usr_c.1"), string(old))
-	write(t, filepath.Join(parts, "fdms_usr_v_c.1"), "verity")
-	write(t, filepath.Join(parts, "fdms_usr_empty"), "")
-
-	// Publish c.2: its seekable .raw.zst, its index, SHA256SUMS.
-	image := "usr-" + sysupdateArch() + "_c.2_0123-abcd.erofs"
-	blob := filepath.Join(dir, image)
-	write(t, blob, string(next))
-	settings := chunkers.DefaultChunkingSettings()
-	idx, _, err := desync.IndexFromFile(ctx, blob, 2, settings, desync.NullProgressBar{})
+func (s *server) index(name string, data []byte) (desync.Index, []byte) {
+	path := filepath.Join(s.t.TempDir(), name)
+	write(s.t, path, string(data))
+	idx, _, err := desync.IndexFromFile(context.Background(), path, 2, chunkers.DefaultChunkingSettings(), desync.NullProgressBar{})
 	if err != nil {
-		t.Fatal(err)
+		s.t.Fatal(err)
 	}
-	zst := strings.TrimSuffix(image, ".erofs") + ".raw.zst"
-	zstData := seekable(t, next, idx)
-	// Still an ordinary .zst, for the full download.
-	if dec, _ := zstd.NewReader(nil); dec != nil {
-		if plain, err := dec.DecodeAll(zstData, nil); err != nil || !bytes.Equal(plain, next) {
-			t.Fatalf("the seekable .raw.zst does not decompress to the image (%v)", err)
+	var buf bytes.Buffer
+	if _, err := idx.WriteTo(&buf); err != nil {
+		s.t.Fatal(err)
+	}
+	return idx, buf.Bytes()
+}
+
+// publish adds plain (with its index, when indexed): as a seekable
+// plain.zst if compressed.
+func (s *server) publish(plain string, data []byte, compressed, indexed bool) desync.Index {
+	idx, indexData := s.index(plain, data)
+	if indexed {
+		s.add(plain+".caibx", indexData)
+	}
+	if !compressed {
+		s.add(plain, data)
+		return idx
+	}
+	zst := seekable(s.t, data, idx)
+	if dec, _ := zstd.NewReader(nil); dec != nil { // still an ordinary .zst
+		if got, err := dec.DecodeAll(zst, nil); err != nil || !bytes.Equal(got, data) {
+			s.t.Fatalf("%s.zst does not decompress to %s (%v)", plain, plain, err)
 		}
 		dec.Close()
 	}
-	write(t, filepath.Join(srv, "sysupdate", zst), string(zstData))
-	var indexData bytes.Buffer
-	if _, err := idx.WriteTo(&indexData); err != nil {
-		t.Fatal(err)
+	s.add(plain+".zst", zst)
+	if indexed {
+		s.lines = append(s.lines, sha256Hex(data)+"  "+plain+".plain")
 	}
-	write(t, filepath.Join(srv, "sysupdate", image+".caibx"), indexData.String())
-	lines := []string{
-		sha256Hex(zstData) + "  " + zst,
-		sha256Hex(indexData.Bytes()) + "  " + image + ".caibx",
-		sha256Hex(next) + "  " + image,
-	}
+	return idx
+}
 
-	// c.1, still on the server
-	oldImage := "usr-" + sysupdateArch() + "_c.1_4567-ef01.erofs"
-	oldBlob := filepath.Join(dir, oldImage)
-	write(t, oldBlob, string(old))
-	oldIdx, _, err := desync.IndexFromFile(ctx, oldBlob, 2, settings, desync.NullProgressBar{})
-	if err != nil {
-		t.Fatal(err)
+func (s *server) add(name string, data []byte) {
+	write(s.t, filepath.Join(s.dir, name), string(data))
+	s.lines = append(s.lines, sha256Hex(data)+"  "+name)
+}
+
+func random(rng *rand.Rand, n int) []byte {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = byte(rng.Uint32())
 	}
-	var oldIndexData bytes.Buffer
-	if _, err := oldIdx.WriteTo(&oldIndexData); err != nil {
-		t.Fatal(err)
+	return b
+}
+
+// changed is old with a new stretch in the middle and a new tail.
+func changed(rng *rand.Rand, old []byte) []byte {
+	mid := len(old) / 3
+	next := append(append([]byte{}, old[:mid]...), random(rng, 150<<10)...)
+	next = append(next, old[mid+50<<10:]...)
+	return append(next, random(rng, 100<<10)...)
+}
+
+// TestPrepare rebuilds c.2's files from the c.1 copies installed by several
+// transfers, as publish-sysupdate.sh publishes them: /usr (a partition) and
+// an extension from seekable .zst files, the kernel image from its plain
+// .efi, and one file that two transfers install (one has a copy). The
+// installed /usr's index is published (correct, wrong or not at all):
+// Prepare uses it, or indexes the partition itself.
+func TestPrepare(t *testing.T) {
+	for _, published := range []string{"listed", "wrong", "unlisted"} {
+		t.Run(published, func(t *testing.T) { testPrepare(t, published, true) })
 	}
-	write(t, filepath.Join(srv, "sysupdate", oldImage+".caibx"), oldIndexData.String())
+	// A server without range requests: no delta (the full download follows).
+	t.Run("no ranges", func(t *testing.T) { testPrepare(t, "listed", false) })
+}
+
+func testPrepare(t *testing.T, published string, ranges bool) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	root, boot, parts := filepath.Join(dir, "root"), filepath.Join(dir, "boot"), filepath.Join(dir, "partlabels")
+	sysupdate := filepath.Join(root, "usr/lib/sysupdate.d")
+	srv := &server{t: t, dir: filepath.Join(dir, "srv/nightly/sysupdate")}
+	arch := sysupdateArch()
+	rng := rand.New(rand.NewPCG(1, 2))
+
+	// What is installed: c.1 of everything.
+	files := map[string][2][]byte{} // name -> c.1, c.2
+	for name, size := range map[string]int{"usr": 3 << 20, "ext": 1 << 20, "kernel": 1 << 20, "mods": 1 << 20, "off": 1 << 20} {
+		old := random(rng, size)
+		files[name] = [2][]byte{old, changed(rng, old)}
+	}
+	write(t, filepath.Join(parts, "fdms_usr_c.1"), string(files["usr"][0]))
+	write(t, filepath.Join(parts, "fdms_usr_v_c.1"), "verity")
+	write(t, filepath.Join(parts, "fdms_usr_empty"), "")
+	write(t, filepath.Join(root, "var/lib/extensions/ext_c.1.raw"), string(files["ext"][0]))
+	write(t, filepath.Join(root, "var/lib/extensions/off_c.1.raw"), string(files["off"][0]))
+	write(t, filepath.Join(boot, "EFI/Linux/gnomeos_c.1+2-1.efi"), string(files["kernel"][0]))
+	write(t, filepath.Join(boot, "EFI/Linux/gnomeos_c.1.efi.extra.d/mods.raw"), string(files["mods"][0]))
+
+	transfers := map[string]string{
+		usrTransfer: usrTransferText,
+		"40-ext.transfer": `[Transfer]
+Features=ext
+[Source]
+Type=url-file
+Path=SERVER
+MatchPattern=ext-%a_@v.raw ext-%a_@v.raw.xz ext-%a_@v.raw.zst
+[Target]
+Type=regular-file
+Path=/var/lib/extensions/
+MatchPattern=ext_@v.raw
+`,
+		"40-off.transfer": `[Transfer]
+Features=off
+[Source]
+Type=url-file
+Path=SERVER
+MatchPattern=off-%a_@v.raw.zst
+[Target]
+Type=regular-file
+Path=/var/lib/extensions/
+MatchPattern=off_@v.raw
+`,
+		"40-mods.transfer": `[Source]
+Type=url-file
+Path=SERVER
+MatchPattern=mods-%a_@v.raw.zst
+[Target]
+Type=regular-file
+Path=/var/lib/extensions/
+MatchPattern=mods_@v.raw
+`,
+		"40-mods-initrd.transfer": `[Source]
+Type=url-file
+Path=SERVER
+MatchPattern=mods-%a_@v.raw.zst
+[Target]
+Type=regular-file
+Path=/EFI/Linux
+PathRelativeTo=boot
+MatchPattern=gnomeos_@v.efi.extra.d/mods.raw
+`,
+		"90-kernel.transfer": `[Source]
+Type=url-file
+Path=SERVER
+MatchPattern=gnomeos-%a_@v.efi gnomeos-%a_@v.efi.xz
+[Target]
+Type=regular-file
+Path=/EFI/Linux
+PathRelativeTo=boot
+MatchPattern=gnomeos_@v+@l-@d.efi \
+             gnomeos_@v+@l.efi \
+             gnomeos_@v.efi
+`,
+	}
+	for name, text := range transfers {
+		write(t, filepath.Join(sysupdate, name), text)
+	}
+	write(t, filepath.Join(sysupdate, "ext.feature"), "[Feature]\nEnabled=yes\n")
+	write(t, filepath.Join(sysupdate, "off.feature"), "[Feature]\nDescription=Off\n")
+
+	// Published: c.2 of everything, and c.1's /usr index.
+	usr := "usr-" + arch + "_c.2_0123-abcd.raw"
+	idx := map[string]desync.Index{
+		"usr":    srv.publish(usr, files["usr"][1], true, true),
+		"ext":    srv.publish("ext-"+arch+"_c.2.raw", files["ext"][1], true, true),
+		"off":    srv.publish("off-"+arch+"_c.2.raw", files["off"][1], true, true),
+		"mods":   srv.publish("mods-"+arch+"_c.2.raw", files["mods"][1], true, true),
+		"kernel": srv.publish("gnomeos-"+arch+"_c.2.efi", files["kernel"][1], false, true),
+	}
+	oldUsr := "usr-" + arch + "_c.1_4567-ef01.raw"
+	oldIdx, oldIndexData := srv.index(oldUsr, files["usr"][0])
+	write(t, filepath.Join(srv.dir, oldUsr+".caibx"), string(oldIndexData))
 	switch published {
 	case "listed":
-		lines = append(lines, sha256Hex(oldIndexData.Bytes())+"  "+oldImage+".caibx")
+		srv.lines = append(srv.lines, sha256Hex(oldIndexData)+"  "+oldUsr+".caibx")
 	case "wrong":
-		lines = append(lines, sha256Hex([]byte("other"))+"  "+oldImage+".caibx")
+		srv.lines = append(srv.lines, sha256Hex([]byte("other"))+"  "+oldUsr+".caibx")
 	}
-	sums := strings.Join(lines, "\n") + "\n"
-	write(t, filepath.Join(srv, "sysupdate/SHA256SUMS"), sums)
-	write(t, filepath.Join(srv, "sysupdate/SHA256SUMS.gpg"), "signature")
+	sums := strings.Join(srv.lines, "\n") + "\n"
+	write(t, filepath.Join(srv.dir, "SHA256SUMS"), sums)
+	write(t, filepath.Join(srv.dir, "SHA256SUMS.gpg"), "signature")
 
-	var frameRequests, oldIndexRequests atomic.Int64
-	files := http.FileServer(http.Dir(filepath.Join(dir, "srv")))
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var mu sync.Mutex
+	requests := map[string]int{} // file -> range requests for its frames
+	fileServer := http.FileServer(http.Dir(filepath.Join(dir, "srv")))
+	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !ranges {
 			r.Header.Del("Range")
 		}
-		if strings.HasSuffix(r.URL.Path, ".raw.zst") && !strings.HasPrefix(r.Header.Get("Range"), "bytes=-") {
-			frameRequests.Add(1)
+		mu.Lock()
+		if rg := r.Header.Get("Range"); rg != "" && !strings.HasPrefix(rg, "bytes=-") || strings.HasSuffix(r.URL.Path, oldUsr+".caibx") {
+			requests[filepath.Base(r.URL.Path)]++
 		}
-		if strings.HasSuffix(r.URL.Path, oldImage+".caibx") {
-			oldIndexRequests.Add(1)
-		}
-		files.ServeHTTP(w, r)
+		mu.Unlock()
+		fileServer.ServeHTTP(w, r)
 	}))
-	defer server.Close()
+	defer httpServer.Close()
+	source := httpServer.URL + "/nightly/sysupdate/"
+	for name, text := range transfers {
+		write(t, filepath.Join(sysupdate, name), strings.Replace(text, "SERVER", source, 1))
+	}
 
 	d := &Delta{
+		Root:       root,
+		Boot:       boot,
 		Cache:      filepath.Join(dir, "cache"),
 		PartLabels: parts,
-		DropinDir:  filepath.Join(dir, "run/sysupdate.d", transfer+".d"),
-		SourceURL:  server.URL + "/nightly/sysupdate/",
+		RunDir:     filepath.Join(dir, "run"),
 		// c.1 is "running": its seed is trusted, not checked by desync.
 		booted: func(string) (string, string) { return "fdms_usr_c.1", filepath.Join(parts, "fdms_usr_c.1") },
 		verify: func(s, sig []byte, _ string) error {
@@ -249,52 +347,65 @@ func testPrepare(t *testing.T, published string, ranges bool) {
 			return nil
 		},
 	}
-	err = d.Prepare(ctx)
+	d.configure(filepath.Join(dir, "fdms-delta.conf"))
+	if d.SourceURL != source {
+		t.Fatalf("source %q", d.SourceURL)
+	}
+	pointed, err := d.Prepare(ctx, "c.2")
 	if !ranges {
-		if err == nil || !strings.Contains(err.Error(), "does not support range requests") || exists(d.dropin()) {
-			t.Errorf("Prepare without range requests: %v", err)
+		dropins, _ := filepath.Glob(filepath.Join(d.RunDir, "sysupdate.d/*/*"))
+		if err == nil || !strings.Contains(err.Error(), "could be rebuilt") || len(dropins) > 0 {
+			t.Errorf("Prepare without range requests: %v, drop-ins %v", err, dropins)
 		}
 		return
 	}
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || pointed != 5 {
+		t.Fatalf("Prepare: %d transfers pointed, %v; want 5", pointed, err)
 	}
+
 	vdir := filepath.Join(d.Cache, "v/c.2")
-	got, err := os.ReadFile(filepath.Join(vdir, image))
-	if err != nil || !bytes.Equal(got, next) {
-		t.Fatalf("rebuilt image differs (%v)", err)
-	}
-	// One request per run of neighbouring frames that c.1 lacks (a chunk
-	// that repeats is fetched once).
-	have, runs, last := map[desync.ChunkID]bool{}, int64(0), -2
-	for _, c := range oldIdx.Chunks {
-		have[c.ID] = true
-	}
-	for i, c := range idx.Chunks {
-		if have[c.ID] {
-			continue
+	for name, local := range map[string]string{
+		"usr":    usr + ".plain",
+		"ext":    "ext-" + arch + "_c.2.raw.plain",
+		"mods":   "mods-" + arch + "_c.2.raw.plain",
+		"kernel": "gnomeos-" + arch + "_c.2.efi",
+	} {
+		got, err := os.ReadFile(filepath.Join(vdir, local))
+		if err != nil || !bytes.Equal(got, files[name][1]) {
+			t.Errorf("rebuilt %s differs (%v)", local, err)
 		}
-		have[c.ID] = true
-		if i != last+1 {
-			runs++
+		if exists(filepath.Join(vdir, local+".frames")) {
+			t.Errorf("downloaded frames of %s kept after the rebuild", local)
 		}
-		last = i
+		// One request per run of neighbouring frames c.1 lacks.
+		listed := strings.TrimSuffix(local, ".plain")
+		if strings.HasSuffix(local, ".plain") {
+			listed += ".zst"
+		}
+		if n := requests[listed]; n == 0 || n >= len(idx[name].Chunks) {
+			t.Errorf("%s: %d range requests for %d chunks", listed, n, len(idx[name].Chunks))
+		}
 	}
-	if n := frameRequests.Load(); runs < 2 || n != runs {
-		t.Errorf("%d range requests for frames, want %d", n, runs)
+	if n := requests["off-"+arch+"_c.2.raw.zst"]; n > 0 || exists(d.dropin("40-off.transfer")) {
+		t.Error("the transfer of a disabled feature was rebuilt")
 	}
-	dropin, err := os.ReadFile(d.dropin())
-	if err != nil || !strings.Contains(string(dropin), "Path=file://"+vdir+"/\n") ||
-		!strings.Contains(string(dropin), "MatchPattern=usr-%a_@v_@u.erofs\n") {
-		t.Errorf("drop-in: %q (%v)", dropin, err)
+	for name, pattern := range map[string]string{
+		usrTransfer:               "usr-%a_@v_@u.raw.plain",
+		"40-ext.transfer":         "ext-%a_@v.raw.plain",
+		"40-mods.transfer":        "mods-%a_@v.raw.plain",
+		"40-mods-initrd.transfer": "mods-%a_@v.raw.plain",
+		"90-kernel.transfer":      "gnomeos-%a_@v.efi",
+	} {
+		dropin, err := os.ReadFile(d.dropin(name))
+		if err != nil || !strings.Contains(string(dropin), "Path=file://"+vdir+"/\n") ||
+			!strings.Contains(string(dropin), "MatchPattern=\nMatchPattern="+pattern+"\n") {
+			t.Errorf("%s drop-in: %q (%v)", name, dropin, err)
+		}
 	}
-	for _, f := range []string{"ready", "SHA256SUMS", "SHA256SUMS.gpg"} {
+	for _, f := range []string{"SHA256SUMS", "SHA256SUMS.gpg"} {
 		if !exists(filepath.Join(vdir, f)) {
 			t.Errorf("no %s", f)
 		}
-	}
-	if exists(filepath.Join(vdir, "frames")) {
-		t.Error("downloaded frames kept after the rebuild")
 	}
 	seeds, _ := filepath.Glob(filepath.Join(d.Cache, "seeds/fdms_usr_c.1@*.caibx"))
 	if len(seeds) != 1 {
@@ -306,29 +417,29 @@ func testPrepare(t *testing.T, published string, ranges bool) {
 	if err != nil || len(seed.Chunks) != len(oldIdx.Chunks) {
 		t.Errorf("seed index: %d chunks (%v), want %d", len(seed.Chunks), err, len(oldIdx.Chunks))
 	}
-	wantRequests := map[string]int64{"listed": 1, "wrong": 1, "unlisted": 0}[published]
-	if n := oldIndexRequests.Load(); n != wantRequests {
-		t.Errorf("fetched c.1's index %d times, want %d", n, wantRequests)
+	want := map[string]int{"listed": 1, "wrong": 1, "unlisted": 0}[published]
+	if n := requests[oldUsr+".caibx"]; n != want {
+		t.Errorf("fetched c.1's /usr index %d times, want %d", n, want)
 	}
 
-	// Again: the rebuilt image is reused, nothing is downloaded.
+	// Again: the rebuilt files are reused, nothing is downloaded.
 	d.Clean(false)
-	if exists(d.dropin()) {
-		t.Error("Clean kept the drop-in")
+	if exists(d.dropin(usrTransfer)) {
+		t.Error("Clean kept a drop-in")
 	}
-	frameRequests.Store(0)
-	if err := d.Prepare(ctx); err != nil || frameRequests.Load() != 0 || !exists(d.dropin()) {
-		t.Errorf("second Prepare: %v, %d range requests", err, frameRequests.Load())
+	clear(requests)
+	if pointed, err := d.Prepare(ctx, "c.2"); err != nil || pointed != 5 || len(requests) != 0 {
+		t.Errorf("second Prepare: %d, %v, requests %v", pointed, err, requests)
 	}
 
-	// Installed: nothing to do; Clean(true) removes the rebuilt image.
+	// /usr at c.2 already: the others are still rebuilt.
 	d.Clean(true)
-	if exists(vdir) || exists(d.dropin()) {
-		t.Error("Clean(true) kept the image or the drop-in")
+	if exists(vdir) || exists(d.dropin(usrTransfer)) {
+		t.Error("Clean(true) kept the files or a drop-in")
 	}
-	write(t, filepath.Join(parts, "fdms_usr_c.2"), string(next))
-	if err := d.Prepare(ctx); err == nil || !strings.Contains(err.Error(), "c.2 is installed") {
-		t.Errorf("Prepare with c.2 installed: %v", err)
+	write(t, filepath.Join(parts, "fdms_usr_c.2"), string(files["usr"][1]))
+	if pointed, err := d.Prepare(ctx, "c.2"); err != nil || pointed != 4 || exists(d.dropin(usrTransfer)) {
+		t.Errorf("Prepare with /usr at c.2: %d, %v", pointed, err)
 	}
 }
 

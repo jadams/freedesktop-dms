@@ -310,7 +310,7 @@ jobs:
             });
 
       - name: Install desync
-        # indexes the /usr image's chunks for delta downloads
+        # indexes the update files' chunks for delta downloads
         # (publish-sysupdate.sh); the desync version in files/fdms/update/go.mod
         if: github.ref == 'refs/heads/main'
         run: |

@@ -10,13 +10,14 @@
 # with the distribution key (overlay/gnome-build-meta/files/boot-keys/private-key). Files that belong
 # only to older versions are deleted after the new SHA256SUMS is live.
 #
-# Delta downloads (fdms-update, files/fdms/update): the /usr image is
-# compressed one zstd frame per desync chunk, with a seek table
-# (seekable-zstd.py), so clients fetch just the chunks they lack from the
-# .raw.zst with range requests. SHA256SUMS also lists the uncompressed image
-# under its name with .erofs for .raw (only its hash; the file itself is never
-# uploaded) and its chunk index (.erofs.caibx). Nothing else is uploaded for
-# deltas, and nothing needs pruning beyond the versions' own files.
+# Delta downloads (fdms-update, files/fdms/update): each file of at least
+# 16 MiB gets a desync chunk index, F.caibx (of F uncompressed), so clients
+# rebuild it from their installed copy and fetch only the chunks they lack,
+# with range requests. Images (.raw) are compressed one zstd frame per chunk
+# with a seek table (seekable-zstd.py), still an ordinary .zst; SHA256SUMS
+# also lists the uncompressed image's hash as F.plain (never uploaded). The
+# kernel image and the verity data barely compress, so they stay as they are
+# and the chunks are fetched from them directly.
 set -euo pipefail
 
 : "${IMAGE_VERSION:?}" "${S3_ENDPOINT:?}" "${S3_BUCKET:?}" "${S3_PREFIX:?}"
@@ -26,18 +27,23 @@ scripts="$(cd "$(dirname "$0")" && pwd)"
 s3() { aws --endpoint-url "${S3_ENDPOINT}" s3 "$@"; }
 
 cd update-images
-usr=(usr-*.raw)
-[ "${#usr[@]}" -eq 1 ] && [ -f "${usr[0]}" ] || { echo "expected one usr-*.raw" >&2; exit 1; }
-erofs="${usr[0]%.raw}.erofs"
-desync make "${erofs}.caibx" "${usr[0]}"
-erofs_sum="$(sha256sum < "${usr[0]}" | cut -c1-64)"
-python3 "${scripts}/seekable-zstd.py" "${usr[0]}" "${erofs}.caibx" "${usr[0]}.zst"
-rm "${usr[0]}"
-
-zstd --rm -q -T0 ./*.raw
+shopt -s nullglob
+plain=()
+for f in *.raw *.efi *.verity; do
+    [ "$(stat -c %s "${f}")" -ge $((16 << 20)) ] || continue
+    desync make "${f}.caibx" "${f}"
+    if [[ "${f}" == *.raw ]]; then
+        plain+=("$(sha256sum < "${f}" | cut -c1-64)  ${f}.plain")
+        python3 "${scripts}/seekable-zstd.py" "${f}" "${f}.caibx" "${f}.zst"
+        rm "${f}"
+    fi
+done
+raw=(*.raw)
+[ "${#raw[@]}" -eq 0 ] || zstd --rm -q -T0 "${raw[@]}"
+shopt -u nullglob
 rm -f SHA256SUMS
 sha256sum -- * > "SHA256SUMS.version.${IMAGE_VERSION}"
-echo "${erofs_sum}  ${erofs}" >> "SHA256SUMS.version.${IMAGE_VERSION}"
+[ "${#plain[@]}" -eq 0 ] || printf '%s\n' "${plain[@]}" >> "SHA256SUMS.version.${IMAGE_VERSION}"
 
 # Images first; SHA256SUMS last so clients never see a listing whose files
 # are not uploaded yet.
