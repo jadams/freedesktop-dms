@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -440,6 +441,42 @@ MatchPattern=gnomeos_@v+@l-@d.efi \
 	write(t, filepath.Join(parts, "fdms_usr_c.2"), string(files["usr"][1]))
 	if pointed, err := d.Prepare(ctx, "c.2"); err != nil || pointed != 4 || exists(d.dropin(usrTransfer)) {
 		t.Errorf("Prepare with /usr at c.2: %d, %v", pointed, err)
+	}
+}
+
+// TestPlan merges the frames to fetch into requests: neighbours, and runs
+// up to mergeGap apart, bringing the gap along.
+func TestPlan(t *testing.T) {
+	const size = 40 << 10
+	var idx desync.Index
+	var frames []frame
+	for i := range 10 {
+		var id desync.ChunkID
+		id[0] = byte(i + 1)
+		idx.Chunks = append(idx.Chunks, desync.IndexChunk{ID: id, Start: uint64(i * size), Size: size})
+		frames = append(frames, frame{uint64(i * size), size})
+	}
+	s, err := newFrameStore("http://example.org/f", filepath.Join(t.TempDir(), "frames"), frames, idx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	need := map[int]bool{0: true, 1: true, 3: true, 6: true, 9: true}
+	have := map[desync.ChunkID]bool{}
+	for i, c := range idx.Chunks {
+		if !need[i] {
+			have[c.ID] = true
+		}
+	}
+	spans, total := s.plan(have)
+	// 0-1 and 3 are one frame (40 KiB) apart: one request with frame 2. 6 is
+	// two frames (80 KiB) past 3, and 9 two past 6: requests of their own.
+	want := []span{{0, 4 * size}, {6 * size, size}, {9 * size, size}}
+	if !slices.Equal(spans, want) || total != 6*size {
+		t.Errorf("plan = %v, %d bytes; want %v, %d", spans, total, want, 6*size)
+	}
+	if !s.local[2] || s.local[4] {
+		t.Error("the frames fetched in a gap are not marked as fetched")
 	}
 }
 
