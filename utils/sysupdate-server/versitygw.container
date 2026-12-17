@@ -1,0 +1,22 @@
+[Unit]
+Description=freedesktop-dms sysupdate server (S3 API, versitygw)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=docker.io/versity/versitygw:v1.12.0
+Network=host
+# ROOT_ACCESS_KEY_ID, ROOT_SECRET_ACCESS_KEY and VGW_REGION (setup.sh)
+EnvironmentFile=/var/lib/fdms-sysupdate/s3.env
+# Only Caddy reaches it (port 11003, TLS)
+Environment=VGW_PORT=127.0.0.1:7070
+Environment=VGW_QUIET=true
+Volume=/var/lib/fdms-sysupdate/s3:/data:z
+Exec=posix /data
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

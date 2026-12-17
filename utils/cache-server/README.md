@@ -62,15 +62,26 @@ containers mount the same directories).
 Clients on other machines reach the cache through an SSH tunnel (see
 "Clients"), so ports 11001 and 11002 need not be opened to the network.
 
+- Direct access instead: `FDMS_CACHE_NAMES` adds the names clients use (DNS
+  names or IP addresses, comma-separated) to the server certificate, e.g.
+  `sudo FDMS_CACHE_NAMES=cache.example.org utils/cache-server/setup.sh`, and
+  with firewalld running opens ports 11001 and 11002. A cloud firewall is
+  separate. Every client still needs a certificate from the cache's CA.
+
 ## Clients
 
 - **CI:** the `FDMS_CACHE_CLIENT` secret holds `ca.crt`, `client-ci.crt` and
   `client-ci.key` (`pki/FDMS_CACHE_CLIENT.b64`, written by `setup.sh`).
   `build.yml` connects to `localhost`, or to the repository variable
-  `FDMS_CACHE_HOST` when set.
+  `FDMS_CACHE_HOST` when set (a name in the server certificate).
 - **Local:** put `ca.crt`, `client-local.crt` and `client-local.key` in
-  `~/.config/fdms-cache/`, and the SSH destination of the cache machine in
-  `~/.config/fdms-cache/ssh-target` (ssh arguments, e.g.
-  `-J jumphost user@cache-host`). `just cache-tunnel` forwards ports 11001 and
-  11002 to localhost; while it runs, `just bst` pulls from the cache and
-  pushes to it (`utils/buildstream-cache.conf`).
+  `~/.config/fdms-cache/`. Then either:
+  - direct access: the cache's name (one in the server certificate) in
+    `~/.config/fdms-cache/host`, or
+  - a tunnel: the SSH destination of the cache machine in
+    `~/.config/fdms-cache/ssh-target` (ssh arguments, e.g.
+    `-J jumphost user@cache-host`); `just cache-tunnel` forwards ports 11001
+    and 11002 to localhost.
+
+  When the cache is reachable, `just bst` pulls from it and pushes to it
+  (`utils/buildstream-cache.conf`).

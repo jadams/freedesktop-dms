@@ -14,6 +14,13 @@
 # kept from the first run, see README.md):
 #
 #     sudo FDMS_CACHE_GIB=130 utils/cache-server/setup.sh
+#
+# FDMS_CACHE_NAMES adds names (DNS names or IP addresses, comma-separated) to
+# the server certificate, for clients that connect directly rather than
+# through an SSH tunnel; with it, a running firewalld gets ports 11001 and
+# 11002 opened:
+#
+#     sudo FDMS_CACHE_NAMES=cache.example.org utils/cache-server/setup.sh
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
@@ -60,15 +67,32 @@ if [ ! -f ca.key ]; then
         -subj "/CN=freedesktop-dms cache CA" -keyout ca.key -out ca.crt 2>/dev/null
     echo "created the cache CA"
 fi
-if [ ! -f server.crt ]; then
-    san="DNS:localhost,IP:127.0.0.1,DNS:$(hostname)"
-    for ip in $(hostname -I); do
-        case "${ip}" in *:*) ;; *) san="${san},IP:${ip}" ;; esac
+san="DNS:localhost,IP:127.0.0.1,DNS:$(hostname)"
+for ip in $(hostname -I); do
+    case "${ip}" in *:*) ;; *) san="${san},IP:${ip}" ;; esac
+done
+IFS=, read -ra extra <<< "${FDMS_CACHE_NAMES:-}"
+for n in "${extra[@]}"; do
+    n=${n// /}
+    [ -n "${n}" ] || continue
+    if [[ "${n}" =~ ^[0-9.]+$ || "${n}" == *:* ]]; then n="IP:${n}"; else n="DNS:${n}"; fi
+    case ",${san}," in *",${n},"*) ;; *) san="${san},${n}" ;; esac
+done
+# Names from earlier runs are kept (addresses can change)
+if [ -f server.ext ] && [ -f server.crt ]; then
+    for n in $(sed -n 's/^subjectAltName=//p' server.ext | tr , ' '); do
+        case ",${san}," in *",${n},"*) ;; *) san="${san},${n}" ;; esac
     done
-    printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\n' "${san}" > server.ext
-    key server "freedesktop-dms cache"
+fi
+printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\n' "${san}" > server.ext.new
+if [ ! -f server.crt ] || ! cmp -s server.ext server.ext.new; then
+    mv server.ext.new server.ext
+    [ -f server.key ] || key server "freedesktop-dms cache"
+    [ -f server.csr ] || openssl req -new -key server.key -subj "/CN=freedesktop-dms cache" -out server.csr 2>/dev/null
     sign server server.ext
-    echo "created the server certificate (${san})"
+    echo "issued the server certificate (${san})"
+else
+    rm -f server.ext.new
 fi
 printf 'extendedKeyUsage=clientAuth\n' > client.ext
 for c in ci local; do
@@ -79,6 +103,12 @@ for c in ci local; do
     fi
 done
 chmod 600 ./*.key
+
+if [ -n "${FDMS_CACHE_NAMES:-}" ] && systemctl is-active -q firewalld 2>/dev/null; then
+    firewall-cmd -q --permanent --add-port=11001-11002/tcp
+    firewall-cmd -q --reload
+    echo "firewalld: opened 11001-11002/tcp"
+fi
 
 systemctl daemon-reload
 systemctl restart bb-storage bb-remote-asset
