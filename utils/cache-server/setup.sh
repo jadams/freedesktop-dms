@@ -8,16 +8,46 @@
 #     sudo utils/cache-server/setup.sh
 #
 # Prints, at the end, the value for the FDMS_CACHE_CLIENT repository secret.
+#
+# Works on Debian/Ubuntu (apt-get) and Oracle Linux/Fedora/RHEL (dnf), x86-64
+# or arm64. FDMS_CACHE_GIB sets the size of the chunk store (default 150;
+# kept from the first run, see README.md):
+#
+#     sudo FDMS_CACHE_GIB=130 utils/cache-server/setup.sh
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
 B=/var/lib/fdms-cache
 
-apt-get install -y -qq podman openssl >/dev/null
+if command -v apt-get >/dev/null; then
+    apt-get install -y -qq podman openssl >/dev/null
+elif command -v dnf >/dev/null; then
+    dnf install -y -q podman openssl >/dev/null
+else
+    echo "neither apt-get nor dnf found: install podman and openssl, then run this again" >&2
+    exit 1
+fi
 
 mkdir -p "$B/config" "$B/pki" "$B"/storage/{cas-chunks,cas-chunk-mappings,ac}/persistent_state
 install -m0644 "$here"/common.libsonnet "$here"/storage.jsonnet "$here"/remote-asset.jsonnet "$B/config/"
+mkdir -p /etc/containers/systemd
 install -m0644 "$here"/bb-storage.container "$here"/bb-remote-asset.container /etc/containers/systemd/
+
+# The chunk store's size. It is kept from the first run: the block file is
+# laid out for it, so a different size means starting with an empty cache.
+site="$B/config/site.libsonnet"
+current=$(sed -n 's/.*casGiB: *\([0-9]*\).*/\1/p' "${site}" 2>/dev/null || true)
+# (a cache set up before the size was configurable is 150 GiB)
+[ -z "${current}" ] && [ -e "$B/storage/cas-chunks/blocks" ] && current=150
+size=${FDMS_CACHE_GIB:-${current:-150}}
+case "${size}" in ''|*[!0-9]*) echo "FDMS_CACHE_GIB must be a number of GiB" >&2; exit 1 ;; esac
+if [ -n "${current}" ] && [ "${size}" != "${current}" ] && [ -e "$B/storage/cas-chunks/blocks" ]; then
+    echo "The chunk store is ${current} GiB. To make it ${size} GiB, empty the cache first:" >&2
+    echo "    systemctl stop bb-remote-asset bb-storage && rm -rf $B/storage" >&2
+    echo "then run this again with FDMS_CACHE_GIB=${size}." >&2
+    exit 1
+fi
+printf '{ casGiB: %d }\n' "${size}" > "${site}"
 
 # PKI (P-384). The server certificate covers the names clients use: localhost
 # for the CI runner on this machine and for SSH tunnels, plus this host's

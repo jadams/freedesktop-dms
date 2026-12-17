@@ -13,8 +13,8 @@ Every client needs a TLS client certificate signed by the cache's own CA
 (P-384). There is no anonymous access.
 
 The server runs on the same machine as the self-hosted CI runner, so CI
-reaches it at `localhost`. Its 150 GB block file evicts the oldest blocks
-when full.
+reaches it at `localhost`. Its block file (150 GiB unless set otherwise)
+evicts the oldest blocks when full.
 
 ## Versions
 
@@ -34,9 +34,22 @@ runs it as part of setting up the CI machine:
 sudo utils/cache-server/setup.sh
 ```
 
+It runs on Debian and Ubuntu (apt-get) and on Oracle Linux, Fedora and RHEL
+(dnf), on x86-64 or arm64; the Buildbarn images are published for both. On
+SELinux systems the quadlets' volumes are labelled with `:z` (shared, as both
+containers mount the same directories).
+
+- The chunk store's size: `FDMS_CACHE_GIB` (default 150), e.g.
+  `sudo FDMS_CACHE_GIB=130 utils/cache-server/setup.sh` on a 200 GB disk. It
+  is set on the first run and kept in `/var/lib/fdms-cache/config/site.libsonnet`.
+  bb-storage lays its blocks out for that size and does not notice a change,
+  so the script refuses a different size while the cache has data; to
+  resize, stop both services, delete `/var/lib/fdms-cache/storage`, and run
+  it again with the new size.
+
 - Configuration in `/var/lib/fdms-cache/config`, the two quadlets in
   `/etc/containers/systemd/`, storage in `/var/lib/fdms-cache/storage`. The
-  first start allocates the 150 GB block file, which is sparse.
+  first start allocates the block file, which is sparse.
 - PKI in `/var/lib/fdms-cache/pki` (P-384), each part only created when
   missing: the CA (`ca.key` stays on the server), the server certificate
   (subjectAltName: `localhost`, `127.0.0.1`, the host's name and IPv4
