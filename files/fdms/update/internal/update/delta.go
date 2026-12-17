@@ -11,8 +11,8 @@ package update
 // Server side (.github/scripts/publish-sysupdate.sh): next to each
 // usr-<arch>_<version>_<uuid>.raw.zst, SHA256SUMS lists the uncompressed
 // image as ...raw's name with .erofs (never uploaded; only its hash is used)
-// and its chunk index, ...erofs.caibx. The chunks are in a store next to the
-// sysupdate directory: <...>/sysupdate/ -> <...>/chunks/.
+// and its chunk index, ...erofs.caibx. The chunks themselves are fetched from
+// the .raw.zst by range (frames.go).
 
 import (
 	"bytes"
@@ -23,14 +23,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
@@ -43,11 +41,10 @@ const transfer = "81-gnomeos-usr.transfer"
 // Delta holds the paths and settings. The FDMS_DELTA_* variables are only
 // for testing without root.
 type Delta struct {
-	Cache      string // the rebuilt image, seed indexes and downloaded chunks
+	Cache      string // the rebuilt image, seed indexes and downloaded frames
 	PartLabels string // /dev/disk/by-partlabel
 	DropinDir  string // the /usr transfer's drop-in directory in /run
 	SourceURL  string // the sysupdate directory, ending in /
-	StoreURL   string // the chunk store, ending in /
 	Keyring    string // for SHA256SUMS.gpg
 
 	// verify checks SHA256SUMS against its signature (replaced in tests).
@@ -76,7 +73,7 @@ func (d *Delta) dropin() string { return filepath.Join(d.DropinDir, "50-fdms-del
 
 // configure finds the sysupdate server in the transfer and its drop-ins
 // (e.g. gnome-build-meta's enable-local-repo.sh), overridable in config
-// with SOURCE_URL=, STORE_URL= and KEYRING=. root prefixes the system paths.
+// with SOURCE_URL= and KEYRING=. root prefixes the system paths.
 func (d *Delta) configure(config, root string) {
 	source := lastPath(filepath.Join(root, "usr/lib/sysupdate.d", transfer))
 	for _, dir := range []string{"etc", "run", "usr/local/lib"} {
@@ -95,22 +92,15 @@ func (d *Delta) configure(config, root string) {
 	if etc := filepath.Join(root, "etc/systemd/import-pubring.pgp"); readable(etc) {
 		keyring = etc
 	}
-	store := ""
 	for key, value := range readConfig(config) {
 		switch key {
 		case "SOURCE_URL":
 			source = value
-		case "STORE_URL":
-			store = value
 		case "KEYRING":
 			keyring = value
 		}
 	}
 	d.SourceURL = strings.TrimSuffix(source, "/") + "/"
-	if store == "" {
-		store = strings.TrimSuffix(d.SourceURL, "sysupdate/") + "chunks/"
-	}
-	d.StoreURL = strings.TrimSuffix(store, "/") + "/"
 	d.Keyring = keyring
 }
 
@@ -163,7 +153,7 @@ func readConfig(file string) map[string]string {
 }
 
 // Clean removes the drop-in. With all (after the update is installed) it also
-// removes the rebuilt image and the downloaded chunks; otherwise they stay,
+// removes the rebuilt image and the downloaded frames; otherwise they stay,
 // for a retry.
 func (d *Delta) Clean(all bool) {
 	if err := os.Remove(d.dropin()); err == nil {
@@ -172,7 +162,6 @@ func (d *Delta) Clean(all bool) {
 	}
 	if all {
 		d.pruneVersions("")
-		_ = os.RemoveAll(filepath.Join(d.Cache, "chunks"))
 		tmps, _ := filepath.Glob(filepath.Join(d.Cache, "tmp.*"))
 		for _, t := range tmps {
 			_ = os.RemoveAll(t)
@@ -221,11 +210,11 @@ func sysupdateArch() string {
 	}
 }
 
-// newest finds the newest /usr version in the listing and its chunk index:
-// only the newest, because the drop-in limits sysupdate to the rebuilt
-// image, so an older one would hold updates back. index is "" when that
-// version has none.
-func (s Sums) newest(arch string) (version, index string) {
+// newest finds the newest /usr version in the listing, its chunk index and
+// its .raw.zst: only the newest, because the drop-in limits sysupdate to the
+// rebuilt image, so an older one would hold updates back. index and zst are
+// "" when that version has none.
+func (s Sums) newest(arch string) (version, index, zst string) {
 	raw := regexp.MustCompile(`^usr-` + regexp.QuoteMeta(arch) + `_(.+)_[0-9a-f-]+\.raw(\.zst|\.xz)?$`)
 	for _, name := range s.Names {
 		if m := raw.FindStringSubmatch(name); m != nil && (version == "" || versionLess(version, m[1])) {
@@ -233,9 +222,15 @@ func (s Sums) newest(arch string) (version, index string) {
 		}
 	}
 	if version == "" {
-		return "", ""
+		return "", "", ""
 	}
-	return version, s.index(arch, version)
+	zstRe := regexp.MustCompile(`^usr-` + regexp.QuoteMeta(arch) + `_` + regexp.QuoteMeta(version) + `_[0-9a-f-]+\.raw\.zst$`)
+	for _, name := range s.Names {
+		if zstRe.MatchString(name) {
+			zst = name
+		}
+	}
+	return version, s.index(arch, version), zst
 }
 
 // index is the name of version's chunk index in the listing, "" if none.
@@ -284,7 +279,7 @@ func digits(s string) int {
 // Prepare rebuilds the newest /usr image and writes the drop-in. An error
 // means sysupdate downloads the full image.
 func (d *Delta) Prepare(ctx context.Context) error {
-	for _, dir := range []string{"v", "seeds", "chunks"} {
+	for _, dir := range []string{"v", "seeds"} {
 		if err := os.MkdirAll(filepath.Join(d.Cache, dir), 0o755); err != nil {
 			return err
 		}
@@ -304,9 +299,9 @@ func (d *Delta) Prepare(ctx context.Context) error {
 	}
 	sums := parseSums(sumsData)
 
-	// 2. The newest version, and its chunk index.
-	version, index := sums.newest(sysupdateArch())
-	if version == "" || index == "" {
+	// 2. The newest version, its chunk index and its .raw.zst.
+	version, index, zst := sums.newest(sysupdateArch())
+	if version == "" || index == "" || zst == "" {
 		d.pruneVersions("")
 		return errors.New("no delta index for the newest version")
 	}
@@ -315,7 +310,6 @@ func (d *Delta) Prepare(ctx context.Context) error {
 	// 3. Nothing to do when that version is installed (booted or not yet).
 	if exists(filepath.Join(d.PartLabels, "fdms_usr_"+version)) {
 		d.pruneVersions("")
-		_ = os.RemoveAll(filepath.Join(d.Cache, "chunks"))
 		return fmt.Errorf("%s is installed", version)
 	}
 
@@ -352,16 +346,43 @@ func (d *Delta) Prepare(ctx context.Context) error {
 		return errors.New("no installed /usr partition to seed from")
 	}
 
-	// 6. Rebuild. Downloaded chunks stay in the cache store until the image is
-	// complete, so an interrupted run resumes where it stopped.
+	// 6. The frames of the chunks the seeds lack, from the .raw.zst. They stay
+	// in vdir until the image is complete, so an interrupted run resumes
+	// where it stopped.
 	if err := os.MkdirAll(vdir, 0o755); err != nil {
 		return err
 	}
+	zstURL := d.SourceURL + zst
+	frames, err := readSeekTable(ctx, zstURL, idx)
+	if err != nil {
+		return err
+	}
+	store, err := newFrameStore(zstURL, filepath.Join(vdir, "frames"), frames, idx)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	spans, download := store.plan(seedChunks)
 	missing, missingBytes := missingChunks(idx, seedChunks)
-	say("Rebuilding %s from %d installed image(s): %d of %d chunks (%s) to download from %s",
-		version, len(seeds), missing, len(idx.Chunks), humanBytes(missingBytes), d.StoreURL)
+	fetch := humanBytes(download) + " compressed"
+	if download == 0 && missing > 0 {
+		fetch = "downloaded by an earlier run"
+	}
+	say("Rebuilding %s from %d installed image(s): %d of %d chunks (%s, %s) to download from %s",
+		version, len(seeds), missing, len(idx.Chunks), humanBytes(missingBytes), fetch, zstURL)
+	if download > 0 {
+		p := newProgress("Downloading " + version + " (delta)")
+		store.onFetch = func(done uint64) { p.set(int(done * 100 / download)) }
+		if err := store.download(ctx, spans); err != nil {
+			return fmt.Errorf("downloading from %s: %w", zst, err)
+		}
+		p.finish()
+	}
+
+	// 7. Rebuild.
 	part := filepath.Join(vdir, image+".part")
-	stats, err := d.assemble(ctx, part, idx, seeds, version, missingBytes)
+	stats, err := desync.AssembleFile(ctx, part, idx, store, seeds,
+		desync.AssembleOptions{N: 16, InvalidSeedAction: desync.InvalidSeedActionSkip})
 	if err != nil {
 		return fmt.Errorf("rebuilding %s: %w", image, err)
 	}
@@ -377,18 +398,11 @@ func (d *Delta) Prepare(ctx context.Context) error {
 	if err := os.WriteFile(filepath.Join(vdir, "ready"), nil, 0o644); err != nil {
 		return err
 	}
+	_ = os.Remove(filepath.Join(vdir, "frames"))
 	d.pruneVersions(version)
-	_ = os.RemoveAll(filepath.Join(d.Cache, "chunks"))
 	say("%s is ready to install: %s from installed images, %s downloaded",
-		version, humanBytes(stats.BytesCopied+stats.BytesCloned), humanBytes(int64ToU(stats.BytesTotal)-stats.BytesCopied-stats.BytesCloned))
+		version, humanBytes(stats.BytesCopied+stats.BytesCloned), humanBytes(store.fetched.Load()))
 	return d.writeDropin(version, vdir)
-}
-
-func int64ToU(n int64) uint64 {
-	if n < 0 {
-		return 0
-	}
-	return uint64(n)
 }
 
 func exists(path string) bool {
@@ -550,56 +564,6 @@ func missingChunks(idx desync.Index, have map[desync.ChunkID]bool) (int, uint64)
 		size += c.Size
 	}
 	return n, size
-}
-
-func (d *Delta) assemble(ctx context.Context, part string, idx desync.Index, seeds []desync.Seed, version string, missingBytes uint64) (*desync.ExtractStats, error) {
-	opts := desync.NewStoreOptionsWithDefaults()
-	opts.N = 16
-	opts.Timeout = time.Minute
-	storeURL, err := url.Parse(d.StoreURL)
-	if err != nil {
-		return nil, err
-	}
-	remote, err := desync.NewRemoteHTTPStore(storeURL, opts)
-	if err != nil {
-		return nil, err
-	}
-	sizes := map[desync.ChunkID]uint64{}
-	for _, c := range idx.Chunks {
-		sizes[c.ID] = c.Size
-	}
-	counted := &countingStore{Store: remote, sizes: sizes, total: missingBytes, progress: newProgress("Downloading " + version + " (delta)")}
-	local, err := desync.NewLocalStore(filepath.Join(d.Cache, "chunks"), opts)
-	if err != nil {
-		return nil, err
-	}
-	store := desync.NewCache(counted, local)
-	defer store.Close()
-	stats, err := desync.AssembleFile(ctx, part, idx, store, seeds,
-		desync.AssembleOptions{N: 16, InvalidSeedAction: desync.InvalidSeedActionSkip})
-	if err == nil && missingBytes > 0 {
-		counted.progress.finish()
-	}
-	return stats, err
-}
-
-// countingStore reports the download progress, by the size of the chunks
-// fetched from the remote store.
-type countingStore struct {
-	desync.Store
-	sizes    map[desync.ChunkID]uint64
-	total    uint64
-	fetched  atomic.Uint64
-	progress *progress
-}
-
-func (s *countingStore) GetChunk(id desync.ChunkID) (*desync.Chunk, error) {
-	c, err := s.Store.GetChunk(id)
-	if err == nil && s.total > 0 {
-		done := s.fetched.Add(s.sizes[id])
-		s.progress.set(int(done * 100 / s.total))
-	}
-	return c, err
 }
 
 func fetch(ctx context.Context, url string) ([]byte, error) {

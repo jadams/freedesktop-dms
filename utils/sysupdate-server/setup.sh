@@ -89,8 +89,7 @@ systemctl is-active versitygw caddy
 
 cat <<EOF
 
-Downloads: https://${name}/<branch>/sysupdate/ (sysupdate-url) and
-https://${name}/<branch>/chunks/ (delta chunks).
+Downloads: https://${name}/<branch>/sysupdate/ (sysupdate-url).
 CI uploads (build.yml): repository variables S3_ENDPOINT=https://${name}:11003,
 S3_BUCKET=${bucket} and S3_REGION=${region}; the secrets OCI_S3_ACCESS_KEY and
 OCI_S3_SECRET_KEY are the two keys in $B/s3.env, e.g.

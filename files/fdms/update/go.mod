@@ -6,6 +6,7 @@ require (
 	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/folbricht/desync v1.2.1
 	github.com/godbus/dbus/v5 v5.2.4
+	github.com/klauspost/compress v1.20.5
 )
 
 require (
@@ -16,7 +17,6 @@ require (
 	github.com/fatih/color v1.19.0 // indirect
 	github.com/folbricht/tempfile v0.0.1 // indirect
 	github.com/hanwen/go-fuse/v2 v2.11.0 // indirect
-	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-runewidth v0.0.24 // indirect
 	github.com/pkg/xattr v0.4.12 // indirect

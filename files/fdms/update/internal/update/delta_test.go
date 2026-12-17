@@ -3,6 +3,7 @@ package update
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"github.com/folbricht/desync"
 	"github.com/folbricht/desync/pkg/chunkers"
 	"github.com/godbus/dbus/v5"
+	"github.com/klauspost/compress/zstd"
 )
 
 func TestVersionLess(t *testing.T) {
@@ -48,17 +50,17 @@ ee  usr-x86-64_c.10_ab-2.erofs
 ff  usr-arm64_c.11_cd-3.raw.zst
 00  gnomeos-x86-64_c.10.efi
 `))
-	version, index := sums.newest("x86-64")
-	if version != "c.10" || index != "usr-x86-64_c.10_ab-2.erofs.caibx" {
-		t.Errorf("newest = %q, %q", version, index)
+	version, index, zst := sums.newest("x86-64")
+	if version != "c.10" || index != "usr-x86-64_c.10_ab-2.erofs.caibx" || zst != "usr-x86-64_c.10_ab-2.raw.zst" {
+		t.Errorf("newest = %q, %q, %q", version, index, zst)
 	}
 	if sums.Hashes[index] != "dd" {
 		t.Errorf("hash of %s = %q", index, sums.Hashes[index])
 	}
 	// The newest version has no index: no delta, even though an older one has.
 	sums = parseSums([]byte("aa  usr-x86-64_c.9_0f-1.raw.zst\nbb  usr-x86-64_c.9_0f-1.erofs.caibx\ncc  usr-x86-64_c.10_ab-2.raw.xz\n"))
-	if version, index := sums.newest("x86-64"); version != "c.10" || index != "" {
-		t.Errorf("newest = %q, %q, want c.10 without an index", version, index)
+	if version, index, zst := sums.newest("x86-64"); version != "c.10" || index != "" || zst != "" {
+		t.Errorf("newest = %q, %q, %q, want c.10 without an index or .raw.zst", version, index, zst)
 	}
 }
 
@@ -80,8 +82,8 @@ MatchPattern=fdms_usr_@v
 `)
 	d := &Delta{DropinDir: filepath.Join(root, "run/sysupdate.d", transfer+".d")}
 	d.configure(filepath.Join(root, "etc/fdms-delta.conf"), root)
-	if d.SourceURL != "https://example.org/nightly/sysupdate/" || d.StoreURL != "https://example.org/nightly/chunks/" {
-		t.Errorf("from the transfer: %q, %q", d.SourceURL, d.StoreURL)
+	if d.SourceURL != "https://example.org/nightly/sysupdate/" {
+		t.Errorf("from the transfer: %q", d.SourceURL)
 	}
 	if d.Keyring != filepath.Join(root, "usr/lib/systemd/import-pubring.pgp") {
 		t.Errorf("keyring %q", d.Keyring)
@@ -92,36 +94,57 @@ MatchPattern=fdms_usr_@v
 	write(t, filepath.Join(d.DropinDir, "50-fdms-delta.conf"), "[Source]\nPath=file:///var/cache/fdms-delta/v/c.2/\n")
 	write(t, filepath.Join(root, "etc/systemd/import-pubring.pgp"), "key")
 	d.configure(filepath.Join(root, "etc/fdms-delta.conf"), root)
-	if d.SourceURL != "http://10.0.0.1/os/sysupdate/" || d.StoreURL != "http://10.0.0.1/os/chunks/" {
-		t.Errorf("from the drop-in: %q, %q", d.SourceURL, d.StoreURL)
+	if d.SourceURL != "http://10.0.0.1/os/sysupdate/" {
+		t.Errorf("from the drop-in: %q", d.SourceURL)
 	}
 	if d.Keyring != filepath.Join(root, "etc/systemd/import-pubring.pgp") {
 		t.Errorf("keyring %q", d.Keyring)
 	}
 
-	write(t, filepath.Join(root, "etc/fdms-delta.conf"), "# test\nSTORE_URL=\"http://cache/chunks\"\nKEYRING=/k.pgp\n")
+	write(t, filepath.Join(root, "etc/fdms-delta.conf"), "# test\nSOURCE_URL=\"http://cache/os/sysupdate\"\nKEYRING=/k.pgp\n")
 	d.configure(filepath.Join(root, "etc/fdms-delta.conf"), root)
-	if d.SourceURL != "http://10.0.0.1/os/sysupdate/" || d.StoreURL != "http://cache/chunks/" || d.Keyring != "/k.pgp" {
-		t.Errorf("from fdms-delta.conf: %q, %q, %q", d.SourceURL, d.StoreURL, d.Keyring)
+	if d.SourceURL != "http://cache/os/sysupdate/" || d.Keyring != "/k.pgp" {
+		t.Errorf("from fdms-delta.conf: %q, %q", d.SourceURL, d.Keyring)
 	}
 }
 
-// TestPrepare rebuilds a new "image" from an installed one and a chunk store
-// served over HTTP, as publish-sysupdate.sh lays them out. The installed
-// version's index is published (correct, wrong or not at all): Prepare uses
-// it, or indexes the partition itself.
+// TestPrepare rebuilds a new "image" from an installed one and the frames of
+// a seekable .raw.zst served over HTTP, as publish-sysupdate.sh lays them
+// out. The installed version's index is published (correct, wrong or not at
+// all): Prepare uses it, or indexes the partition itself.
 func TestPrepare(t *testing.T) {
 	for _, published := range []string{"listed", "wrong", "unlisted"} {
-		t.Run(published, func(t *testing.T) { testPrepare(t, published) })
+		t.Run(published, func(t *testing.T) { testPrepare(t, published, true) })
 	}
+	// A server without range requests: no delta (the full download follows).
+	t.Run("no ranges", func(t *testing.T) { testPrepare(t, "listed", false) })
 }
 
-func testPrepare(t *testing.T, published string) {
+// seekable compresses data one frame per chunk of idx, with a seek table,
+// like seekable-zstd.py.
+func seekable(t *testing.T, data []byte, idx desync.Index) []byte {
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedBestCompression))
+	if err != nil {
+		t.Fatal(err)
+	}
+	le := binary.LittleEndian
+	var out, table []byte
+	for _, c := range idx.Chunks {
+		f := enc.EncodeAll(data[c.Start:c.Start+c.Size], nil)
+		out = append(out, f...)
+		table = le.AppendUint32(le.AppendUint32(table, uint32(len(f))), uint32(c.Size))
+	}
+	table = le.AppendUint32(append(le.AppendUint32(table, uint32(len(idx.Chunks))), 0), seekableMagic)
+	out = le.AppendUint32(le.AppendUint32(out, skippableMagic), uint32(len(table)))
+	return append(out, table...)
+}
+
+func testPrepare(t *testing.T, published string, ranges bool) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	srv := filepath.Join(dir, "srv/nightly")
 	parts := filepath.Join(dir, "partlabels")
-	for _, d := range []string{filepath.Join(srv, "sysupdate"), filepath.Join(srv, "chunks"), parts} {
+	for _, d := range []string{filepath.Join(srv, "sysupdate"), parts} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -143,7 +166,7 @@ func testPrepare(t *testing.T, published string) {
 	write(t, filepath.Join(parts, "fdms_usr_v_c.1"), "verity")
 	write(t, filepath.Join(parts, "fdms_usr_empty"), "")
 
-	// Publish c.2: its chunks in the store, its index, SHA256SUMS.
+	// Publish c.2: its seekable .raw.zst, its index, SHA256SUMS.
 	image := "usr-" + sysupdateArch() + "_c.2_0123-abcd.erofs"
 	blob := filepath.Join(dir, image)
 	write(t, blob, string(next))
@@ -152,20 +175,23 @@ func testPrepare(t *testing.T, published string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := desync.NewLocalStore(filepath.Join(srv, "chunks"), desync.NewStoreOptionsWithDefaults())
-	if err != nil {
-		t.Fatal(err)
+	zst := strings.TrimSuffix(image, ".erofs") + ".raw.zst"
+	zstData := seekable(t, next, idx)
+	// Still an ordinary .zst, for the full download.
+	if dec, _ := zstd.NewReader(nil); dec != nil {
+		if plain, err := dec.DecodeAll(zstData, nil); err != nil || !bytes.Equal(plain, next) {
+			t.Fatalf("the seekable .raw.zst does not decompress to the image (%v)", err)
+		}
+		dec.Close()
 	}
-	if err := desync.ChopFile(ctx, blob, idx.Chunks, store, 2, desync.NullProgressBar{}); err != nil {
-		t.Fatal(err)
-	}
+	write(t, filepath.Join(srv, "sysupdate", zst), string(zstData))
 	var indexData bytes.Buffer
 	if _, err := idx.WriteTo(&indexData); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(srv, "sysupdate", image+".caibx"), indexData.String())
 	lines := []string{
-		sha256Hex([]byte("raw")) + "  " + strings.TrimSuffix(image, ".erofs") + ".raw.zst",
+		sha256Hex(zstData) + "  " + zst,
 		sha256Hex(indexData.Bytes()) + "  " + image + ".caibx",
 		sha256Hex(next) + "  " + image,
 	}
@@ -193,11 +219,14 @@ func testPrepare(t *testing.T, published string) {
 	write(t, filepath.Join(srv, "sysupdate/SHA256SUMS"), sums)
 	write(t, filepath.Join(srv, "sysupdate/SHA256SUMS.gpg"), "signature")
 
-	var chunkRequests, oldIndexRequests atomic.Int64
+	var frameRequests, oldIndexRequests atomic.Int64
 	files := http.FileServer(http.Dir(filepath.Join(dir, "srv")))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.Path, "/chunks/") {
-			chunkRequests.Add(1)
+		if !ranges {
+			r.Header.Del("Range")
+		}
+		if strings.HasSuffix(r.URL.Path, ".raw.zst") && !strings.HasPrefix(r.Header.Get("Range"), "bytes=-") {
+			frameRequests.Add(1)
 		}
 		if strings.HasSuffix(r.URL.Path, oldImage+".caibx") {
 			oldIndexRequests.Add(1)
@@ -211,7 +240,6 @@ func testPrepare(t *testing.T, published string) {
 		PartLabels: parts,
 		DropinDir:  filepath.Join(dir, "run/sysupdate.d", transfer+".d"),
 		SourceURL:  server.URL + "/nightly/sysupdate/",
-		StoreURL:   server.URL + "/nightly/chunks/",
 		verify: func(s, sig []byte, _ string) error {
 			if string(s) != sums || string(sig) != "signature" {
 				t.Error("verify got the wrong listing")
@@ -219,7 +247,14 @@ func testPrepare(t *testing.T, published string) {
 			return nil
 		},
 	}
-	if err := d.Prepare(ctx); err != nil {
+	err = d.Prepare(ctx)
+	if !ranges {
+		if err == nil || !strings.Contains(err.Error(), "does not support range requests") || exists(d.dropin()) {
+			t.Errorf("Prepare without range requests: %v", err)
+		}
+		return
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	vdir := filepath.Join(d.Cache, "v/c.2")
@@ -227,8 +262,24 @@ func testPrepare(t *testing.T, published string) {
 	if err != nil || !bytes.Equal(got, next) {
 		t.Fatalf("rebuilt image differs (%v)", err)
 	}
-	if n := chunkRequests.Load(); n == 0 || n >= int64(len(idx.Chunks)) {
-		t.Errorf("downloaded %d of %d chunks, want some but not all", n, len(idx.Chunks))
+	// One request per run of neighbouring frames that c.1 lacks (a chunk
+	// that repeats is fetched once).
+	have, runs, last := map[desync.ChunkID]bool{}, int64(0), -2
+	for _, c := range oldIdx.Chunks {
+		have[c.ID] = true
+	}
+	for i, c := range idx.Chunks {
+		if have[c.ID] {
+			continue
+		}
+		have[c.ID] = true
+		if i != last+1 {
+			runs++
+		}
+		last = i
+	}
+	if n := frameRequests.Load(); runs < 2 || n != runs {
+		t.Errorf("%d range requests for frames, want %d", n, runs)
 	}
 	dropin, err := os.ReadFile(d.dropin())
 	if err != nil || !strings.Contains(string(dropin), "Path=file://"+vdir+"/\n") ||
@@ -240,8 +291,8 @@ func testPrepare(t *testing.T, published string) {
 			t.Errorf("no %s", f)
 		}
 	}
-	if exists(filepath.Join(d.Cache, "chunks")) {
-		t.Error("downloaded chunks kept after the rebuild")
+	if exists(filepath.Join(vdir, "frames")) {
+		t.Error("downloaded frames kept after the rebuild")
 	}
 	seeds, _ := filepath.Glob(filepath.Join(d.Cache, "seeds/fdms_usr_c.1@*.caibx"))
 	if len(seeds) != 1 {
@@ -263,9 +314,9 @@ func testPrepare(t *testing.T, published string) {
 	if exists(d.dropin()) {
 		t.Error("Clean kept the drop-in")
 	}
-	chunkRequests.Store(0)
-	if err := d.Prepare(ctx); err != nil || chunkRequests.Load() != 0 || !exists(d.dropin()) {
-		t.Errorf("second Prepare: %v, %d chunks", err, chunkRequests.Load())
+	frameRequests.Store(0)
+	if err := d.Prepare(ctx); err != nil || frameRequests.Load() != 0 || !exists(d.dropin()) {
+		t.Errorf("second Prepare: %v, %d range requests", err, frameRequests.Load())
 	}
 
 	// Installed: nothing to do; Clean(true) removes the rebuilt image.

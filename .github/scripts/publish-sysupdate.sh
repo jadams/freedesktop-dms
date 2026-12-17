@@ -10,45 +10,34 @@
 # with the distribution key (overlay/gnome-build-meta/files/boot-keys/private-key). Files that belong
 # only to older versions are deleted after the new SHA256SUMS is live.
 #
-# Delta downloads (fdms-update, elements/fdms/delta.bst): the /usr
-# image is also cut into chunks (desync, casync format). SHA256SUMS lists the
-# uncompressed image under its name with .erofs for .raw (only its hash; the
-# file itself is never uploaded) and its chunk index (.erofs.caibx). The
-# chunks go to <prefix's parent>/chunks/ from a chunk store kept on the runner
-# (CHUNK_STORE), so each run uploads only the chunks that are new. Without
-# CHUNK_STORE, no delta files are published (clients then download whole
-# images): the first run uploads every chunk, tens of thousands of requests.
+# Delta downloads (fdms-update, files/fdms/update): the /usr image is
+# compressed one zstd frame per desync chunk, with a seek table
+# (seekable-zstd.py), so clients fetch just the chunks they lack from the
+# .raw.zst with range requests. SHA256SUMS also lists the uncompressed image
+# under its name with .erofs for .raw (only its hash; the file itself is never
+# uploaded) and its chunk index (.erofs.caibx). Nothing else is uploaded for
+# deltas, and nothing needs pruning beyond the versions' own files.
 set -euo pipefail
 
 : "${IMAGE_VERSION:?}" "${S3_ENDPOINT:?}" "${S3_BUCKET:?}" "${S3_PREFIX:?}"
-delta=${CHUNK_STORE:+yes}
 keep="${KEEP_VERSIONS:-2}"
 dest="s3://${S3_BUCKET}/${S3_PREFIX%/}/"
-prefix="${S3_PREFIX%/}"
-chunks_dest="s3://${S3_BUCKET}/${prefix%/*}/chunks/"
+scripts="$(cd "$(dirname "$0")" && pwd)"
 s3() { aws --endpoint-url "${S3_ENDPOINT}" s3 "$@"; }
 
 cd update-images
-if [ -n "${delta}" ]; then
-    # The /usr image's chunks and index, before it is compressed
-    usr=(usr-*.raw)
-    [ "${#usr[@]}" -eq 1 ] && [ -f "${usr[0]}" ] || { echo "expected one usr-*.raw" >&2; exit 1; }
-    erofs="${usr[0]%.raw}.erofs"
-    mkdir -p "${CHUNK_STORE}"
-    desync make -s "${CHUNK_STORE}" "${erofs}.caibx" "${usr[0]}"
-    erofs_sum="$(sha256sum < "${usr[0]}" | cut -c1-64)"
-fi
+usr=(usr-*.raw)
+[ "${#usr[@]}" -eq 1 ] && [ -f "${usr[0]}" ] || { echo "expected one usr-*.raw" >&2; exit 1; }
+erofs="${usr[0]%.raw}.erofs"
+desync make "${erofs}.caibx" "${usr[0]}"
+erofs_sum="$(sha256sum < "${usr[0]}" | cut -c1-64)"
+python3 "${scripts}/seekable-zstd.py" "${usr[0]}" "${erofs}.caibx" "${usr[0]}.zst"
+rm "${usr[0]}"
 
 zstd --rm -q -T0 ./*.raw
 rm -f SHA256SUMS
 sha256sum -- * > "SHA256SUMS.version.${IMAGE_VERSION}"
-if [ -n "${delta}" ]; then
-    echo "${erofs_sum}  ${erofs}" >> "SHA256SUMS.version.${IMAGE_VERSION}"
-    # Chunks first: the listing that names the new index must not go live
-    # before them. Only new chunks are uploaded (the store is kept on the
-    # runner).
-    s3 sync --only-show-errors --size-only "${CHUNK_STORE}/" "${chunks_dest}"
-fi
+echo "${erofs_sum}  ${erofs}" >> "SHA256SUMS.version.${IMAGE_VERSION}"
 
 # Images first; SHA256SUMS last so clients never see a listing whose files
 # are not uploaded yet.
@@ -101,13 +90,3 @@ for v in "${versions[@]}"; do
 done
 
 s3 ls --human-readable --summarize "${dest}"
-[ -n "${delta}" ] || exit 0
-
-# Prune chunks that no kept version's index uses, here and in the bucket
-mkdir "${work}/indexes"
-grep -oE '[^ *]+\.erofs\.caibx$' "${work}/SHA256SUMS" | sort -u | while read -r f; do
-    s3 cp --only-show-errors "${dest}${f}" "${work}/indexes/${f}"
-done
-desync prune -s "${CHUNK_STORE}" --yes "${work}"/indexes/*.caibx
-s3 sync --only-show-errors --size-only --delete "${CHUNK_STORE}/" "${chunks_dest}"
-s3 ls --summarize --recursive "${chunks_dest}" | tail -n 2

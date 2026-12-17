@@ -38,7 +38,7 @@ apt-get update -qq
 # podman (rootless bst), acl (/dev/kvm), qemu + ovmf (boot test), awscli +
 # gnupg (publishing), the rest for the workflow's shell steps
 apt-get install -y -qq podman uidmap fuse-overlayfs acl qemu-system-x86 ovmf \
-    awscli gnupg zstd xz-utils git jq curl ca-certificates >/dev/null
+    awscli gnupg zstd python3 xz-utils git jq curl ca-certificates >/dev/null
 
 echo "== swap (${swap}): big C++/Rust links spike memory"
 if ! swapon --show=NAME --noheadings | grep -qx /swapfile; then
