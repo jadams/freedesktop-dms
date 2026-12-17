@@ -16,7 +16,11 @@ server of our own has neither limit.
   - port **11000**: the S3 API (versitygw), for CI.
   - port **80**: redirects to HTTPS, and answers Let's Encrypt.
 
-Both run as podman quadlets, from images published for x86-64 and arm64. The
+Both run as podman quadlets, from images published for x86-64 and arm64.
+Neither runs as root: root in their containers is UID and GID 2000000000 on
+the host, which owns the buckets and Caddy's state, and setup.sh sets
+`net.ipv4.ip_unprivileged_port_start = 80` (in
+`/etc/sysctl.d/50-fdms-sysupdate.conf`) so Caddy can bind ports 80 and 443. The
 artifact cache (`utils/cache-server/`) can run on the same machine.
 
 ## Setup

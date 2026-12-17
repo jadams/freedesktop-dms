@@ -30,6 +30,15 @@ else
 fi
 
 mkdir -p "$B/s3/${bucket}" "$B/caddy"
+# The containers run as an unprivileged host UID and GID (UIDMap= in the
+# quadlets; far above the ranges useradd gives users, which end at 600100000).
+# It owns what they write: the buckets and Caddy's certificates. The
+# configuration stays root's, readable.
+ns=2000000000
+chown -R "${ns}:${ns}" "$B/s3" "$B/caddy"
+# So Caddy may bind ports 80 and 443 without root's privileges
+echo 'net.ipv4.ip_unprivileged_port_start = 80' > /etc/sysctl.d/50-fdms-sysupdate.conf
+sysctl -q -p /etc/sysctl.d/50-fdms-sysupdate.conf
 mkdir -p /etc/containers/systemd
 install -m0644 "$here"/versitygw.container "$here"/caddy.container /etc/containers/systemd/
 

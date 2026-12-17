@@ -104,6 +104,13 @@ for c in ci local; do
 done
 chmod 600 ./*.key
 
+# The containers run as an unprivileged host UID and GID (UIDMap= in the
+# quadlets, next to the sysupdate server's). It owns the chunk store and may
+# read the server's key; the CA's and the clients' keys stay root's.
+ns=2000065536
+chown -R "${ns}:${ns}" "$B/storage"
+chown "${ns}:${ns}" server.key
+
 if [ -n "${FDMS_CACHE_NAMES:-}" ] && systemctl is-active -q firewalld 2>/dev/null; then
     firewall-cmd -q --permanent --add-port=11001-11002/tcp
     firewall-cmd -q --reload
