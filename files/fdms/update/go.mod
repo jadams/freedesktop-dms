@@ -3,6 +3,7 @@ module freedesktop-dms/fdms-update
 go 1.26.0
 
 require (
+	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/folbricht/desync v1.2.1
 	github.com/godbus/dbus/v5 v5.2.4
 )
@@ -10,6 +11,7 @@ require (
 require (
 	github.com/boljen/go-bitmap v0.0.0-20151001105940-23cd2fb0ce7d // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
+	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/dchest/siphash v1.2.3 // indirect
 	github.com/fatih/color v1.19.0 // indirect
 	github.com/folbricht/tempfile v0.0.1 // indirect

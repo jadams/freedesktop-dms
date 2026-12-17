@@ -11,12 +11,18 @@ sources:
 - kind: go_mod_vendor
 
   ref:
+  - module: github.com/ProtonMail/go-crypto
+    version: v1.5.2
+    sha256sum: 6ce5df4da97350b69637df5918fa1431816180ca1ab3a9850b3f69c14575a7e8
   - module: github.com/boljen/go-bitmap
     version: v0.0.0-20151001105940-23cd2fb0ce7d
     sha256sum: ee65d6ec255c8b36649f4fe49c35bd99ceffb4478a6f582fe7334ad47a9e9fbf
   - module: github.com/clipperhouse/uax29/v2
     version: v2.7.0
     sha256sum: 67b1278f1ffb4e4d783a390e48fe7396864650138e785d4b4bfca5914333f761
+  - module: github.com/cloudflare/circl
+    version: v1.6.3
+    sha256sum: 9aed6385d52ccd66e0a3b8cc093b5f0e7744640485405dd08c8ef89ef6bbeb06
   - module: github.com/dchest/siphash
     version: v1.2.3
     sha256sum: 291faeb3d0f046d82357675347523408e456d2a53b11036163d08120f8127566

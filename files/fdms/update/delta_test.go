@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/folbricht/desync"
 	"github.com/folbricht/desync/pkg/chunkers"
 	"github.com/godbus/dbus/v5"
@@ -63,7 +64,20 @@ ff  usr-arm64_c.11_cd-3.raw.zst
 
 func TestConfigure(t *testing.T) {
 	root := t.TempDir()
-	write(t, filepath.Join(root, "usr/lib/sysupdate.d", transfer), "[Source]\nType=url-file\nPath=https://example.org/nightly/sysupdate/\n")
+	write(t, filepath.Join(root, "usr/lib/sysupdate.d", transfer), `[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=https://example.org/nightly/sysupdate/
+MatchPattern=usr-%a_@v_@u.raw \
+             usr-%a_@v_@u.raw.zst
+
+[Target]
+Type=partition
+Path=/
+MatchPattern=fdms_usr_@v
+`)
 	d := &Delta{DropinDir: filepath.Join(root, "run/sysupdate.d", transfer+".d")}
 	d.configure(filepath.Join(root, "etc/fdms-delta.conf"), root)
 	if d.SourceURL != "https://example.org/nightly/sysupdate/" || d.StoreURL != "https://example.org/nightly/chunks/" {
@@ -93,8 +107,16 @@ func TestConfigure(t *testing.T) {
 }
 
 // TestPrepare rebuilds a new "image" from an installed one and a chunk store
-// served over HTTP, as publish-sysupdate.sh lays them out.
+// served over HTTP, as publish-sysupdate.sh lays them out. The installed
+// version's index is published (correct, wrong or not at all): Prepare uses
+// it, or indexes the partition itself.
 func TestPrepare(t *testing.T) {
+	for _, published := range []string{"listed", "wrong", "unlisted"} {
+		t.Run(published, func(t *testing.T) { testPrepare(t, published) })
+	}
+}
+
+func testPrepare(t *testing.T, published string) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	srv := filepath.Join(dir, "srv/nightly")
@@ -142,19 +164,43 @@ func TestPrepare(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(srv, "sysupdate", image+".caibx"), indexData.String())
-	sums := strings.Join([]string{
+	lines := []string{
 		sha256Hex([]byte("raw")) + "  " + strings.TrimSuffix(image, ".erofs") + ".raw.zst",
 		sha256Hex(indexData.Bytes()) + "  " + image + ".caibx",
 		sha256Hex(next) + "  " + image,
-	}, "\n") + "\n"
+	}
+
+	// c.1, still on the server
+	oldImage := "usr-" + sysupdateArch() + "_c.1_4567-ef01.erofs"
+	oldBlob := filepath.Join(dir, oldImage)
+	write(t, oldBlob, string(old))
+	oldIdx, _, err := desync.IndexFromFile(ctx, oldBlob, 2, settings, desync.NullProgressBar{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oldIndexData bytes.Buffer
+	if _, err := oldIdx.WriteTo(&oldIndexData); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(srv, "sysupdate", oldImage+".caibx"), oldIndexData.String())
+	switch published {
+	case "listed":
+		lines = append(lines, sha256Hex(oldIndexData.Bytes())+"  "+oldImage+".caibx")
+	case "wrong":
+		lines = append(lines, sha256Hex([]byte("other"))+"  "+oldImage+".caibx")
+	}
+	sums := strings.Join(lines, "\n") + "\n"
 	write(t, filepath.Join(srv, "sysupdate/SHA256SUMS"), sums)
 	write(t, filepath.Join(srv, "sysupdate/SHA256SUMS.gpg"), "signature")
 
-	var chunkRequests atomic.Int64
+	var chunkRequests, oldIndexRequests atomic.Int64
 	files := http.FileServer(http.Dir(filepath.Join(dir, "srv")))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/chunks/") {
 			chunkRequests.Add(1)
+		}
+		if strings.HasSuffix(r.URL.Path, oldImage+".caibx") {
+			oldIndexRequests.Add(1)
 		}
 		files.ServeHTTP(w, r)
 	}))
@@ -166,7 +212,7 @@ func TestPrepare(t *testing.T) {
 		DropinDir:  filepath.Join(dir, "run/sysupdate.d", transfer+".d"),
 		SourceURL:  server.URL + "/nightly/sysupdate/",
 		StoreURL:   server.URL + "/nightly/chunks/",
-		verify: func(_ context.Context, s, sig []byte, _ string) error {
+		verify: func(s, sig []byte, _ string) error {
 			if string(s) != sums || string(sig) != "signature" {
 				t.Error("verify got the wrong listing")
 			}
@@ -197,8 +243,19 @@ func TestPrepare(t *testing.T) {
 	if exists(filepath.Join(d.Cache, "chunks")) {
 		t.Error("downloaded chunks kept after the rebuild")
 	}
-	if seeds, _ := filepath.Glob(filepath.Join(d.Cache, "seeds/fdms_usr_c.1@*.caibx")); len(seeds) != 1 {
-		t.Errorf("seed indexes: %v", seeds)
+	seeds, _ := filepath.Glob(filepath.Join(d.Cache, "seeds/fdms_usr_c.1@*.caibx"))
+	if len(seeds) != 1 {
+		t.Fatalf("seed indexes: %v", seeds)
+	}
+	// From the server when listed (the same as the partition's), otherwise
+	// made from the partition: the same index either way.
+	seed, err := readIndex(seeds[0])
+	if err != nil || len(seed.Chunks) != len(oldIdx.Chunks) {
+		t.Errorf("seed index: %d chunks (%v), want %d", len(seed.Chunks), err, len(oldIdx.Chunks))
+	}
+	wantRequests := map[string]int64{"listed": 1, "wrong": 1, "unlisted": 0}[published]
+	if n := oldIndexRequests.Load(); n != wantRequests {
+		t.Errorf("fetched c.1's index %d times, want %d", n, wantRequests)
 	}
 
 	// Again: the rebuilt image is reused, nothing is downloaded.
@@ -248,5 +305,42 @@ func write(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVerifySignature(t *testing.T) {
+	entity, err := openpgp.NewEntity("fdms test", "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pub bytes.Buffer
+	if err := entity.Serialize(&pub); err != nil {
+		t.Fatal(err)
+	}
+	keyring := filepath.Join(t.TempDir(), "import-pubring.pgp")
+	write(t, keyring, pub.String())
+	sums := []byte("00  usr-x86-64_c.2_0123.raw.zst\n")
+
+	var sig, armored bytes.Buffer
+	if err := openpgp.DetachSign(&sig, entity, bytes.NewReader(sums), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := openpgp.ArmoredDetachSign(&armored, entity, bytes.NewReader(sums), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifySignature(sums, sig.Bytes(), keyring); err != nil {
+		t.Errorf("binary signature: %v", err)
+	}
+	if err := verifySignature(sums, armored.Bytes(), keyring); err != nil {
+		t.Errorf("armored signature: %v", err)
+	}
+	if err := verifySignature(append(sums, 'x'), sig.Bytes(), keyring); err == nil {
+		t.Error("a changed listing passed")
+	}
+	other, _ := openpgp.NewEntity("other", "", "", nil)
+	var otherSig bytes.Buffer
+	_ = openpgp.DetachSign(&otherSig, other, bytes.NewReader(sums), nil)
+	if err := verifySignature(sums, otherSig.Bytes(), keyring); err == nil {
+		t.Error("a signature by another key passed")
 	}
 }

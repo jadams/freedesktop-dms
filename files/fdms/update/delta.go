@@ -15,7 +15,6 @@ package main
 // sysupdate directory: <...>/sysupdate/ -> <...>/chunks/.
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -26,7 +25,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -35,6 +33,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/folbricht/desync"
 	"github.com/folbricht/desync/pkg/chunkers"
 )
@@ -51,8 +50,8 @@ type Delta struct {
 	StoreURL   string // the chunk store, ending in /
 	Keyring    string // for SHA256SUMS.gpg
 
-	// verify checks SHA256SUMS against its signature (gpgv; replaced in tests).
-	verify func(ctx context.Context, sums, sig []byte, keyring string) error
+	// verify checks SHA256SUMS against its signature (replaced in tests).
+	verify func(sums, sig []byte, keyring string) error
 }
 
 func NewDelta() *Delta {
@@ -60,7 +59,7 @@ func NewDelta() *Delta {
 		Cache:      env("FDMS_DELTA_CACHE", "/var/cache/fdms-delta"),
 		PartLabels: env("FDMS_DELTA_PARTLABELS", "/dev/disk/by-partlabel"),
 		DropinDir:  filepath.Join(env("FDMS_DELTA_RUNDIR", "/run"), "sysupdate.d", transfer+".d"),
-		verify:     gpgv,
+		verify:     verifySignature,
 	}
 	d.configure(env("FDMS_DELTA_CONFIG", "/etc/fdms-delta.conf"), "/")
 	return d
@@ -124,16 +123,22 @@ func readable(path string) bool {
 	return true
 }
 
-// lastPath returns the last Path= in a transfer or drop-in, "" if none.
+// lastPath returns the last Path= of the [Source] section in a transfer or
+// drop-in, "" if none. ([Target] has a Path= too, the partition's.)
 func lastPath(file string) string {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return ""
 	}
-	path := ""
+	path, section := "", ""
 	for line := range strings.SplitSeq(string(data), "\n") {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "Path="); ok {
-			path = v
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section = line
+			continue
+		}
+		if v, ok := strings.CutPrefix(line, "Path="); ok && section == "[Source]" {
+			path = strings.TrimSpace(v)
 		}
 	}
 	return path
@@ -230,13 +235,18 @@ func (s Sums) newest(arch string) (version, index string) {
 	if version == "" {
 		return "", ""
 	}
+	return version, s.index(arch, version)
+}
+
+// index is the name of version's chunk index in the listing, "" if none.
+func (s Sums) index(arch, version string) string {
 	caibx := regexp.MustCompile(`^usr-` + regexp.QuoteMeta(arch) + `_` + regexp.QuoteMeta(version) + `_[0-9a-f-]+\.erofs\.caibx$`)
 	for _, name := range s.Names {
 		if caibx.MatchString(name) {
-			return version, name
+			return name
 		}
 	}
-	return version, ""
+	return ""
 }
 
 // versionLess orders versions like sort -V: runs of digits compare as
@@ -289,7 +299,7 @@ func (d *Delta) Prepare(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := d.verify(ctx, sumsData, sig, d.Keyring); err != nil {
+	if err := d.verify(sumsData, sig, d.Keyring); err != nil {
 		return fmt.Errorf("SHA256SUMS signature check failed: %w", err)
 	}
 	sums := parseSums(sumsData)
@@ -333,7 +343,7 @@ func (d *Delta) Prepare(ctx context.Context) error {
 	}
 
 	// 5. Seeds: the /usr partitions on disk.
-	seeds, seedChunks, err := d.seeds(ctx, idx, vdir, image)
+	seeds, seedChunks, err := d.seeds(ctx, sums, idx, vdir, image)
 	if err != nil {
 		return err
 	}
@@ -355,14 +365,9 @@ func (d *Delta) Prepare(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("rebuilding %s: %w", image, err)
 	}
-	sum, err := fileSHA256(part)
-	if err != nil {
-		return err
-	}
-	if sum != sums.Hashes[image] {
-		_ = os.Remove(part)
-		return fmt.Errorf("the rebuilt %s does not match SHA256SUMS", image)
-	}
+	// Not hashed again here: desync checked every chunk it wrote, from the
+	// store or from a seed, against the index, and the index against the
+	// signed listing; sysupdate checks the whole image when it installs it.
 	if err := os.Rename(part, filepath.Join(vdir, image)); err != nil {
 		return err
 	}
@@ -415,10 +420,12 @@ MatchPattern=usr-%%a_@v_@u.erofs
 	return os.Rename(tmp, d.dropin())
 }
 
-// seeds indexes each installed /usr partition once: its contents never
-// change while its label (which names the version) stays the same. It
-// returns the seeds and the set of chunks they hold.
-func (d *Delta) seeds(ctx context.Context, idx desync.Index, vdir, image string) ([]desync.Seed, map[desync.ChunkID]bool, error) {
+// seeds finds the index of each installed /usr partition, once: its
+// contents never change while its label (which names the version) stays the
+// same. The index is the one published for that version while the server
+// still lists it, and otherwise made from the partition. It returns the
+// seeds and the set of chunks they hold.
+func (d *Delta) seeds(ctx context.Context, sums Sums, idx desync.Index, vdir, image string) ([]desync.Seed, map[desync.ChunkID]bool, error) {
 	params := chunkers.ChunkerParams{Min: idx.Index.ChunkSizeMin, Avg: idx.Index.ChunkSizeAvg, Max: idx.Index.ChunkSizeMax}
 	settings := chunkers.ChunkingSettings{ChunkerName: chunkers.DefaultChunkerName, ChunkerParams: params}
 	suffix := fmt.Sprintf("@%d-%d-%d", params.Min/1024, params.Avg/1024, params.Max/1024)
@@ -436,6 +443,12 @@ func (d *Delta) seeds(ctx context.Context, idx desync.Index, vdir, image string)
 		seedIndex := filepath.Join(d.Cache, "seeds", label+suffix+".caibx")
 		keep[filepath.Base(seedIndex)] = true
 		sidx, err := readIndex(seedIndex)
+		if err != nil {
+			sidx, err = d.publishedIndex(ctx, sums, strings.TrimPrefix(label, "fdms_usr_"), params)
+			if err == nil {
+				err = writeIndex(seedIndex, sidx)
+			}
+		}
 		if err != nil {
 			say("Indexing %s", label)
 			sidx, _, err = desync.IndexFromFile(ctx, dev, runtime.NumCPU(), settings, desync.NullProgressBar{})
@@ -468,6 +481,31 @@ func (d *Delta) seeds(ctx context.Context, idx desync.Index, vdir, image string)
 		}
 	}
 	return seeds, have, nil
+}
+
+// publishedIndex fetches the chunk index the server lists for version,
+// checked against the signed listing.
+func (d *Delta) publishedIndex(ctx context.Context, sums Sums, version string, params chunkers.ChunkerParams) (desync.Index, error) {
+	name := sums.index(sysupdateArch(), version)
+	if name == "" {
+		return desync.Index{}, fmt.Errorf("%s is not listed", version)
+	}
+	data, err := fetch(ctx, d.SourceURL+name)
+	if err != nil {
+		return desync.Index{}, err
+	}
+	if sha256Hex(data) != sums.Hashes[name] {
+		return desync.Index{}, fmt.Errorf("%s does not match SHA256SUMS", name)
+	}
+	sidx, err := desync.IndexFromReader(bytes.NewReader(data))
+	if err != nil {
+		return desync.Index{}, fmt.Errorf("%s: %w", name, err)
+	}
+	if sidx.Index.ChunkSizeMin != params.Min || sidx.Index.ChunkSizeAvg != params.Avg || sidx.Index.ChunkSizeMax != params.Max {
+		return desync.Index{}, fmt.Errorf("%s was chunked differently", name)
+	}
+	say("Using the published index of %s", version)
+	return sidx, nil
 }
 
 func readIndex(path string) (desync.Index, error) {
@@ -599,47 +637,34 @@ func fetchOnce(ctx context.Context, url string) ([]byte, error) {
 	return io.ReadAll(resp.Body)
 }
 
-func gpgv(ctx context.Context, sums, sig []byte, keyring string) error {
-	dir, err := os.MkdirTemp("", "fdms-update.")
+// verifySignature checks a detached OpenPGP signature (binary or armored)
+// against the keyring sysupdate uses, import-pubring.pgp.
+func verifySignature(signed, sig []byte, keyring string) error {
+	f, err := os.Open(keyring)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
-	sumsFile, sigFile := filepath.Join(dir, "SHA256SUMS"), filepath.Join(dir, "SHA256SUMS.gpg")
-	if err := os.WriteFile(sumsFile, sums, 0o600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(sigFile, sig, 0o600); err != nil {
-		return err
-	}
-	out, err := exec.CommandContext(ctx, "gpgv", "--quiet", "--keyring", keyring, sigFile, sumsFile).CombinedOutput()
+	defer f.Close()
+	keys, err := openpgp.ReadKeyRing(f)
 	if err != nil {
-		return fmt.Errorf("%w: %s", err, firstLine(out))
+		if _, err2 := f.Seek(0, io.SeekStart); err2 != nil {
+			return err
+		}
+		if keys, err = openpgp.ReadArmoredKeyRing(f); err != nil {
+			return fmt.Errorf("%s: %w", keyring, err)
+		}
 	}
-	return nil
-}
-
-func firstLine(b []byte) string {
-	line, _, _ := bufio.NewReader(bytes.NewReader(b)).ReadLine()
-	return string(line)
+	check := openpgp.CheckDetachedSignature
+	if bytes.HasPrefix(bytes.TrimSpace(sig), []byte("-----BEGIN PGP")) {
+		check = openpgp.CheckArmoredDetachedSignature
+	}
+	_, err = check(keys, bytes.NewReader(signed), bytes.NewReader(sig), nil)
+	return err
 }
 
 func sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
-}
-
-func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func humanBytes(n uint64) string {
