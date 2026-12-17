@@ -10,10 +10,10 @@
 #                       (utils/cache-server/README.md); optional but without it
 #                       every run builds from scratch
 # Optional repository variables:
-#   FDMS_RUNNER         runner label (default "fdms", the self-hosted runner;
-#                       "ubuntu-24.04" for GitHub's runners)
-#   FDMS_CACHE_HOST     artifact cache address (default localhost, the cache
-#                       next to the self-hosted runner)
+#   FDMS_RUNNER         runner label (default "ubuntu-24.04", GitHub's
+#                       runners; "fdms" for the self-hosted one, utils/ci-vm)
+#   FDMS_CACHE_HOST     artifact cache address (default fdms.o.bit.sc, the
+#                       cache server; localhost on the self-hosted runner)
 #   S3_ENDPOINT, S3_BUCKET, S3_REGION
 #                       where images are published (default: the Oracle
 #                       bucket; utils/sysupdate-server/README.md for a server
@@ -53,7 +53,7 @@ env:
 
 jobs:
   build:
-    runs-on: ${{ vars.FDMS_RUNNER || 'fdms' }}
+    runs-on: ${{ vars.FDMS_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 355
     permissions:
       contents: write  # merge update branches into main
@@ -138,7 +138,7 @@ jobs:
         env:
           # utils/cache-server/README.md; without it every run builds from scratch
           FDMS_CACHE_CLIENT: ${{ secrets.FDMS_CACHE_CLIENT }}
-          FDMS_CACHE_HOST: ${{ vars.FDMS_CACHE_HOST || 'localhost' }}
+          FDMS_CACHE_HOST: ${{ vars.FDMS_CACHE_HOST || 'fdms.o.bit.sc' }}
         run: |
           BST_CACHE="${BST_CACHE:-$HOME/.cache/buildstream}"
           MEM_GB=$(awk '/MemTotal/ {print int($2 / 1048576)}' /proc/meminfo)
@@ -159,11 +159,11 @@ jobs:
             # at most one job per 1.5 GB of RAM: big C++/Rust links need it
             max-jobs: $(( $(nproc) < MEM_GB * 2 / 3 ? $(nproc) : MEM_GB * 2 / 3 ))
           cache:
-            # At most 250 GB (90% of the disk on smaller ones): the shared
-            # Buildbarn cache on the runner VM takes up to ~150 GB of the same
-            # disk, and with 90% the two together could fill it. Everything
-            # here is also in Buildbarn, so what gets evicted comes back from
-            # there quickly.
+            # At most 250 GB (90% of the disk on smaller ones): on the
+            # self-hosted runner the shared Buildbarn cache takes up to ~150 GB
+            # of the same disk, and with 90% the two together could fill it.
+            # Everything here is also in Buildbarn, so what gets evicted comes
+            # back from there quickly.
             quota: $(( DISK_GB * 9 / 10 < 250 ? DISK_GB * 9 / 10 : 250 ))G
             # BuildStream's default (auto) stores a failed build's sources
             # and build tree in its artifact, which is pushed: for the
@@ -259,6 +259,15 @@ jobs:
         run: |
           bst build gnome-build-meta.bst:gnomeos/live-image.bst
           bst artifact checkout --hardlinks gnome-build-meta.bst:gnomeos/live-image.bst --directory iso
+
+      - name: KVM (GitHub-hosted runners)
+        # GitHub's Linux runners have /dev/kvm, but only for root by default
+        if: runner.environment == 'github-hosted'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
 
       - name: Boot test
         # Boots the ISO in QEMU and waits for the live user's niri session

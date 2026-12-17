@@ -327,16 +327,18 @@ because the ISO is signed with our own keys.
 ## Artifact cache
 
 Built artifacts are shared through a private Buildbarn cache
-(`utils/cache-server/`, client certificates only). CI runs on a self-hosted
-runner (label `fdms`) on the same machine as the cache and reaches it at
-`localhost` through the `FDMS_CACHE_CLIENT` secret. Each CI run builds only
-the dependencies the cache does not have yet.
+(`utils/cache-server/`, client certificates only) on the server at
+`fdms.o.bit.sc`. CI runs on GitHub's runners (`ubuntu-24.04`) and reaches the
+cache there through the `FDMS_CACHE_CLIENT` secret. Each CI run builds only
+the dependencies the cache does not have yet; GitHub's runners keep nothing
+between runs, so the cache is what makes a run short.
 
-The runner runs as its own unprivileged user, `runner` (no sudo, no docker or
-lxd group), and builds in rootless podman, so nothing a job runs is root on
-the machine and everything it writes stays the runner's. Its build cache is
-`~runner/.cache/buildstream`; for the boot test it has `/dev/kvm` through an
-ACL (`/etc/udev/rules.d/90-runner-kvm.rules`).
+A self-hosted runner works too (`utils/ci-vm/`, label `fdms`, with the cache
+on the same machine): set the repository variables `FDMS_RUNNER=fdms` and
+`FDMS_CACHE_HOST=localhost`. It runs as its own unprivileged user, `runner`
+(no sudo, no docker or lxd group), and builds in rootless podman. Its build
+cache is `~runner/.cache/buildstream`; for the boot test it has `/dev/kvm`
+through an ACL (`/etc/udev/rules.d/90-runner-kvm.rules`).
 
 Local builds share it through an SSH tunnel: put the SSH destination in
 `~/.config/fdms-cache/ssh-target` (e.g. `-J jumphost user@cache-host`) and

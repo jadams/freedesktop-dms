@@ -1,7 +1,9 @@
 # CI machine
 
-`build.yml` runs on one self-hosted GitHub Actions runner (label `fdms`), on a
-VM that also hosts the BuildStream artifact cache (`utils/cache-server/`). This
+`build.yml` runs on GitHub's runners by default. It can run on one
+self-hosted GitHub Actions runner (label `fdms`) instead, on a VM that also
+hosts the BuildStream artifact cache (`utils/cache-server/`): set the
+repository variables `FDMS_RUNNER=fdms` and `FDMS_CACHE_HOST=localhost`. This
 directory sets that machine up from scratch; `setup.sh` is safe to run again
 (to update, or to check that nothing drifted).
 
@@ -64,8 +66,9 @@ Secrets (Settings → Secrets and variables → Actions):
 | `FDMS_BOOT_KEYS` | the signing keys, from `utils/export-ci-keys.sh` |
 | `OCI_S3_ACCESS_KEY`, `OCI_S3_SECRET_KEY` | the Object Storage bucket the images are published to |
 
-Variables (optional): `FDMS_RUNNER` (runner label, default `fdms`),
-`FDMS_CACHE_HOST` (default `localhost`), `KEEP_VERSIONS` (default 2).
+Variables: `FDMS_RUNNER=fdms` and `FDMS_CACHE_HOST=localhost` for this
+machine (the defaults are GitHub's runners and `fdms.o.bit.sc`), and
+optionally `KEEP_VERSIONS` (default 2).
 
 Under Actions → General, "Allow GitHub Actions to create and approve pull
 requests" must be on for the update workflow.
