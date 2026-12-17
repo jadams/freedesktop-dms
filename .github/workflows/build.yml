@@ -168,12 +168,10 @@ jobs:
           DISK_GB=$(df --output=size -BG "${BST_CACHE}" | tail -n 1 | tr -dc 0-9)
           cat > "${RUNNER_TEMP}/buildstream.conf" <<EOF
           scheduler:
-            # Four on 24 GB or more: most runs rebuild only the image
-            # assembly chains (filesystem, layer) of /usr and each extension,
-            # which are independent and light on memory; two kept them
-            # waiting. The memory limit below still guards against several
-            # big links at once.
-            builders: $(( MEM_GB >= 24 ? 4 : 2 ))
+            # More do not help: what most runs rebuild (the image assembly
+            # chains) is limited by the disk, and with four builders each of
+            # those jobs took twice as long
+            builders: 2
             fetchers: 8
             network-retries: 3
             on-error: quit
