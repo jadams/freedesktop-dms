@@ -4,7 +4,7 @@ kind: stack
 
 depends:
 # compositor + shell
-- fdms/desktop/niri.bst
+- zirconium.bst:desktop/niri.bst
 - gnome-build-meta.bst:sdk/xwayland-satellite.bst
 # Xwayland itself: xwayland-satellite spawns it. GNOME OS got it through
 # mutter, which is no longer in the image.

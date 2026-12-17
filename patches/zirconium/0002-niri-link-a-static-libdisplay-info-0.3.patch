@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 22:48:26 -0500
+Subject: [PATCH 2/2] niri: link a static libdisplay-info 0.3
+
+niri's libdisplay-info-sys 0.3 wants libdisplay-info < 0.4, but
+freedesktop-sdk 26.08 has 0.4. zirconium reverts it in its
+freedesktop-sdk; freedesktop-dms replaces that junction with its own,
+so niri links a static 0.3 in a private prefix instead, and nothing
+else is rebuilt. Drop this once niri uses a libdisplay-info-sys for 0.4.
+---
+ elements/deps/libdisplay-info-0.3-static.bst | 24 ++++++++++++++++++++
+ elements/desktop/niri.bst                    |  5 ++--
+ 2 files changed, 27 insertions(+), 2 deletions(-)
+ create mode 100644 elements/deps/libdisplay-info-0.3-static.bst
+
+diff --git a/elements/deps/libdisplay-info-0.3-static.bst b/elements/deps/libdisplay-info-0.3-static.bst
+new file mode 100644
+index 0000000..52c91dd
+--- /dev/null
++++ b/elements/deps/libdisplay-info-0.3-static.bst
+@@ -0,0 +1,24 @@
++# niri (while its libdisplay-info-sys is 0.3) needs libdisplay-info 0.3,
++# but freedesktop-sdk 26.08 ships 0.4. A static copy in a private prefix is
++# linked into niri, so nothing else is rebuilt (freedesktop-dms builds with
++# its own freedesktop-sdk, so the revert in patches/freedesktop-sdk does not
++# reach it). Build-only: nothing from this element is in the image.
++kind: meson
++
++sources:
++- kind: git_repo
++  url: freedesktop:emersion/libdisplay-info.git
++  track: '0.3.*'
++  ref: 0.3.0-0-g47a5590e9c4eb35d67651b8c05a55f1a48259329
++
++build-depends:
++- (@): gnome-build-meta.bst:include/gcc-for-recc.yml
++- gnome-build-meta.bst:buildsystems/meson.bst
++- freedesktop-sdk.bst:components/hwdata.bst
++
++variables:
++  prefix: /opt/libdisplay-info-0.3
++  lib: lib
++  meson-local: >-
++    -Ddefault_library=static
++    -Db_staticpic=true
+diff --git a/elements/desktop/niri.bst b/elements/desktop/niri.bst
+index 2927c38..6e7a5f1 100644
+--- a/elements/desktop/niri.bst
++++ b/elements/desktop/niri.bst
+@@ -1939,7 +1939,7 @@ build-depends:
+ - freedesktop-sdk.bst:extensions/mesa/libdrm.bst
+ - freedesktop-sdk.bst:components/dummy-gbm.bst
+ - freedesktop-sdk.bst:components/libinput.bst
+-- freedesktop-sdk.bst:components/libdisplay-info.bst
++- deps/libdisplay-info-0.3-static.bst
+ - freedesktop-sdk.bst:components/llvm.bst
+ - freedesktop-sdk.bst:components/libseat.bst
+ - freedesktop-sdk.bst:components/git.bst
+@@ -1953,10 +1953,11 @@ depends:
+ - freedesktop-sdk.bst:components/pipewire.bst
+ - freedesktop-sdk.bst:components/glib.bst
+ - freedesktop-sdk.bst:components/libinput.bst
+-- freedesktop-sdk.bst:components/libdisplay-info.bst
+ 
+ environment:
+   MAXJOBS: '%{max-jobs}'
++  # static libdisplay-info 0.3 (deps/libdisplay-info-0.3-static.bst)
++  PKG_CONFIG_PATH: /opt/libdisplay-info-0.3/lib/pkgconfig
+ 
+ environment-nocache:
+ - MAXJOBS
+-- 
+2.56.1
+

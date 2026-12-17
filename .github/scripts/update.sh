@@ -17,7 +17,7 @@ export UPDATE_NOTES="${UPDATE_NOTES:-/dev/stderr}"
 # Elements that a group other than "elements" keeps up to date, because a
 # plain `bst source track` cannot (stable releases only, generated elements,
 # versions that must move together).
-not_elements='^elements/fdms/(kernel/|sysext/)|^elements/fdms/desktop/niri\.bst$'
+not_elements='^elements/fdms/(kernel/|sysext/)'
 
 # Commit what a bump script changed under the given paths, with its summary.
 # (The scripts run in assignments, msg=$(...), so that set -e sees them fail.)
@@ -45,10 +45,6 @@ upstreams)
             continue
         fi
         paths=("elements/${junction}.bst")
-        if [ "${junction}" = zirconium ]; then
-            utils/sync-niri.py >/dev/null
-            paths+=(elements/fdms/desktop/niri.bst)
-        fi
         url=$(sed -n 's|^  url: github:\(.*\)\.git$|\1|p' "elements/${junction}.bst")
         count=$(curl -fsSL "https://api.github.com/repos/${url}/compare/${old}...${new}" | jq .total_commits) || count="?"
         commit "${junction}: ${old:0:9} → ${new:0:9} (${count} commits)" "${paths[@]}"

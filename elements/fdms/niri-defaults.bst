@@ -27,7 +27,7 @@ build-depends:
 - freedesktop-sdk.bst:components/grep.bst
 
 runtime-depends:
-- fdms/desktop/niri.bst
+- zirconium.bst:desktop/niri.bst
 - zirconium.bst:desktop/dux-shell.bst
 
 variables:
