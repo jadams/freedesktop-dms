@@ -8,7 +8,7 @@ sources:
 - kind: git_repo
   url: github:projectbluefin/dakota.git
   track: testing
-  ref: stable-20261215-6-g220b8f2642983a4295b2b21dced58284f60871bf
+  ref: stable-20261215-9-g85102b844339eb50fe7ef1fda67158604c88d556
 
 config:
   options:
