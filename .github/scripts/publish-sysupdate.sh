@@ -15,10 +15,13 @@
 # uncompressed image under its name with .erofs for .raw (only its hash; the
 # file itself is never uploaded) and its chunk index (.erofs.caibx). The
 # chunks go to <prefix's parent>/chunks/ from a chunk store kept on the runner
-# (CHUNK_STORE), so each run uploads only the chunks that are new.
+# (CHUNK_STORE), so each run uploads only the chunks that are new. Without
+# CHUNK_STORE, no delta files are published (clients then download whole
+# images): the first run uploads every chunk, tens of thousands of requests.
 set -euo pipefail
 
-: "${IMAGE_VERSION:?}" "${S3_ENDPOINT:?}" "${S3_BUCKET:?}" "${S3_PREFIX:?}" "${CHUNK_STORE:?}"
+: "${IMAGE_VERSION:?}" "${S3_ENDPOINT:?}" "${S3_BUCKET:?}" "${S3_PREFIX:?}"
+delta=${CHUNK_STORE:+yes}
 keep="${KEEP_VERSIONS:-2}"
 dest="s3://${S3_BUCKET}/${S3_PREFIX%/}/"
 prefix="${S3_PREFIX%/}"
@@ -26,22 +29,26 @@ chunks_dest="s3://${S3_BUCKET}/${prefix%/*}/chunks/"
 s3() { aws --endpoint-url "${S3_ENDPOINT}" s3 "$@"; }
 
 cd update-images
-# The /usr image's chunks and index, before it is compressed
-usr=(usr-*.raw)
-[ "${#usr[@]}" -eq 1 ] && [ -f "${usr[0]}" ] || { echo "expected one usr-*.raw" >&2; exit 1; }
-erofs="${usr[0]%.raw}.erofs"
-mkdir -p "${CHUNK_STORE}"
-desync make -s "${CHUNK_STORE}" "${erofs}.caibx" "${usr[0]}"
-erofs_sum="$(sha256sum < "${usr[0]}" | cut -c1-64)"
+if [ -n "${delta}" ]; then
+    # The /usr image's chunks and index, before it is compressed
+    usr=(usr-*.raw)
+    [ "${#usr[@]}" -eq 1 ] && [ -f "${usr[0]}" ] || { echo "expected one usr-*.raw" >&2; exit 1; }
+    erofs="${usr[0]%.raw}.erofs"
+    mkdir -p "${CHUNK_STORE}"
+    desync make -s "${CHUNK_STORE}" "${erofs}.caibx" "${usr[0]}"
+    erofs_sum="$(sha256sum < "${usr[0]}" | cut -c1-64)"
+fi
 
 zstd --rm -q -T0 ./*.raw
 rm -f SHA256SUMS
 sha256sum -- * > "SHA256SUMS.version.${IMAGE_VERSION}"
-echo "${erofs_sum}  ${erofs}" >> "SHA256SUMS.version.${IMAGE_VERSION}"
-
-# Chunks first: the listing that names the new index must not go live
-# before them. Only new chunks are uploaded (the store is kept on the runner).
-aws --endpoint-url "${S3_ENDPOINT}" s3 sync --only-show-errors --size-only "${CHUNK_STORE}/" "${chunks_dest}"
+if [ -n "${delta}" ]; then
+    echo "${erofs_sum}  ${erofs}" >> "SHA256SUMS.version.${IMAGE_VERSION}"
+    # Chunks first: the listing that names the new index must not go live
+    # before them. Only new chunks are uploaded (the store is kept on the
+    # runner).
+    s3 sync --only-show-errors --size-only "${CHUNK_STORE}/" "${chunks_dest}"
+fi
 
 # Images first; SHA256SUMS last so clients never see a listing whose files
 # are not uploaded yet.
@@ -62,7 +69,7 @@ fi
 echo "Versions in bucket: ${versions[*]}"
 echo "Keeping: ${kept[*]}"
 # Never publish (or prune for) a listing without the version just uploaded
-if ! printf '%s\n' "${kept[@]}" | grep -qxF "${IMAGE_VERSION}"; then
+if ! grep -qxF "${IMAGE_VERSION}" <<< "$(printf '%s\n' "${kept[@]}")"; then
     echo "${IMAGE_VERSION} is not among the kept versions; not publishing" >&2
     exit 1
 fi
@@ -81,7 +88,7 @@ done
 # Prune files of versions that dropped out of SHA256SUMS.
 awk '{print $2}' "${work}/SHA256SUMS" | sed 's/^\*//' | sort -u > "${work}/live"
 for v in "${versions[@]}"; do
-    if printf '%s\n' "${kept[@]}" | grep -qxF "${v}"; then
+    if grep -qxF "${v}" <<< "$(printf '%s\n' "${kept[@]}")"; then
         continue
     fi
     echo "Pruning ${v}"
@@ -93,13 +100,14 @@ for v in "${versions[@]}"; do
     s3 rm --only-show-errors "${dest}SHA256SUMS.version.${v}"
 done
 
+s3 ls --human-readable --summarize "${dest}"
+[ -n "${delta}" ] || exit 0
+
 # Prune chunks that no kept version's index uses, here and in the bucket
 mkdir "${work}/indexes"
 grep -oE '[^ *]+\.erofs\.caibx$' "${work}/SHA256SUMS" | sort -u | while read -r f; do
     s3 cp --only-show-errors "${dest}${f}" "${work}/indexes/${f}"
 done
 desync prune -s "${CHUNK_STORE}" --yes "${work}"/indexes/*.caibx
-aws --endpoint-url "${S3_ENDPOINT}" s3 sync --only-show-errors --size-only --delete "${CHUNK_STORE}/" "${chunks_dest}"
-
-s3 ls --human-readable --summarize "${dest}"
+s3 sync --only-show-errors --size-only --delete "${CHUNK_STORE}/" "${chunks_dest}"
 s3 ls --summarize --recursive "${chunks_dest}" | tail -n 2

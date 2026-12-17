@@ -8,6 +8,9 @@ ConditionVirtualization=!container
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/fdms-delta-prefetch
+# a stalled download must not hold off the next run; downloaded chunks are
+# kept, so the next run resumes
+TimeoutStartSec=2h
 # a background download: stay out of the way of the desktop
 Nice=10
 IOSchedulingClass=idle

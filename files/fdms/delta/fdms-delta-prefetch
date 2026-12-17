@@ -80,18 +80,20 @@ keyring=/usr/lib/systemd/import-pubring.pgp
 gpgv --quiet --keyring "${keyring}" "${tmp}/SHA256SUMS.gpg" "${tmp}/SHA256SUMS" 2>/dev/null ||
     { log "SHA256SUMS signature check failed"; remove_dropin; exit 1; }
 
-# 2. The newest version that has a chunk index.
+# 2. The newest version, and its chunk index. (Only the newest: the drop-in
+# limits sysupdate to the rebuilt image, so an older one would hold updates
+# back.)
 # %a, sysupdate's name for the architecture
 case "$(uname -m)" in x86_64) arch=x86-64 ;; aarch64) arch=arm64 ;; *) arch=$(uname -m) ;; esac
-index=$(awk '{sub(/^\*/, "", $2); print $2}' "${tmp}/SHA256SUMS" |
-    grep -E "^usr-${arch}_.+_[0-9a-f-]+\.erofs\.caibx$" | sort -V | tail -n 1 || true)
-if [ -z "${index}" ]; then
-    log "No delta index published; leaving updates to sysupdate"
+files=$(awk '{sub(/^\*/, "", $2); print $2}' "${tmp}/SHA256SUMS")
+version=$(sed -nE "s/^usr-${arch}_(.+)_[0-9a-f-]+\.raw(\.zst|\.xz)?$/\1/p" <<< "${files}" | sort -V | tail -n 1)
+index=$(grep -E "^usr-${arch}_.+_[0-9a-f-]+\.erofs\.caibx$" <<< "${files}" |
+    grep -F "usr-${arch}_${version}_" | head -n 1 || true)
+if [ -z "${version}" ] || [ -z "${index}" ]; then
+    log "No delta index for the newest version; leaving updates to sysupdate"
     remove_dropin; prune_cache; exit 0
 fi
 image=${index%.caibx}
-version=${image#usr-"${arch}"_}
-version=${version%_*}
 hash_of() { awk -v f="$1" '{n=$2; sub(/^\*/, "", n)} n==f {print $1}' "${tmp}/SHA256SUMS"; }
 
 # 3. Nothing to do when that version is installed (booted or not yet).

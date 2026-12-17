@@ -19,6 +19,10 @@
 #                       bucket; utils/sysupdate-server/README.md for a server
 #                       of our own). OCI_S3_ACCESS_KEY/SECRET_KEY are its keys.
 #   KEEP_VERSIONS       sysupdate versions kept in the bucket (default 2)
+#   DELTA_UPDATES       "true": also publish the /usr image's delta chunks
+#                       (fdms/delta.bst). Off by default: their first upload
+#                       is tens of thousands of requests, more than the Oracle
+#                       bucket's monthly allowance; use our own server.
 name: build
 
 on:
@@ -312,7 +316,7 @@ jobs:
       - name: Install desync
         # cuts the /usr image into chunks for delta downloads
         # (publish-sysupdate.sh); the version of elements/fdms/deps/desync.bst
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && vars.DELTA_UPDATES == 'true'
         run: |
           v=1.2.1
           sum=d4b72ef67ba5fdf30a0f406a523bda3477d1d44abc545af165fa994092e9655a
@@ -330,10 +334,13 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_KEY }}
           S3_PREFIX: ${{ env.SYSUPDATE_BRANCH }}/sysupdate
           KEEP_VERSIONS: ${{ vars.KEEP_VERSIONS || '2' }}
+          DELTA_UPDATES: ${{ vars.DELTA_UPDATES }}
         run: |
           aws configure set default.s3.addressing_style path
-          # next to the BuildStream cache, so it persists on self-hosted runners
-          export CHUNK_STORE="$(dirname "${BST_CACHE}")/fdms-chunks"
+          if [ "${DELTA_UPDATES}" = true ]; then
+            # next to the BuildStream cache, so it persists on self-hosted runners
+            export CHUNK_STORE="$(dirname "${BST_CACHE}")/fdms-chunks"
+          fi
           .github/scripts/publish-sysupdate.sh
           rm -rf update-images
 

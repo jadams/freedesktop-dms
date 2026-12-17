@@ -56,7 +56,8 @@ have to receive an image with the new URL from the old bucket first:
 2. **CI**: set the repository variables `S3_ENDPOINT=https://<name>:11003`,
    `S3_BUCKET` and `S3_REGION` (as setup.sh prints them), and the secrets
    `OCI_S3_ACCESS_KEY` and `OCI_S3_SECRET_KEY` to the keys in `s3.env`.
-   Without the variables, build.yml keeps using the Oracle bucket. The next
-   build publishes to the new server, all of its delta chunks at once.
+   Without the variables, build.yml keeps using the Oracle bucket. Also set
+   `DELTA_UPDATES=true` to publish delta chunks (they are off by default,
+   for the bucket's sake); the next build then uploads all of them at once.
 
 The ISO goes to the same bucket: `https://<name>/<branch>/iso/`.
