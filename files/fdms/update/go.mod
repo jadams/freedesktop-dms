@@ -7,7 +7,6 @@ require (
 	github.com/folbricht/desync v1.2.1
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/klauspost/compress v1.20.5
-	golang.org/x/sys v0.50.0
 )
 
 require (
@@ -23,6 +22,7 @@ require (
 	github.com/pkg/xattr v0.4.12 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	gopkg.in/cheggaaa/pb.v1 v1.0.28 // indirect
 )

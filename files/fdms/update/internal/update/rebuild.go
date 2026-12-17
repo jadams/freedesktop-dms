@@ -35,7 +35,6 @@ func (d *Delta) Prepare(ctx context.Context, version string) (int, error) {
 		if err := os.MkdirAll(filepath.Join(d.Cache, dir), 0o755); err != nil {
 			return 0, err
 		}
-		noCopyOnWrite(filepath.Join(d.Cache, dir))
 	}
 
 	// The signed listing, verified like sysupdate does.
