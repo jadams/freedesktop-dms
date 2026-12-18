@@ -2,8 +2,8 @@
 # freedesktop-dms: merge the sysexts/confexts shipped on the live ISO's
 # fdms-extensions partition: the NVIDIA driver, when gnomeos-generator found an
 # NVIDIA GPU (/run/gnomeos/nvidia-gpu). The installer copies the same images
-# to the installed system. (snapd and AppArmor are not on the ISO: installed
-# systems get them through sysupdate, like codecs-extra.)
+# to the installed system. (AppArmor is not on the ISO: installed systems get
+# it through sysupdate, like codecs-extra. snapd is opt-in.)
 # The images stay on the ISO; /run/extensions and /run/confexts only hold
 # symlinks. The installer copies them to the target (see installer-daemon).
 set -euo pipefail

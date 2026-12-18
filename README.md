@@ -212,7 +212,7 @@ password). GNOME OS leaves this to gnome-initial-setup. The daemon method
 been moved to the target disk; it is the first regular account (uid 1000).
 The live user is not on that root, so the installed system never has it.
 
-## Extensions on the ISO (NVIDIA) and by default (snapd, AppArmor)
+## Extensions on the ISO (NVIDIA) and by default (AppArmor)
 
 GNOME OS ships its extensions only through sysupdate. The freedesktop-dms ISO
 also carries the NVIDIA driver, so the live session and a fresh install work
@@ -236,10 +236,11 @@ on NVIDIA GPUs before any update:
   `extra.d`, and enables the `nvidia-driver` feature. It then re-points the
   live merge at the installed copies so the USB stick can be removed.
 
-snapd (with its confext) and AppArmor (`apparmor.addon.efi`) are not on the
-ISO and not used in the live session. Like `codecs-extra`, their sysupdate
-features are enabled by default (patch 0005), so an installed system
-downloads them with its first update.
+AppArmor (`apparmor.addon.efi`) is not on the ISO and not used in the live
+session. Like `codecs-extra`, its sysupdate feature is enabled by default
+(patch 0005), so an installed system downloads it with its first update.
+snapd (with its confext) is opt-in, as in GNOME OS: `sudo updatectl enable
+snapd`, then update.
 
 ## Optional extensions
 
