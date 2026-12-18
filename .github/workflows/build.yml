@@ -284,15 +284,9 @@ jobs:
             { echo "bst artifact show did not report every element"; exit 1; }
           [ -s "${RUNNER_TEMP}/missing.txt" ] || exit 0
           echo "::group::To build"; cat "${RUNNER_TEMP}/missing.txt"; echo "::endgroup::"
-          # What is building, and if the runner dies, the last of these lines
-          # show why
-          while sleep 300; do
-            echo "== $(date -u +%H:%M) $(free -m | awk '/Mem/{print "mem used "$3"M avail "$7"M"} /Swap/{print "swap "$3"M"}' | xargs)" \
-              "| $(df -h --output=target,avail / /mnt | tail -n2 | xargs)"
-            .github/scripts/bst-progress.py --now
-          done &
-          # One line per element (building, built, FAILED); bst's own output
-          # is uploaded with the run (bst output)
+          # One line per element (building, built, FAILED) and, every 5
+          # minutes, memory, disk and what is building; bst's own output is
+          # uploaded with the run (bst output)
           xargs -a "${RUNNER_TEMP}/missing.txt" .github/scripts/bst-progress.py bst build
 
       - name: Build sysupdate images
