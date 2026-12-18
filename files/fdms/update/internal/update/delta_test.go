@@ -434,9 +434,14 @@ MatchPattern=gnomeos_@v+@l-@d.efi \
 	}
 
 	// /usr at c.2 already: the others are still rebuilt.
+	stale := filepath.Join(d.Cache, "seeds", "fdms_usr_c.0@16-64-256.caibx")
+	write(t, stale, "")
 	d.Clean(true)
 	if exists(vdir) || exists(d.dropin(usrTransfer)) {
 		t.Error("Clean(true) kept the files or a drop-in")
+	}
+	if exists(stale) || !exists(seeds[0]) {
+		t.Error("Clean(true) kept the seed index of a copy no longer installed, or removed an installed one's")
 	}
 	write(t, filepath.Join(parts, "fdms_usr_c.2"), string(files["usr"][1]))
 	if pointed, err := d.Prepare(ctx, "c.2"); err != nil || pointed != 4 || exists(d.dropin(usrTransfer)) {
