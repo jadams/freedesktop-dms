@@ -23,8 +23,6 @@ build-depends:
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
 - freedesktop-sdk.bst:components/findutils.bst
 - freedesktop-sdk.bst:components/sed.bst
-- freedesktop-sdk.bst:components/git.bst
-- freedesktop-sdk.bst:components/grep.bst
 
 runtime-depends:
 - zirconium.bst:desktop/niri.bst
@@ -55,13 +53,6 @@ config:
     # config and matugen theme
     install -Dm0644 dms/core/internal/config/embedded/ghostty.conf "${dest}/.config/ghostty/config"
     install -Dm0644 dms/core/internal/config/embedded/ghostty-colors.conf "${dest}/.config/ghostty/themes/dankcolors"
-    # DMS shows a "What's New" dialog once per release line unless
-    # ~/.config/dms/.changelog-<major.minor> exists; new users start on the
-    # installed release (taken from the DMS source above, which follows DMS's
-    # releases like the DMS zirconium builds)
-    line="$(git -C dms describe --tags --abbrev=0 | sed -E 's/^v//; s/^([0-9]+\.[0-9]+).*/\1/')"
-    echo "${line}" | grep -Eq '^[0-9]+\.[0-9]+$'
-    echo "${line}" | install -Dm0644 /dev/stdin "${dest}/.config/dms/.changelog-${line}"
 
   - |
     install -Dm0644 LICENSE "%{install-root}%{datadir}/licenses/fdms-niri-defaults/LICENSE"
