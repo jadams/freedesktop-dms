@@ -265,10 +265,11 @@ jobs:
           # The images, the UKI (it embeds the usr image's root hash) and
           # everything built from them are left for the next steps.
           targets=(gnome-build-meta.bst:gnomeos/update-images.bst gnome-build-meta.bst:gnomeos/live-image.bst)
-          # bst's messages go to a file, and to the log only when it fails
-          # (e.g. a patch that no longer applies after an update)
+          # bst's messages go to a file (uploaded with the run, bst output),
+          # and to the log only when it fails (e.g. a patch that no longer
+          # applies after an update)
           bst_or_explain() {
-            "$@" 2> "${RUNNER_TEMP}/bst-messages.txt" && return
+            "$@" 2>> "${RUNNER_TEMP}/bst-messages.txt" && return
             # to stderr: stdout is the caller's output file
             { echo "::error::$1 $2 failed"
               sed 's/\x1b\[[0-9;]*m//g' "${RUNNER_TEMP}/bst-messages.txt" | tail -n 40; } >&2
@@ -316,12 +317,14 @@ jobs:
 
       - name: bst output
         # Everything bst printed in the build steps (the log shows one line
-        # per element)
+        # per element), and its messages from listing what to build
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: bst-output
-          path: ${{ runner.temp }}/bst-output.log
+          path: |
+            ${{ runner.temp }}/bst-output.log
+            ${{ runner.temp }}/bst-messages.txt
           if-no-files-found: ignore
           retention-days: 14
 
