@@ -48,18 +48,28 @@ Files: the quadlets in `/etc/containers/systemd/`, everything else in
 `/var/lib/fdms-sysupdate/` (`Caddyfile`, `s3.env`, `s3/` for the buckets,
 `caddy/` for certificates).
 
-## Switching CI and clients over
+## CI and clients
 
-Installed systems find updates at the URL built into their image, so they
-have to receive an image with the new URL from the old bucket first:
+`sysupdate-url` (patch 0002 of gnome-build-meta, in its `project.conf`) is
+`https://fdms.o.bit.sc/%{sysupdate-branch}/sysupdate/`. CI (build.yml)
+uploads to `https://fdms.o.bit.sc:11000`, bucket `fdms`, with the repository
+secrets `UPDATES_S3_ACCESS_KEY` and `UPDATES_S3_SECRET_KEY`, the two keys in
+`s3.env` (the variables `UPDATES_S3_ENDPOINT` and `UPDATES_S3_BUCKET` point
+it elsewhere). The installer ISO still goes to the Oracle bucket.
 
-1. **Clients**: change `sysupdate-url` (patch 0002 of gnome-build-meta, in
-   its `project.conf`) to `https://<name>/%{sysupdate-branch}/sysupdate/`,
-   and let CI publish that image to the Oracle bucket as usual. Install it
-   everywhere (until then, an image with the new URL just finds no updates).
-2. **CI**: set the repository variables `S3_ENDPOINT=https://<name>:11000`,
-   `S3_BUCKET` and `S3_REGION` (as setup.sh prints them), and the secrets
-   `OCI_S3_ACCESS_KEY` and `OCI_S3_SECRET_KEY` to the keys in `s3.env`.
-   Without the variables, build.yml keeps using the Oracle bucket.
+Systems installed before the move look for updates in the Oracle bucket,
+which no longer gets them. One update from the new server moves them over:
+drop-ins in `/run` (gone at the next boot) point every transfer at it for
+that update, and the image it installs has the new URL built in:
 
-The ISO goes to the same bucket: `https://<name>/<branch>/iso/`.
+```sh
+for t in /usr/lib/sysupdate.d/*.transfer; do
+    sudo mkdir -p "/run/sysupdate.d/${t##*/}.d"
+    printf '[Source]\nPath=https://fdms.o.bit.sc/nightly/sysupdate/\n' |
+        sudo tee "/run/sysupdate.d/${t##*/}.d/40-fdms-server.conf" >/dev/null
+done
+fdms-update
+```
+
+(`40-` so that `fdms-update`'s own `50-` drop-ins, which point at the files
+it rebuilt, still take precedence.)

@@ -273,8 +273,8 @@ index e7dd585b0..7173cd53d 100644
    # freedesktop-dms: the update channel (the directory on the update server)
    sysupdate-branch: nightly
 +  # Base URL of the sysupdate images (published by freedesktop-dms CI to
-+  # Oracle Cloud Object Storage)
-+  sysupdate-url: "https://objectstorage.us-ashburn-1.oraclecloud.com/n/idukaimbkkoi/b/fdms/o/%{sysupdate-branch}/sysupdate/"
++  # its sysupdate server, utils/sysupdate-server)
++  sysupdate-url: "https://fdms.o.bit.sc/%{sysupdate-branch}/sysupdate/"
    # freedesktop-dms identity
    os-id: freedesktop-dms
    os-name: freedesktop-dms
