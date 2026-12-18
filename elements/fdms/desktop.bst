@@ -9,7 +9,6 @@ depends:
 # Xwayland itself: xwayland-satellite spawns it. GNOME OS got it through
 # mutter, which is no longer in the image.
 - freedesktop-sdk.bst:components/xwayland.bst
-- zirconium.bst:desktop/quickshell.bst
 - zirconium.bst:desktop/dux-shell.bst
 - zirconium.bst:desktop/dux-search.bst
 - zirconium.bst:desktop/matugen.bst
