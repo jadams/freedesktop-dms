@@ -333,6 +333,12 @@ runner (label `fdms`) on the same machine as the cache and reaches it at
 `localhost` through the `FDMS_CACHE_CLIENT` secret. Each CI run builds only
 the dependencies the cache does not have yet.
 
+The kernel is also cached a compiler call at a time, with recc (project option
+`recc`, `upload-local-build` in CI): CI keeps each call's result in the same
+server's action cache, so a kernel update recompiles only the files that
+changed. The ThinLTO link is not cached. A rebuild with every file unchanged
+took 18 minutes instead of 36.
+
 The runner runs as its own unprivileged user, `runner` (no sudo, no docker or
 lxd group), and builds in rootless podman, so nothing a job runs is root on
 the machine and everything it writes stays the runner's. Its build cache is

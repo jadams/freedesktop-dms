@@ -45,12 +45,17 @@ sources:
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
+# recc: compiler calls go through recc (see the recc option below)
+- gnome-build-meta.bst:buildsystems/recc-wrapper.bst
 - freedesktop-sdk.bst:components/bison.bst
 - freedesktop-sdk.bst:components/cpio.bst
 - freedesktop-sdk.bst:components/flex.bst
 - freedesktop-sdk.bst:components/bc.bst
 - freedesktop-sdk.bst:components/gzip.bst
-- freedesktop-sdk.bst:components/llvm.bst
+- filename: freedesktop-sdk.bst:components/llvm.bst
+  # recc's cache entries are keyed on the compiler (recc-wrapper needs it)
+  config:
+    digest-environment: RECC_REMOTE_PLATFORM_chrootRootDigest
 - freedesktop-sdk.bst:components/pahole.bst
 - freedesktop-sdk.bst:components/python3.bst
 - freedesktop-sdk.bst:components/rsync.bst
@@ -73,6 +78,30 @@ environment:
 
 environment-nocache:
 - MAXJOBS
+
+# With the project option recc (passthrough by default), each compiler call's
+# result is cached in the action cache of remote-execution in the user
+# configuration, so a kernel update only recompiles the files that changed.
+# gnome-build-meta's include/recc.yml, which project.conf uses, follows the
+# junction's recc option (always passthrough), so the kernel sets its own.
+# The RECC_ variables are not part of the cache key (environment-nocache);
+# the sandbox setting is, so it is the same for every value of the option
+# and builds with and without recc share the kernel.
+sandbox:
+  remote-apis-socket:
+    path: /tmp/casd.sock
+    action-cache-enable-update: true
+
+(?):
+- recc == "cache-only":
+    environment:
+      RECC_PASSTHROUGH: ''
+      RECC_CACHE_ONLY: 'true'
+- recc == "upload-local-build":
+    environment:
+      RECC_PASSTHROUGH: ''
+      RECC_CACHE_ONLY: 'true'
+      RECC_CACHE_UPLOAD_LOCAL_BUILD: 'true'
 
 variables:
   bootdir: /boot
