@@ -40,8 +40,8 @@ const dropinName = "50-fdms-delta.conf"
 // usrTransfer is the transfer whose server is used for every file.
 const usrTransfer = "81-gnomeos-usr.transfer"
 
-// Delta holds the paths and settings. The FDMS_DELTA_* variables are only
-// for testing without root.
+// Delta holds the paths and settings (tests point them at a temporary
+// directory).
 type Delta struct {
 	Root       string // where sysupdate.d and the targets are, normally /
 	Boot       string // the boot partition (PathRelativeTo=boot)
@@ -58,17 +58,16 @@ type Delta struct {
 }
 
 func NewDelta() *Delta {
-	root := env("FDMS_DELTA_ROOT", "/")
 	d := &Delta{
-		Root:       root,
-		Boot:       env("FDMS_DELTA_BOOT", bootDir(root)),
-		Cache:      env("FDMS_DELTA_CACHE", "/var/cache/fdms-delta"),
-		PartLabels: env("FDMS_DELTA_PARTLABELS", "/dev/disk/by-partlabel"),
-		RunDir:     env("FDMS_DELTA_RUNDIR", "/run"),
+		Root:       "/",
+		Boot:       bootDir("/"),
+		Cache:      "/var/cache/fdms-delta",
+		PartLabels: "/dev/disk/by-partlabel",
+		RunDir:     "/run",
 		verify:     verifySignature,
 		booted:     bootedUsr,
 	}
-	d.configure(env("FDMS_DELTA_CONFIG", "/etc/fdms-delta.conf"))
+	d.configure("/etc/fdms-delta.conf")
 	return d
 }
 
@@ -81,13 +80,6 @@ func bootDir(root string) string {
 		}
 	}
 	return filepath.Join(root, "boot")
-}
-
-func env(name, fallback string) string {
-	if v := os.Getenv(name); v != "" {
-		return v
-	}
-	return fallback
 }
 
 func (d *Delta) dropin(transferName string) string {
