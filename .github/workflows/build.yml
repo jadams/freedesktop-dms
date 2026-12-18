@@ -1,11 +1,14 @@
 # freedesktop-dms: build the sysupdate images (and optionally the installer
-# ISO) and publish them to the Oracle Cloud Object Storage bucket that
-# sysupdate-url in project.conf points at.
+# ISO) and publish them: the images to our own sysupdate server
+# (utils/sysupdate-server), which sysupdate-url in project.conf points at, the
+# ISO to the Oracle Cloud Object Storage bucket.
 #
 # Required repository secrets:
 #   FDMS_BOOT_KEYS      output of utils/export-ci-keys.sh
-#   OCI_S3_ACCESS_KEY   Oracle "Customer secret key" (S3 compatibility) id
-#   OCI_S3_SECRET_KEY   ... and its secret
+#   UPDATES_S3_ACCESS_KEY, UPDATES_S3_SECRET_KEY
+#                       the sysupdate server's S3 keys (its s3.env)
+#   OCI_S3_ACCESS_KEY   Oracle "Customer secret key" (S3 compatibility) id,
+#   OCI_S3_SECRET_KEY   ... and its secret, for the ISO
 #   FDMS_CACHE_CLIENT   CA + CI client certificate for the artifact cache
 #                       (utils/cache-server/README.md); optional but without it
 #                       every run builds from scratch
@@ -14,17 +17,35 @@
 #                       runners; "fdms" for the self-hosted one, utils/ci-vm)
 #   FDMS_CACHE_HOST     artifact cache address (default fdms.o.bit.sc, the
 #                       cache server; localhost on the self-hosted runner)
-#   S3_ENDPOINT, S3_BUCKET, S3_REGION
-#                       where images are published (default: the Oracle
-#                       bucket; utils/sysupdate-server/README.md for a server
-#                       of our own). OCI_S3_ACCESS_KEY/SECRET_KEY are its keys.
-#   KEEP_VERSIONS       sysupdate versions kept in the bucket (default 2)
+#   UPDATES_S3_ENDPOINT, UPDATES_S3_BUCKET
+#                       the sysupdate server's S3 API (default
+#                       https://fdms.o.bit.sc:11000, bucket fdms)
+#   ISO_S3_ENDPOINT, ISO_S3_BUCKET
+#                       where the ISO goes (default: the Oracle bucket)
+#   S3_REGION           the region both are signed for (default us-ashburn-1)
+#   KEEP_VERSIONS       sysupdate versions kept on the server (default 2)
 name: build
 
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**']
+    # Only changes to what the OS is built from, so that no build (and no
+    # new nightly that only differs in its version) follows changes to the
+    # docs, the update tooling or the servers' setup
+    paths:
+      - 'elements/**'
+      - 'files/**'
+      - 'include/**'
+      - 'overlay/**'
+      - 'patches/**'
+      - project.conf
+      - utils/gnome-51-keys.sh
+      - .github/bst2-image
+      - .github/workflows/build.yml
+      - .github/scripts/boot-test.py
+      - .github/scripts/publish-sysupdate.sh
+      - .github/scripts/seekable-zstd.py
+      - '!**.md'
   workflow_dispatch:
     inputs:
       iso:
@@ -43,8 +64,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  S3_ENDPOINT: ${{ vars.S3_ENDPOINT || 'https://idukaimbkkoi.compat.objectstorage.us-ashburn-1.oraclecloud.com' }}
-  S3_BUCKET: ${{ vars.S3_BUCKET || 'fdms' }}
+  UPDATES_S3_ENDPOINT: ${{ vars.UPDATES_S3_ENDPOINT || 'https://fdms.o.bit.sc:11000' }}
+  UPDATES_S3_BUCKET: ${{ vars.UPDATES_S3_BUCKET || 'fdms' }}
+  ISO_S3_ENDPOINT: ${{ vars.ISO_S3_ENDPOINT || 'https://idukaimbkkoi.compat.objectstorage.us-ashburn-1.oraclecloud.com' }}
+  ISO_S3_BUCKET: ${{ vars.ISO_S3_BUCKET || 'fdms' }}
   SYSUPDATE_BRANCH: nightly
   AWS_DEFAULT_REGION: ${{ vars.S3_REGION || 'us-ashburn-1' }}
   # Oracle's S3 API does not implement the newer default checksums
@@ -151,6 +174,9 @@ jobs:
           DISK_GB=$(df --output=size -BG "${BST_CACHE}" | tail -n 1 | tr -dc 0-9)
           cat > "${RUNNER_TEMP}/buildstream.conf" <<EOF
           scheduler:
+            # More do not help: what most runs rebuild (the image assembly
+            # chains) is limited by the disk, and with four builders each of
+            # those jobs took twice as long
             builders: 2
             fetchers: 8
             network-retries: 3
@@ -189,6 +215,26 @@ jobs:
           EOF
             done
             { echo "artifacts:"; echo "  servers:"; cat "${RUNNER_TEMP}/cache-servers"; } >> "${RUNNER_TEMP}/buildstream.conf"
+            # The same server's action cache, for recc: the kernel's compiler
+            # calls (elements/fdms/kernel/linux-cachyos.bst), so a kernel
+            # update only recompiles the files that changed
+            cat >> "${RUNNER_TEMP}/buildstream.conf" <<EOF
+          remote-execution:
+            storage-service:
+              url: https://${FDMS_CACHE_HOST}:11001
+              auth:
+                server-cert: /root/.config/fdms-cache/ca.crt
+                client-cert: /root/.config/fdms-cache/client-ci.crt
+                client-key: /root/.config/fdms-cache/client-ci.key
+            action-cache-service:
+              url: https://${FDMS_CACHE_HOST}:11001
+              push: true
+              auth:
+                server-cert: /root/.config/fdms-cache/ca.crt
+                client-cert: /root/.config/fdms-cache/client-ci.crt
+                client-key: /root/.config/fdms-cache/client-ci.key
+          EOF
+            echo "BST_RECC=upload-local-build" >> "$GITHUB_ENV"
           else
             echo "::warning::FDMS_CACHE_CLIENT is not set; building without the shared artifact cache"
           fi
@@ -209,7 +255,7 @@ jobs:
             -v "${BST_CACHE}:/root/.cache/buildstream:rw" \
             -v "${RUNNER_TEMP}/${BST_CONFIG:-buildstream.conf}:/root/.config/buildstream.conf:ro" \
             -v "${RUNNER_TEMP}/fdms-cache:/root/.config/fdms-cache:ro" \
-            "${BST_IMAGE}" bst --colors "$@"
+            "${BST_IMAGE}" bst --colors -o recc "${BST_RECC:-passthrough}" "$@"
           EOF
           chmod +x "${RUNNER_TEMP}/bst"
           echo "${RUNNER_TEMP}" >> "$GITHUB_PATH"
@@ -237,18 +283,23 @@ jobs:
           [ "$(grep -c . "${RUNNER_TEMP}/deps-state.txt")" -eq "$(wc -l < "${RUNNER_TEMP}/deps.txt")" ] ||
             { echo "bst artifact show did not report every element"; exit 1; }
           [ -s "${RUNNER_TEMP}/missing.txt" ] || exit 0
-          # If the runner dies, the last of these lines show why
+          echo "::group::To build"; cat "${RUNNER_TEMP}/missing.txt"; echo "::endgroup::"
+          # What is building, and if the runner dies, the last of these lines
+          # show why
           while sleep 300; do
             echo "== $(date -u +%H:%M) $(free -m | awk '/Mem/{print "mem used "$3"M avail "$7"M"} /Swap/{print "swap "$3"M"}' | xargs)" \
               "| $(df -h --output=target,avail / /mnt | tail -n2 | xargs)"
+            .github/scripts/bst-progress.py --now
           done &
-          xargs -a "${RUNNER_TEMP}/missing.txt" bst build
+          # One line per element (building, built, FAILED); bst's own output
+          # is uploaded with the run (bst output)
+          xargs -a "${RUNNER_TEMP}/missing.txt" .github/scripts/bst-progress.py bst build
 
       - name: Build sysupdate images
         env:
           BST_CONFIG: buildstream-nopush.conf
         run: |
-          bst build gnome-build-meta.bst:gnomeos/update-images.bst
+          .github/scripts/bst-progress.py bst build gnome-build-meta.bst:gnomeos/update-images.bst
           bst artifact checkout --hardlinks gnome-build-meta.bst:gnomeos/update-images.bst --directory update-images
           ls -la update-images
 
@@ -257,8 +308,19 @@ jobs:
         env:
           BST_CONFIG: buildstream-nopush.conf
         run: |
-          bst build gnome-build-meta.bst:gnomeos/live-image.bst
+          .github/scripts/bst-progress.py bst build gnome-build-meta.bst:gnomeos/live-image.bst
           bst artifact checkout --hardlinks gnome-build-meta.bst:gnomeos/live-image.bst --directory iso
+
+      - name: bst output
+        # Everything bst printed in the build steps (the log shows one line
+        # per element)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bst-output
+          path: ${{ runner.temp }}/bst-output.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: KVM and QEMU (GitHub-hosted runners)
         # GitHub's Linux runners have /dev/kvm, but only for root by default,
@@ -346,8 +408,10 @@ jobs:
       - name: Publish sysupdate images
         if: github.ref == 'refs/heads/main'
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.OCI_S3_ACCESS_KEY }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.UPDATES_S3_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.UPDATES_S3_SECRET_KEY }}
+          S3_ENDPOINT: ${{ env.UPDATES_S3_ENDPOINT }}
+          S3_BUCKET: ${{ env.UPDATES_S3_BUCKET }}
           S3_PREFIX: ${{ env.SYSUPDATE_BRANCH }}/sysupdate
           KEEP_VERSIONS: ${{ vars.KEEP_VERSIONS || '2' }}
         run: |
@@ -360,6 +424,8 @@ jobs:
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.OCI_S3_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_KEY }}
+          S3_ENDPOINT: ${{ env.ISO_S3_ENDPOINT }}
+          S3_BUCKET: ${{ env.ISO_S3_BUCKET }}
         run: |
           aws configure set default.s3.addressing_style path
           dest="s3://${S3_BUCKET}/${SYSUPDATE_BRANCH}/iso"

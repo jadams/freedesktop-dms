@@ -212,7 +212,7 @@ password). GNOME OS leaves this to gnome-initial-setup. The daemon method
 been moved to the target disk; it is the first regular account (uid 1000).
 The live user is not on that root, so the installed system never has it.
 
-## Extensions on the ISO (NVIDIA) and by default (snapd, AppArmor)
+## Extensions on the ISO (NVIDIA) and by default (AppArmor)
 
 GNOME OS ships its extensions only through sysupdate. The freedesktop-dms ISO
 also carries the NVIDIA driver, so the live session and a fresh install work
@@ -236,10 +236,11 @@ on NVIDIA GPUs before any update:
   `extra.d`, and enables the `nvidia-driver` feature. It then re-points the
   live merge at the installed copies so the USB stick can be removed.
 
-snapd (with its confext) and AppArmor (`apparmor.addon.efi`) are not on the
-ISO and not used in the live session. Like `codecs-extra`, their sysupdate
-features are enabled by default (patch 0005), so an installed system
-downloads them with its first update.
+AppArmor (`apparmor.addon.efi`) is not on the ISO and not used in the live
+session. Like `codecs-extra`, its sysupdate feature is enabled by default
+(patch 0005), so an installed system downloads it with its first update.
+snapd (with its confext) is opt-in, as in GNOME OS: `sudo updatectl enable
+snapd`, then update.
 
 ## Optional extensions
 
@@ -333,6 +334,12 @@ cache there through the `FDMS_CACHE_CLIENT` secret. Each CI run builds only
 the dependencies the cache does not have yet; GitHub's runners keep nothing
 between runs, so the cache is what makes a run short.
 
+The kernel is also cached a compiler call at a time, with recc (project option
+`recc`, `upload-local-build` in CI): CI keeps each call's result in the same
+server's action cache, so a kernel update recompiles only the files that
+changed. The ThinLTO link is not cached. A rebuild with every file unchanged
+took 18 minutes instead of 36.
+
 A self-hosted runner works too (`utils/ci-vm/`, label `fdms`, with the cache
 on the same machine): set the repository variables `FDMS_RUNNER=fdms` and
 `FDMS_CACHE_HOST=localhost`. It runs as its own unprivileged user, `runner`
@@ -340,11 +347,13 @@ on the same machine): set the repository variables `FDMS_RUNNER=fdms` and
 cache is `~runner/.cache/buildstream`; for the boot test it has `/dev/kvm`
 through an ACL (`/etc/udev/rules.d/90-runner-kvm.rules`).
 
-Local builds share it through an SSH tunnel: put the SSH destination in
-`~/.config/fdms-cache/ssh-target` (e.g. `-J jumphost user@cache-host`) and
-keep `just cache-tunnel` running. `just bst` then uses the cache
-(`utils/buildstream-cache.conf`, with the client certificate in
-`~/.config/fdms-cache/`), and builds without it when the tunnel is down.
+Local builds share it with the client certificate in `~/.config/fdms-cache/`
+(`utils/cache-server/README.md`, "Clients"), either directly, with the cache's
+name in `~/.config/fdms-cache/host`, or through an SSH tunnel: the SSH
+destination in `~/.config/fdms-cache/ssh-target` (e.g. `-J jumphost
+user@cache-host`) and `just cache-tunnel` running. `just bst` then uses the
+cache (`utils/buildstream-cache.conf`), and builds without it when it is not
+reachable.
 
 ## Keeping up to date
 
@@ -384,9 +393,10 @@ and approve pull requests" in the repository's Actions settings.
 ## Updates
 
 The `.transfer` files use `@sysupdate-url@`, filled from `sysupdate-url`
-(patch 0002): the public Oracle Cloud Object Storage bucket `fdms`.
-`.github/workflows/build.yml` builds the update images on every push to
-`main`, signs `SHA256SUMS` with the distribution key and uploads them,
+(patch 0002): our sysupdate server, `https://fdms.o.bit.sc/nightly/sysupdate/`
+(`utils/sysupdate-server/`). `.github/workflows/build.yml` builds the update
+images on every push to `main`, signs `SHA256SUMS` with the distribution key
+and uploads them,
 keeping the newest two versions (`.github/scripts/publish-sysupdate.sh`).
 Keys: `utils/export-ci-keys.sh` generates them (RSA-4096 for UEFI/shim,
 P-384 for everything else) and packs them for the `FDMS_BOOT_KEYS` secret.

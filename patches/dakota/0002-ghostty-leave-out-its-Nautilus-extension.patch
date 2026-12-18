@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 15:10:24 -0500
+Subject: [PATCH] ghostty: leave out its Nautilus extension
+
+freedesktop-dms's Nautilus has xdg-terminal-exec's "Open in Terminal",
+which opens the user's chosen terminal (xdg-terminals.list). Ghostty's
+own "Open in Ghostty" would be a second entry, always for Ghostty.
+---
+ elements/bluefin/ghostty.bst | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/elements/bluefin/ghostty.bst b/elements/bluefin/ghostty.bst
+index f13b612..2b5dbaa 100644
+--- a/elements/bluefin/ghostty.bst
++++ b/elements/bluefin/ghostty.bst
+@@ -324,3 +324,7 @@ config:
+       sed -i 's|@LIBEXECDIR@|%{libexecdir}|g' org.gnome.Console.service
+       install -Dm644 org.gnome.Console.service \
+         "%{install-root}%{datadir}/dbus-1/services/org.gnome.Console.service"
++    - |
++      # freedesktop-dms: no "Open in Ghostty" in Nautilus; xdg-terminal-exec's
++      # "Open in Terminal" opens the user's chosen terminal, Ghostty or not
++      rm -r "%{install-root}%{datadir}/nautilus-python"

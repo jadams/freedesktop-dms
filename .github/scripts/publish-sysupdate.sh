@@ -1,9 +1,9 @@
 #!/bin/bash
 # freedesktop-dms: publish update-images/ to the S3-compatible bucket that
-# sysupdate-url (project.conf) points at: Oracle Object Storage, or our own
-# server (utils/sysupdate-server). Adapted from GNOME's
-# .gitlab-ci/scripts/publish-sysupdate-to-s3.sh, plus pruning so the bucket
-# stays small (Oracle's free tier is 20 GB).
+# sysupdate-url (project.conf) points at, on our own server
+# (utils/sysupdate-server). Adapted from GNOME's
+# .gitlab-ci/scripts/publish-sysupdate-to-s3.sh, plus pruning of old
+# versions.
 #
 # Each version uploads its own SHA256SUMS.version.<version>. The published
 # SHA256SUMS is the concatenation of the newest KEEP_VERSIONS of those, signed

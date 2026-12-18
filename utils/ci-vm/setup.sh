@@ -98,5 +98,6 @@ cat <<EOF
 
 Done. In the repository's settings (see utils/ci-vm/README.md):
 - secret FDMS_CACHE_CLIENT: /var/lib/fdms-cache/pki/FDMS_CACHE_CLIENT.b64
-- secrets FDMS_BOOT_KEYS, OCI_S3_ACCESS_KEY, OCI_S3_SECRET_KEY
+- secrets FDMS_BOOT_KEYS, UPDATES_S3_ACCESS_KEY, UPDATES_S3_SECRET_KEY,
+  OCI_S3_ACCESS_KEY, OCI_S3_SECRET_KEY (the ISO)
 EOF

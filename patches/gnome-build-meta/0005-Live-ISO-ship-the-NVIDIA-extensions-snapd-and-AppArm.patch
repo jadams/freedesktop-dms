@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 05/11] Live ISO: ship the NVIDIA extensions; snapd and
- AppArmor via sysupdate
+Subject: [PATCH 05/11] Live ISO: ship the NVIDIA extensions; AppArmor via
+ sysupdate
 
 Put the NVIDIA sysexts on an fdms-extensions partition of the ISO
 (outside the 240M ESP) and keep the nvidia UKI addon in /efi/fdms-addons,
@@ -10,9 +10,9 @@ for the live session and the installer. gnomeos-generator detects NVIDIA
 GPUs on live boots (blacklists nouveau, marks /run/gnomeos/nvidia-gpu) so
 that fdms-live.service (freedesktop-dms) merges the driver.
 
-snapd and AppArmor are not on the ISO: like codecs-extra, their sysupdate
-features are enabled by default, so installed systems get them with
-their first update. The live session runs without them.
+AppArmor is not on the ISO: like codecs-extra, its sysupdate feature is
+enabled by default, so installed systems get it with their first update.
+The live session runs without it. snapd stays opt-in, as upstream.
 
 The udev rules also expose the ISO's usr/usr-verity partitions, because
 CopyBlocks=auto cannot resolve /usr through the sysext overlay.
@@ -22,8 +22,7 @@ CopyBlocks=auto cannot resolve /usr through the sysext overlay.
  .../gnomeos/live/rules.d/90-gnomeos-iso.rules |  6 ++
  .../iso/30-extensions.conf                    | 13 ++++
  files/sysupdate/apparmor.feature              |  1 +
- files/sysupdate/snapd.feature                 |  1 +
- 6 files changed, 106 insertions(+)
+ 5 files changed, 105 insertions(+)
  create mode 100644 files/secure-repart-config/iso/30-extensions.conf
 
 diff --git a/elements/gnomeos/live-image.bst b/elements/gnomeos/live-image.bst
@@ -212,12 +211,4 @@ index 42a94ae0e..846521419 100644
 @@ -1,2 +1,3 @@
  [Feature]
  Description=AppArmor support
-+Enabled=yes
-diff --git a/files/sysupdate/snapd.feature b/files/sysupdate/snapd.feature
-index ac0dd13b8..3a7ce14a9 100644
---- a/files/sysupdate/snapd.feature
-+++ b/files/sysupdate/snapd.feature
-@@ -1,2 +1,3 @@
- [Feature]
- Description=Support for snap app packages
 +Enabled=yes
