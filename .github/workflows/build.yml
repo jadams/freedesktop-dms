@@ -283,18 +283,23 @@ jobs:
           [ "$(grep -c . "${RUNNER_TEMP}/deps-state.txt")" -eq "$(wc -l < "${RUNNER_TEMP}/deps.txt")" ] ||
             { echo "bst artifact show did not report every element"; exit 1; }
           [ -s "${RUNNER_TEMP}/missing.txt" ] || exit 0
-          # If the runner dies, the last of these lines show why
+          echo "::group::To build"; cat "${RUNNER_TEMP}/missing.txt"; echo "::endgroup::"
+          # What is building, and if the runner dies, the last of these lines
+          # show why
           while sleep 300; do
             echo "== $(date -u +%H:%M) $(free -m | awk '/Mem/{print "mem used "$3"M avail "$7"M"} /Swap/{print "swap "$3"M"}' | xargs)" \
               "| $(df -h --output=target,avail / /mnt | tail -n2 | xargs)"
+            .github/scripts/bst-progress.py --now
           done &
-          xargs -a "${RUNNER_TEMP}/missing.txt" bst build
+          # One line per element (building, built, FAILED); bst's own output
+          # is uploaded with the run (bst output)
+          xargs -a "${RUNNER_TEMP}/missing.txt" .github/scripts/bst-progress.py bst build
 
       - name: Build sysupdate images
         env:
           BST_CONFIG: buildstream-nopush.conf
         run: |
-          bst build gnome-build-meta.bst:gnomeos/update-images.bst
+          .github/scripts/bst-progress.py bst build gnome-build-meta.bst:gnomeos/update-images.bst
           bst artifact checkout --hardlinks gnome-build-meta.bst:gnomeos/update-images.bst --directory update-images
           ls -la update-images
 
@@ -303,8 +308,19 @@ jobs:
         env:
           BST_CONFIG: buildstream-nopush.conf
         run: |
-          bst build gnome-build-meta.bst:gnomeos/live-image.bst
+          .github/scripts/bst-progress.py bst build gnome-build-meta.bst:gnomeos/live-image.bst
           bst artifact checkout --hardlinks gnome-build-meta.bst:gnomeos/live-image.bst --directory iso
+
+      - name: bst output
+        # Everything bst printed in the build steps (the log shows one line
+        # per element)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bst-output
+          path: ${{ runner.temp }}/bst-output.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Boot test
         # Boots the ISO in QEMU and waits for the live user's niri session
