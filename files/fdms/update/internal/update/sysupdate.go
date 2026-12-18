@@ -38,6 +38,8 @@ func NewSysupdate() (*Sysupdate, error) {
 			dbus.WithMatchInterface(managerIface), dbus.WithMatchMember("JobRemoved")},
 		{dbus.WithMatchSender(busName), dbus.WithMatchInterface("org.freedesktop.DBus.Properties"),
 			dbus.WithMatchMember("PropertiesChanged"), dbus.WithMatchArg(0, jobIface)},
+		{dbus.WithMatchSender("org.freedesktop.DBus"), dbus.WithMatchInterface("org.freedesktop.DBus"),
+			dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, busName)},
 	} {
 		if err := conn.AddMatchSignal(match...); err != nil {
 			conn.Close()
@@ -67,8 +69,8 @@ func (s *Sysupdate) Run(ctx context.Context, method, version, label string) (boo
 		id         uint64
 		job        dbus.ObjectPath
 	)
-	err := s.conn.Object(busName, hostPath).CallWithContext(ctx, targetIface+"."+method, 0, version, uint64(0)).
-		Store(&gotVersion, &id, &job)
+	call := s.conn.Object(busName, hostPath).CallWithContext(ctx, targetIface+"."+method, 0, version, uint64(0))
+	err := call.Store(&gotVersion, &id, &job)
 	var dbusErr dbus.Error
 	if errors.As(err, &dbusErr) && dbusErr.Name == noCandidate {
 		return false, nil
@@ -76,7 +78,12 @@ func (s *Sysupdate) Run(ctx context.Context, method, version, label string) (boo
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", method, err)
 	}
+	return s.waitJob(ctx, method, job, call.ResponseSequence, label, func() error {
+		return s.conn.Object(busName, job).Call(jobIface+".Cancel", 0).Err
+	})
+}
 
+func (s *Sysupdate) waitJob(ctx context.Context, method string, job dbus.ObjectPath, minSeq dbus.Sequence, label string, cancelJob func() error) (bool, error) {
 	progress := newProgress(label)
 	done := ctx.Done()
 	for {
@@ -84,12 +91,18 @@ func (s *Sysupdate) Run(ctx context.Context, method, version, label string) (boo
 		case <-done:
 			done = nil // cancel once, then wait for the job to end
 			say("Cancelling…")
-			if err := s.conn.Object(busName, job).Call(jobIface+".Cancel", 0).Err; err != nil {
+			if err := cancelJob(); err != nil {
 				say("Could not cancel: %v", err)
 			}
 		case sig, ok := <-s.signals:
 			if !ok {
 				return false, errors.New("lost the connection to systemd-sysupdated")
+			}
+			if sig.Sequence >= minSeq && ownerLost(sig) {
+				if ctx.Err() != nil {
+					return false, ctx.Err()
+				}
+				return false, fmt.Errorf("systemd-sysupdated stopped before %s finished", method)
 			}
 			if status, removed := jobRemoved(sig, job); removed {
 				if ctx.Err() != nil {
@@ -106,6 +119,15 @@ func (s *Sysupdate) Run(ctx context.Context, method, version, label string) (boo
 			}
 		}
 	}
+}
+
+func ownerLost(sig *dbus.Signal) bool {
+	if sig.Name != "org.freedesktop.DBus.NameOwnerChanged" || len(sig.Body) != 3 {
+		return false
+	}
+	name, ok1 := sig.Body[0].(string)
+	newOwner, ok2 := sig.Body[2].(string)
+	return ok1 && ok2 && name == busName && newOwner == ""
 }
 
 func jobRemoved(sig *dbus.Signal, job dbus.ObjectPath) (int32, bool) {
