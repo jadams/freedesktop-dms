@@ -147,6 +147,13 @@ func contentRange(resp *http.Response) (start, end, total int64, err error) {
 // span is a run of frames fetched with one request.
 type span struct{ off, size uint64 }
 
+// frameLoad lets concurrent GetChunk calls for the same uncached frame share
+// one download instead of writing the same file offset at once.
+type frameLoad struct {
+	done chan struct{}
+	err  error
+}
+
 // frameStore serves chunks from the local copy of the frames, fetching any
 // frame it lacks (when a seed turns out to be invalid) on demand.
 type frameStore struct {
@@ -158,6 +165,7 @@ type frameStore struct {
 	dec     *zstd.Decoder
 	mu      sync.Mutex
 	local   map[int]bool
+	loading map[int]*frameLoad
 	zstd    bool          // frames are zstd frames, not plain chunks
 	fetched atomic.Uint64 // compressed bytes downloaded
 	onFetch func(uint64)  // progress, by compressed bytes
@@ -174,7 +182,7 @@ func newFrameStore(ctx context.Context, url, path string, frames []frame, idx de
 		return nil, err
 	}
 	s := &frameStore{ctx: ctx, url: url, file: file, frames: frames, dec: dec, zstd: compressed,
-		byID: map[desync.ChunkID]int{}, local: map[int]bool{}, onFetch: func(uint64) {}}
+		byID: map[desync.ChunkID]int{}, local: map[int]bool{}, loading: map[int]*frameLoad{}, onFetch: func(uint64) {}}
 	for i, c := range idx.Chunks {
 		if _, ok := s.byID[c.ID]; !ok {
 			s.byID[c.ID] = i
@@ -331,20 +339,39 @@ func (s *frameStore) GetChunk(id desync.ChunkID) (*desync.Chunk, error) {
 	if !ok {
 		return nil, desync.ChunkMissing{ID: id}
 	}
-	s.mu.Lock()
-	local := s.local[i]
-	s.mu.Unlock()
-	if !local {
-		// A chunk a seed was expected to hold: fetch its frame now.
-		f := s.frames[i]
-		if err := s.fetchSpan(s.ctx, span(f)); err != nil {
-			return nil, err
-		}
-		s.mu.Lock()
-		s.local[i] = true
-		s.mu.Unlock()
+	if err := s.ensureLocal(i); err != nil {
+		return nil, err
 	}
 	return s.chunk(id, i)
+}
+
+func (s *frameStore) ensureLocal(i int) error {
+	s.mu.Lock()
+	if s.local[i] {
+		s.mu.Unlock()
+		return nil
+	}
+	if load, ok := s.loading[i]; ok {
+		s.mu.Unlock()
+		<-load.done
+		return load.err
+	}
+	load := &frameLoad{done: make(chan struct{})}
+	s.loading[i] = load
+	s.mu.Unlock()
+
+	// A chunk a seed was expected to hold: fetch its frame once.
+	err := s.fetchSpan(s.ctx, span(s.frames[i]))
+
+	s.mu.Lock()
+	if err == nil {
+		s.local[i] = true
+	}
+	delete(s.loading, i)
+	load.err = err
+	close(load.done)
+	s.mu.Unlock()
+	return err
 }
 
 func (s *frameStore) HasChunk(id desync.ChunkID) (bool, error) {
