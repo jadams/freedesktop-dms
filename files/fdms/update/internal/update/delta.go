@@ -67,7 +67,7 @@ func NewDelta() *Delta {
 		verify:     verifySignature,
 		booted:     bootedUsr,
 	}
-	d.configure("/etc/fdms-delta.conf")
+	d.configure()
 	return d
 }
 
@@ -87,9 +87,9 @@ func (d *Delta) dropin(transferName string) string {
 }
 
 // configure finds the sysupdate server in the /usr transfer and its
-// drop-ins (e.g. gnome-build-meta's enable-local-repo.sh), overridable in
-// config with SOURCE_URL= and KEYRING=.
-func (d *Delta) configure(config string) {
+// drop-ins (e.g. gnome-build-meta's enable-local-repo.sh), and the keyring
+// sysupdate uses.
+func (d *Delta) configure() {
 	source := ""
 	for _, t := range loadTransfers(d.Root, dropinName) {
 		if t.Name == usrTransfer {
@@ -99,14 +99,6 @@ func (d *Delta) configure(config string) {
 	keyring := filepath.Join(d.Root, "usr/lib/systemd/import-pubring.pgp")
 	if etc := filepath.Join(d.Root, "etc/systemd/import-pubring.pgp"); readable(etc) {
 		keyring = etc
-	}
-	for key, value := range readConfig(config) {
-		switch key {
-		case "SOURCE_URL":
-			source = value
-		case "KEYRING":
-			keyring = value
-		}
 	}
 	d.SourceURL = strings.TrimSuffix(source, "/") + "/"
 	d.Keyring = keyring
@@ -143,24 +135,6 @@ func readable(path string) bool {
 	}
 	f.Close()
 	return true
-}
-
-// readConfig reads KEY=VALUE lines (# comments, optional quotes).
-func readConfig(file string) map[string]string {
-	values := map[string]string{}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return values
-	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		key, value, ok := strings.Cut(line, "=")
-		if !ok || strings.HasPrefix(line, "#") {
-			continue
-		}
-		values[strings.TrimSpace(key)] = strings.Trim(strings.TrimSpace(value), `"'`)
-	}
-	return values
 }
 
 // pruneVersions keeps the cache from growing: it removes rebuilt versions

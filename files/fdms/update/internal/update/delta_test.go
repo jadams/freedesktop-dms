@@ -62,7 +62,7 @@ func TestConfigure(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "usr/lib/sysupdate.d", usrTransfer), strings.Replace(usrTransferText, "SERVER", "https://example.org/nightly/sysupdate/", 1))
 	d := &Delta{Root: root, RunDir: filepath.Join(root, "run")}
-	d.configure(filepath.Join(root, "etc/fdms-delta.conf"))
+	d.configure()
 	if d.SourceURL != "https://example.org/nightly/sysupdate/" {
 		t.Errorf("from the transfer: %q", d.SourceURL)
 	}
@@ -74,18 +74,12 @@ func TestConfigure(t *testing.T) {
 	write(t, filepath.Join(root, "etc/sysupdate.d", usrTransfer+".d", "10-local.conf"), "[Source]\nPath=http://10.0.0.1/os/sysupdate\n")
 	write(t, d.dropin(usrTransfer), "[Source]\nPath=file:///var/cache/fdms-delta/v/c.2/\n")
 	write(t, filepath.Join(root, "etc/systemd/import-pubring.pgp"), "key")
-	d.configure(filepath.Join(root, "etc/fdms-delta.conf"))
+	d.configure()
 	if d.SourceURL != "http://10.0.0.1/os/sysupdate/" {
 		t.Errorf("from the drop-in: %q", d.SourceURL)
 	}
 	if d.Keyring != filepath.Join(root, "etc/systemd/import-pubring.pgp") {
 		t.Errorf("keyring %q", d.Keyring)
-	}
-
-	write(t, filepath.Join(root, "etc/fdms-delta.conf"), "# test\nSOURCE_URL=\"http://cache/os/sysupdate\"\nKEYRING=/k.pgp\n")
-	d.configure(filepath.Join(root, "etc/fdms-delta.conf"))
-	if d.SourceURL != "http://cache/os/sysupdate/" || d.Keyring != "/k.pgp" {
-		t.Errorf("from fdms-delta.conf: %q, %q", d.SourceURL, d.Keyring)
 	}
 }
 
@@ -348,7 +342,7 @@ MatchPattern=gnomeos_@v+@l-@d.efi \
 			return nil
 		},
 	}
-	d.configure(filepath.Join(dir, "fdms-delta.conf"))
+	d.configure()
 	if d.SourceURL != source {
 		t.Fatalf("source %q", d.SourceURL)
 	}
