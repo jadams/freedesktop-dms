@@ -150,6 +150,7 @@ type span struct{ off, size uint64 }
 // frameStore serves chunks from the local copy of the frames, fetching any
 // frame it lacks (when a seed turns out to be invalid) on demand.
 type frameStore struct {
+	ctx     context.Context // the rebuild's: GetChunk's own fetches end with it
 	url     string
 	file    *os.File
 	frames  []frame
@@ -162,7 +163,7 @@ type frameStore struct {
 	onFetch func(uint64)  // progress, by compressed bytes
 }
 
-func newFrameStore(url, path string, frames []frame, idx desync.Index, compressed bool) (*frameStore, error) {
+func newFrameStore(ctx context.Context, url, path string, frames []frame, idx desync.Index, compressed bool) (*frameStore, error) {
 	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
 		return nil, err
@@ -172,7 +173,7 @@ func newFrameStore(url, path string, frames []frame, idx desync.Index, compresse
 		file.Close()
 		return nil, err
 	}
-	s := &frameStore{url: url, file: file, frames: frames, dec: dec, zstd: compressed,
+	s := &frameStore{ctx: ctx, url: url, file: file, frames: frames, dec: dec, zstd: compressed,
 		byID: map[desync.ChunkID]int{}, local: map[int]bool{}, onFetch: func(uint64) {}}
 	for i, c := range idx.Chunks {
 		if _, ok := s.byID[c.ID]; !ok {
@@ -336,7 +337,7 @@ func (s *frameStore) GetChunk(id desync.ChunkID) (*desync.Chunk, error) {
 	if !local {
 		// A chunk a seed was expected to hold: fetch its frame now.
 		f := s.frames[i]
-		if err := s.fetchSpan(context.Background(), span(f)); err != nil {
+		if err := s.fetchSpan(s.ctx, span(f)); err != nil {
 			return nil, err
 		}
 		s.mu.Lock()

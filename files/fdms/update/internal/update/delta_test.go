@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -456,7 +457,7 @@ func TestPlan(t *testing.T) {
 		idx.Chunks = append(idx.Chunks, desync.IndexChunk{ID: id, Start: uint64(i * size), Size: size})
 		frames = append(frames, frame{uint64(i * size), size})
 	}
-	s, err := newFrameStore("http://example.org/f", filepath.Join(t.TempDir(), "frames"), frames, idx, false)
+	s, err := newFrameStore(context.Background(), "http://example.org/f", filepath.Join(t.TempDir(), "frames"), frames, idx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,6 +478,23 @@ func TestPlan(t *testing.T) {
 	}
 	if !s.local[2] || s.local[4] {
 		t.Error("the frames fetched in a gap are not marked as fetched")
+	}
+}
+
+// TestGetChunkCancelled: a frame GetChunk fetches itself (a seed turned out
+// invalid) stops with the rebuild's context, not after its retries.
+func TestGetChunkCancelled(t *testing.T) {
+	var idx desync.Index
+	idx.Chunks = []desync.IndexChunk{{ID: desync.ChunkID{1}, Size: 16}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s, err := newFrameStore(ctx, "http://127.0.0.1:1/f", filepath.Join(t.TempDir(), "frames"), []frame{{0, 16}}, idx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.GetChunk(idx.Chunks[0].ID); !errors.Is(err, context.Canceled) {
+		t.Errorf("GetChunk after cancel: %v, want context.Canceled", err)
 	}
 }
 

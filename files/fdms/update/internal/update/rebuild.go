@@ -192,7 +192,7 @@ func (d *Delta) rebuild(ctx context.Context, sums Sums, vdir string, a *artifact
 		}
 	}
 	framesPath := filepath.Join(vdir, a.Local+".frames")
-	store, err := newFrameStore(url, framesPath, frames, idx, a.Compressed)
+	store, err := newFrameStore(ctx, url, framesPath, frames, idx, a.Compressed)
 	if err != nil {
 		return 0, 0, err
 	}
