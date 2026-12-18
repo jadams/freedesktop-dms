@@ -265,16 +265,26 @@ jobs:
           # The images, the UKI (it embeds the usr image's root hash) and
           # everything built from them are left for the next steps.
           targets=(gnome-build-meta.bst:gnomeos/update-images.bst gnome-build-meta.bst:gnomeos/live-image.bst)
-          bst show --deps all --format '%{name}' "${targets[@]}" 2>/dev/null |
-            sed 's/\x1b\[[0-9;]*m//g' | grep '\.bst$' |
+          # bst's messages go to a file (uploaded with the run, bst output),
+          # and to the log only when it fails (e.g. a patch that no longer
+          # applies after an update)
+          bst_or_explain() {
+            "$@" 2>> "${RUNNER_TEMP}/bst-messages.txt" && return
+            # to stderr: stdout is the caller's output file
+            { echo "::error::$1 $2 failed"
+              sed 's/\x1b\[[0-9;]*m//g' "${RUNNER_TEMP}/bst-messages.txt" | tail -n 40; } >&2
+            exit 1
+          }
+          bst_or_explain bst show --deps all --format '%{name}' "${targets[@]}" > "${RUNNER_TEMP}/show.txt"
+          sed 's/\x1b\[[0-9;]*m//g' "${RUNNER_TEMP}/show.txt" | grep '\.bst$' |
             grep -vE '^gnome-build-meta\.bst:gnomeos/((.*/)?image|signed-boot|live-image)\.bst$|update-images' \
             > "${RUNNER_TEMP}/deps.txt"
           # Only build what neither the local nor the remote cache has: listing
           # every dependency as a target would download all of their artifacts,
           # including build-only ones (compilers, SDK) the images never need.
           # The images pull what they do need in the next step.
-          xargs -a "${RUNNER_TEMP}/deps.txt" bst artifact show 2>/dev/null |
-            sed 's/\x1b\[[0-9;]*m//g' > "${RUNNER_TEMP}/deps-state.txt"
+          bst_or_explain bst artifact show $(cat "${RUNNER_TEMP}/deps.txt") > "${RUNNER_TEMP}/deps-state.raw"
+          sed 's/\x1b\[[0-9;]*m//g' "${RUNNER_TEMP}/deps-state.raw" > "${RUNNER_TEMP}/deps-state.txt"
           awk '{print $1}' "${RUNNER_TEMP}/deps-state.txt" | sort | uniq -c
           # "not cached", or a cached failure; both need a build
           awk 'NF && $1 != "cached" && $1 != "available" {print $NF}' "${RUNNER_TEMP}/deps-state.txt" \
@@ -307,12 +317,14 @@ jobs:
 
       - name: bst output
         # Everything bst printed in the build steps (the log shows one line
-        # per element)
+        # per element), and its messages from listing what to build
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: bst-output
-          path: ${{ runner.temp }}/bst-output.log
+          path: |
+            ${{ runner.temp }}/bst-output.log
+            ${{ runner.temp }}/bst-messages.txt
           if-no-files-found: ignore
           retention-days: 14
 
