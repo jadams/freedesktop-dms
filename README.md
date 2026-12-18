@@ -96,7 +96,7 @@ stay manual:
 
 The desktop matches zirconium's core/desktop set (see
 `zirconium-hawaii/SOFTWARE.md`):
-- **From zirconium** (`zirconium.bst:`): niri, xwayland-satellite, quickshell, DMS
+- **From zirconium** (`zirconium.bst:`): niri, xwayland-satellite, dux-qt-runtime, DMS
   (dux-shell, dux-greeter, dux-search), matugen, cava, foot, iio-niri, satty,
   input-remapper, cardwire, tuned (also provides the power-profiles-daemon
   API via tuned-ppd), xdg-terminal-exec(-nautilus), the fonts.

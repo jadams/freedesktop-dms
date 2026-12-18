@@ -1,7 +1,7 @@
 kind: junction
 
 # zirconium (github.com/zirconium-dev/zirconium-hawaii): niri, DankMaterialShell,
-# quickshell, their Qt 6 stack and the rest of the desktop come from here as
+# dux-qt-runtime, their Qt 6 stack and the rest of the desktop come from here as
 # zirconium packages and tests them; elements/fdms/desktop.bst picks them.
 # zirconium builds on the same gnome-build-meta branch and freedesktop-sdk as
 # we do; its junctions to them are replaced with ours so everything is built

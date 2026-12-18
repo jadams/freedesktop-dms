@@ -16,18 +16,18 @@ where freedesktop-dms ships it.
  create mode 100644 patches/dux-shell/0001-sysupdate-add-a-systemd-sysupdate-backend.patch
 
 diff --git a/elements/desktop/dux-shell.bst b/elements/desktop/dux-shell.bst
-index 9320445..c1bc06f 100644
+index ab14608..40e6de3 100644
 --- a/elements/desktop/dux-shell.bst
 +++ b/elements/desktop/dux-shell.bst
-@@ -502,6 +502,8 @@ sources:
-   - module: tailscale.com
-     version: v1.104.1
-     sha256sum: 648ad9fb1ecb2e4075fa46be7a0e01568d666cc1161d02c76ace48d8e41da6c4
+@@ -304,6 +304,8 @@ sources:
+   - module: gopkg.in/yaml.v3
+     version: v3.0.1
+     sha256sum: aab8fbc4e6300ea08e6afe1caea18a21c90c79f489f52c53e2f20431f1a9a015
 +- kind: patch_queue
 +  path: patches/dux-shell
- 
  build-depends:
  - freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
+ - freedesktop-sdk.bst:components/git.bst
 diff --git a/patches/dux-shell/0001-sysupdate-add-a-systemd-sysupdate-backend.patch b/patches/dux-shell/0001-sysupdate-add-a-systemd-sysupdate-backend.patch
 new file mode 100644
 index 0000000..40795dc
