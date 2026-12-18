@@ -40,8 +40,8 @@ const dropinName = "50-fdms-delta.conf"
 // usrTransfer is the transfer whose server is used for every file.
 const usrTransfer = "81-gnomeos-usr.transfer"
 
-// Delta holds the paths and settings. The FDMS_DELTA_* variables are only
-// for testing without root.
+// Delta holds the paths and settings (tests point them at a temporary
+// directory).
 type Delta struct {
 	Root       string // where sysupdate.d and the targets are, normally /
 	Boot       string // the boot partition (PathRelativeTo=boot)
@@ -58,17 +58,16 @@ type Delta struct {
 }
 
 func NewDelta() *Delta {
-	root := env("FDMS_DELTA_ROOT", "/")
 	d := &Delta{
-		Root:       root,
-		Boot:       env("FDMS_DELTA_BOOT", bootDir(root)),
-		Cache:      env("FDMS_DELTA_CACHE", "/var/cache/fdms-delta"),
-		PartLabels: env("FDMS_DELTA_PARTLABELS", "/dev/disk/by-partlabel"),
-		RunDir:     env("FDMS_DELTA_RUNDIR", "/run"),
+		Root:       "/",
+		Boot:       bootDir("/"),
+		Cache:      "/var/cache/fdms-delta",
+		PartLabels: "/dev/disk/by-partlabel",
+		RunDir:     "/run",
 		verify:     verifySignature,
 		booted:     bootedUsr,
 	}
-	d.configure(env("FDMS_DELTA_CONFIG", "/etc/fdms-delta.conf"))
+	d.configure()
 	return d
 }
 
@@ -83,21 +82,14 @@ func bootDir(root string) string {
 	return filepath.Join(root, "boot")
 }
 
-func env(name, fallback string) string {
-	if v := os.Getenv(name); v != "" {
-		return v
-	}
-	return fallback
-}
-
 func (d *Delta) dropin(transferName string) string {
 	return filepath.Join(d.RunDir, "sysupdate.d", transferName+".d", dropinName)
 }
 
 // configure finds the sysupdate server in the /usr transfer and its
-// drop-ins (e.g. gnome-build-meta's enable-local-repo.sh), overridable in
-// config with SOURCE_URL= and KEYRING=.
-func (d *Delta) configure(config string) {
+// drop-ins (e.g. gnome-build-meta's enable-local-repo.sh), and the keyring
+// sysupdate uses.
+func (d *Delta) configure() {
 	source := ""
 	for _, t := range loadTransfers(d.Root, dropinName) {
 		if t.Name == usrTransfer {
@@ -107,14 +99,6 @@ func (d *Delta) configure(config string) {
 	keyring := filepath.Join(d.Root, "usr/lib/systemd/import-pubring.pgp")
 	if etc := filepath.Join(d.Root, "etc/systemd/import-pubring.pgp"); readable(etc) {
 		keyring = etc
-	}
-	for key, value := range readConfig(config) {
-		switch key {
-		case "SOURCE_URL":
-			source = value
-		case "KEYRING":
-			keyring = value
-		}
 	}
 	d.SourceURL = strings.TrimSuffix(source, "/") + "/"
 	d.Keyring = keyring
@@ -151,24 +135,6 @@ func readable(path string) bool {
 	}
 	f.Close()
 	return true
-}
-
-// readConfig reads KEY=VALUE lines (# comments, optional quotes).
-func readConfig(file string) map[string]string {
-	values := map[string]string{}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return values
-	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		key, value, ok := strings.Cut(line, "=")
-		if !ok || strings.HasPrefix(line, "#") {
-			continue
-		}
-		values[strings.TrimSpace(key)] = strings.Trim(strings.TrimSpace(value), `"'`)
-	}
-	return values
 }
 
 // pruneVersions keeps the cache from growing: it removes rebuilt versions
