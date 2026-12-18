@@ -13,7 +13,9 @@ printed instead:
     cached   gnome-build-meta.bst:gnomeos/usr/layer.bst (downloaded)
     FAILED   fdms/desktop.bst (with bst's error lines)
 
-On failure, the last lines of bst's output follow. The elements built go to
+Every 5 minutes it prints the runner's memory and disk, and what is building
+and for how long (if the runner dies, the last of these lines show why). On
+failure, the last lines of bst's output follow. The elements built go to
 the job summary with their times. Needs bst's message format from build.yml:
 [%{wallclock}][%{elapsed}][%{key}][%{element}] %{action} %{message}
 """
@@ -21,6 +23,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from collections import deque
 
@@ -49,6 +52,20 @@ def now():
         print("building now: " + ", ".join(building))
 
 
+# memory, swap and free disk, as "== 01:35 mem used 9000M avail 6000M swap 0M | / 20G /mnt 50G"
+RESOURCES = r'''
+echo "== $(date -u +%H:%M) $(free -m | awk '/Mem/{print "mem used "$3"M avail "$7"M"} /Swap/{print "swap "$3"M"}' | xargs)" \
+  "| $(df -h --output=target,avail / /mnt 2>/dev/null | tail -n +2 | xargs)"
+'''
+
+
+def heartbeat(stop):
+    while not stop.wait(300):
+        subprocess.run(["bash", "-c", RESOURCES])
+        now()
+        sys.stdout.flush()
+
+
 def write_now(building):
     with open(NOW + ".tmp", "w") as f:
         for element, start in building.items():
@@ -75,6 +92,8 @@ def run(cmd):
     last = deque(maxlen=80)
     in_failure = False
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    stop = threading.Event()
+    threading.Thread(target=heartbeat, args=(stop,), daemon=True).start()
     with open(OUTPUT, "a", encoding="utf-8", errors="replace") as out:
         for raw in proc.stdout:
             line = ANSI.sub("", raw.decode("utf-8", "replace")).rstrip("\n")
@@ -111,6 +130,7 @@ def run(cmd):
                 print(f"FAILED   {element}: {message}" if task != "main" else f"FAILED   {message}", flush=True)
                 in_failure = True
     status = proc.wait()
+    stop.set()
     if os.path.exists(NOW):
         os.remove(NOW)
     print(f"{len(built)} built, {downloaded} downloaded, {len(failed)} failed")
