@@ -24,7 +24,23 @@ name: build
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**']
+    # Only changes to what the OS is built from, so that no build (and no
+    # new nightly that only differs in its version) follows changes to the
+    # docs, the update tooling or the servers' setup
+    paths:
+      - 'elements/**'
+      - 'files/**'
+      - 'include/**'
+      - 'overlay/**'
+      - 'patches/**'
+      - project.conf
+      - utils/gnome-51-keys.sh
+      - .github/bst2-image
+      - .github/workflows/build.yml
+      - .github/scripts/boot-test.py
+      - .github/scripts/publish-sysupdate.sh
+      - .github/scripts/seekable-zstd.py
+      - '!**.md'
   workflow_dispatch:
     inputs:
       iso:
@@ -151,6 +167,9 @@ jobs:
           DISK_GB=$(df --output=size -BG "${BST_CACHE}" | tail -n 1 | tr -dc 0-9)
           cat > "${RUNNER_TEMP}/buildstream.conf" <<EOF
           scheduler:
+            # More do not help: what most runs rebuild (the image assembly
+            # chains) is limited by the disk, and with four builders each of
+            # those jobs took twice as long
             builders: 2
             fetchers: 8
             network-retries: 3
