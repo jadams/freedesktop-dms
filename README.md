@@ -299,8 +299,7 @@ no binds for programs we do not ship. Installed:
   rules.
 - `/etc/skel/`: `~/.config/niri/config.kdl` (includes the system file, DMS's
   `dms/*.kdl` and an optional `local.kdl`), DMS settings, GTK/Qt/foot colours,
-  DMS's default Ghostty config, and the marker that keeps DMS's "What's New"
-  dialog from greeting new users with the release they start on.
+  and DMS's default Ghostty config.
 
 `useradd --create-home` copies `/etc/skel` into new homes: the account the
 installer creates and the live session's user. Existing homes are never
