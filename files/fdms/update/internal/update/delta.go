@@ -121,8 +121,8 @@ func (d *Delta) configure(config string) {
 }
 
 // Clean removes the drop-ins. With all (after the update is installed) it
-// also removes the rebuilt files and the downloaded frames; otherwise they
-// stay, for a retry.
+// also removes the rebuilt files and the downloaded frames, and the seed
+// indexes of copies no longer installed; otherwise they stay, for a retry.
 func (d *Delta) Clean(all bool) {
 	dropins, _ := filepath.Glob(filepath.Join(d.RunDir, "sysupdate.d", "*.transfer.d", dropinName))
 	for _, f := range dropins {
@@ -135,6 +135,25 @@ func (d *Delta) Clean(all bool) {
 	}
 	if all {
 		d.pruneVersions("")
+		d.pruneSeeds()
+	}
+}
+
+// pruneSeeds removes the seed indexes (<key>@<chunk sizes>.caibx) of copies
+// no longer installed: each update leaves one per file it replaced.
+func (d *Delta) pruneSeeds() {
+	keys := map[string]bool{}
+	for _, t := range loadTransfers(d.Root, dropinName) {
+		for _, c := range d.installedCopies(t) {
+			keys[c.Key] = true
+		}
+	}
+	seeds, _ := filepath.Glob(filepath.Join(d.Cache, "seeds", "*.caibx"))
+	for _, s := range seeds {
+		name := filepath.Base(s)
+		if at := strings.LastIndex(name, "@"); at < 0 || !keys[name[:at]] {
+			_ = os.Remove(s)
+		}
 	}
 }
 
