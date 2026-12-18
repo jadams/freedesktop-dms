@@ -147,9 +147,12 @@ jobs:
           [ -n "${FDMS_BOOT_KEYS}" ] || { echo "FDMS_BOOT_KEYS secret is not set"; exit 1; }
           printf '%s' "${FDMS_BOOT_KEYS}" | base64 -d > "${RUNNER_TEMP}/keys.tar.xz"
           tar -tJf "${RUNNER_TEMP}/keys.tar.xz" | grep -v '/$' > "${RUNNER_TEMP}/key-files"
-          tar -xJf "${RUNNER_TEMP}/keys.tar.xz" -C overlay/gnome-build-meta/files/boot-keys
+          # All but private-key/, the GPG key that signs SHA256SUMS: no
+          # element needs it, and bst runs the upstreams' own plugins (Python,
+          # outside the build sandbox), which update.yml follows without
+          # review. "Publish sysupdate images" unpacks it after bst is done.
+          tar -xJf "${RUNNER_TEMP}/keys.tar.xz" -C overlay/gnome-build-meta/files/boot-keys --exclude=private-key
           shred -u "${RUNNER_TEMP}/keys.tar.xz"
-          chmod 700 overlay/gnome-build-meta/files/boot-keys/private-key
           # the names and bundle gnome-build-meta's gnome-51 branch reads
           utils/gnome-51-keys.sh >> "${RUNNER_TEMP}/key-files"
           # sha256 of gnome-build-meta's public snakeoil DB certificate
@@ -420,7 +423,13 @@ jobs:
           S3_BUCKET: ${{ env.UPDATES_S3_BUCKET }}
           S3_PREFIX: ${{ env.SYSUPDATE_BRANCH }}/sysupdate
           KEEP_VERSIONS: ${{ vars.KEEP_VERSIONS || '2' }}
+          FDMS_BOOT_KEYS: ${{ secrets.FDMS_BOOT_KEYS }}
         run: |
+          # The GPG key, left out by "Signing keys"; shredded by "Remove the
+          # signing keys" (key-files lists it)
+          printf '%s' "${FDMS_BOOT_KEYS}" | base64 -d |
+            tar -xJf - -C overlay/gnome-build-meta/files/boot-keys private-key
+          chmod 700 overlay/gnome-build-meta/files/boot-keys/private-key
           aws configure set default.s3.addressing_style path
           .github/scripts/publish-sysupdate.sh
           rm -rf update-images
