@@ -426,9 +426,16 @@ jobs:
           name="freedesktop-dms-${SYSUPDATE_BRANCH}-x86_64.iso"
           mv iso/disk.iso "iso/${name}"
           (cd iso && sha256sum "${name}" > "${name}.sha256" && echo "${IMAGE_VERSION}" > VERSION)
+          # Upload progress: a line every 30 seconds (aws-cli v2; older
+          # versions upload quietly)
+          if aws s3 cp help 2>/dev/null | grep -- --progress-multiline >/dev/null; then
+            progress=(--progress-multiline --progress-frequency 30)
+          else
+            progress=(--only-show-errors)
+          fi
           # One stable URL; overwritten by each ISO build
           for f in "${name}" "${name}.sha256" VERSION; do
-            aws --endpoint-url "${S3_ENDPOINT}" s3 cp --only-show-errors "iso/${f}" "${dest}/${f}"
+            aws --endpoint-url "${S3_ENDPOINT}" s3 cp "${progress[@]}" "iso/${f}" "${dest}/${f}"
           done
 
       - name: Remove the signing keys

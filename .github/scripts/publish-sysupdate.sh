@@ -25,6 +25,13 @@ keep="${KEEP_VERSIONS:-2}"
 dest="s3://${S3_BUCKET}/${S3_PREFIX%/}/"
 scripts="$(cd "$(dirname "$0")" && pwd)"
 s3() { aws --endpoint-url "${S3_ENDPOINT}" s3 "$@"; }
+# Upload progress: a line every 30 seconds (aws-cli v2; older versions upload
+# quietly)
+if aws s3 cp help 2>/dev/null | grep -- --progress-multiline >/dev/null; then
+    progress=(--progress-multiline --progress-frequency 30)
+else
+    progress=(--only-show-errors)
+fi
 
 cd update-images
 shopt -s nullglob
@@ -47,7 +54,7 @@ sha256sum -- * > "SHA256SUMS.version.${IMAGE_VERSION}"
 
 # Images first; SHA256SUMS last so clients never see a listing whose files
 # are not uploaded yet.
-s3 cp --recursive --only-show-errors . "${dest}"
+s3 cp --recursive "${progress[@]}" . "${dest}"
 
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
