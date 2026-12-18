@@ -56,20 +56,3 @@ uploads to `https://fdms.o.bit.sc:11000`, bucket `fdms`, with the repository
 secrets `UPDATES_S3_ACCESS_KEY` and `UPDATES_S3_SECRET_KEY`, the two keys in
 `s3.env` (the variables `UPDATES_S3_ENDPOINT` and `UPDATES_S3_BUCKET` point
 it elsewhere). The installer ISO still goes to the Oracle bucket.
-
-Systems installed before the move look for updates in the Oracle bucket,
-which no longer gets them. One update from the new server moves them over:
-drop-ins in `/run` (gone at the next boot) point every transfer at it for
-that update, and the image it installs has the new URL built in:
-
-```sh
-for t in /usr/lib/sysupdate.d/*.transfer; do
-    sudo mkdir -p "/run/sysupdate.d/${t##*/}.d"
-    printf '[Source]\nPath=https://fdms.o.bit.sc/nightly/sysupdate/\n' |
-        sudo tee "/run/sysupdate.d/${t##*/}.d/40-fdms-server.conf" >/dev/null
-done
-fdms-update
-```
-
-(`40-` so that `fdms-update`'s own `50-` drop-ins, which point at the files
-it rebuilt, still take precedence.)
