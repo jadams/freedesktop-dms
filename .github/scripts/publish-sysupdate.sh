@@ -33,6 +33,9 @@ else
     progress=(--only-show-errors)
 fi
 
+work=$(mktemp -d)
+trap 'rm -rf "${work}"' EXIT
+
 cd update-images
 shopt -s nullglob
 plain=()
@@ -48,16 +51,15 @@ done
 raw=(*.raw)
 [ "${#raw[@]}" -eq 0 ] || zstd --rm -q -T0 "${raw[@]}"
 shopt -u nullglob
-rm -f SHA256SUMS
-sha256sum -- * > "SHA256SUMS.version.${IMAGE_VERSION}"
-[ "${#plain[@]}" -eq 0 ] || printf '%s\n' "${plain[@]}" >> "SHA256SUMS.version.${IMAGE_VERSION}"
+rm -f SHA256SUMS "SHA256SUMS.version.${IMAGE_VERSION}"
+sha256sum -- * > "${work}/SHA256SUMS.version.${IMAGE_VERSION}"
+[ "${#plain[@]}" -eq 0 ] || printf '%s\n' "${plain[@]}" >> "${work}/SHA256SUMS.version.${IMAGE_VERSION}"
 
-# Images first; SHA256SUMS last so clients never see a listing whose files
-# are not uploaded yet.
+# Images first, then this version's listing, then the combined SHA256SUMS, so
+# an interrupted upload never leaves a version file pointing at missing images.
 s3 cp --recursive "${progress[@]}" . "${dest}"
+s3 cp --only-show-errors "${work}/SHA256SUMS.version.${IMAGE_VERSION}" "${dest}SHA256SUMS.version.${IMAGE_VERSION}"
 
-work=$(mktemp -d)
-trap 'rm -rf "${work}"' EXIT
 s3 cp --recursive --only-show-errors "${dest}" "${work}/" \
     --exclude "*" --include "SHA256SUMS.version.*"
 
@@ -87,14 +89,15 @@ for f in SHA256SUMS SHA256SUMS.gpg; do
     s3 cp --only-show-errors --cache-control max-age=300 "${work}/${f}" "${dest}${f}"
 done
 
-# Prune files of versions that dropped out of SHA256SUMS.
-awk '{print $2}' "${work}/SHA256SUMS" | sed 's/^\*//' | sort -u > "${work}/live"
+# Prune files of versions that dropped out of SHA256SUMS (*.plain entries are
+# synthetic hashes of uncompressed images and are never uploaded).
+awk '{sub(/^\*/, "", $2); if ($2 !~ /\.plain$/) print $2}' "${work}/SHA256SUMS" | sort -u > "${work}/live"
 for v in "${versions[@]}"; do
     if grep -qxF "${v}" <<< "$(printf '%s\n' "${kept[@]}")"; then
         continue
     fi
     echo "Pruning ${v}"
-    awk '{print $2}' "${work}/SHA256SUMS.version.${v}" | sed 's/^\*//' | sort -u |
+    awk '{sub(/^\*/, "", $2); if ($2 !~ /\.plain$/) print $2}' "${work}/SHA256SUMS.version.${v}" | sort -u |
         comm -23 - "${work}/live" |
         while read -r f; do
             s3 rm --only-show-errors "${dest}${f}"
