@@ -35,7 +35,17 @@ def fetch(url):
 def wanted(pkg):
     """npm only installs packages whose os/cpu/libc match; mirror that for linux x64 glibc."""
     for key, value in (("os", "linux"), ("cpu", "x64"), ("libc", "glibc")):
-        if key in pkg and value not in pkg[key]:
+        values = pkg.get(key)
+        if not values:
+            continue
+        if isinstance(values, str):
+            values = [values]
+        if values == ["any"]:
+            continue
+        if f"!{value}" in values:
+            return False
+        positive = [v for v in values if not v.startswith("!")]
+        if positive and value not in positive:
             return False
     return True
 
