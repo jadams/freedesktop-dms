@@ -2,7 +2,6 @@
 """Run bst and print one line per element instead of its whole output.
 
     bst-progress.py COMMAND...   run COMMAND (bst ...), print what happens
-    bst-progress.py --now        what is building right now, and for how long
 
 bst's own output (every pull attempt, every sub-step) goes to
 $RUNNER_TEMP/bst-output.log, which build.yml uploads with the run. What is
@@ -29,27 +28,12 @@ from collections import deque
 
 TEMP = os.environ.get("RUNNER_TEMP", "/tmp")
 OUTPUT = os.path.join(TEMP, "bst-output.log")
-# elements building now: "<start time> <element>" per line
-NOW = os.path.join(TEMP, "bst-building")
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 LINE = re.compile(
     r"^\[[^\]]*\]\[(?P<elapsed>[^\]]*)\]\[[^\]]*\]"
     r"\[\s*(?P<task>[\w-]+):(?P<element>[^\]]+?)\s*\] (?P<action>[A-Z]+)\s+(?P<message>.*)$"
 )
-
-
-def now():
-    if not os.path.exists(NOW):
-        return
-    t = time.time()
-    building = []
-    with open(NOW) as f:
-        for line in f:
-            start, element = line.split(maxsplit=1)
-            building.append(f"{element.strip()} ({int((t - float(start)) // 60)} min)")
-    if building:
-        print("building now: " + ", ".join(building))
 
 
 # memory, swap and free disk, as "== 01:35 mem used 9000M avail 6000M swap 0M | / 20G /mnt 50G"
@@ -59,18 +43,16 @@ echo "== $(date -u +%H:%M) $(free -m | awk '/Mem/{print "mem used "$3"M avail "$
 '''
 
 
-def heartbeat(stop):
-    while not stop.wait(300):
+def heartbeat(stop, building, lock, interval=300):
+    while not stop.wait(interval):
         subprocess.run(["bash", "-c", RESOURCES])
-        now()
+        t = time.monotonic()
+        with lock:
+            items = list(building.items())
+        if items:
+            current = [f"{el} ({int((t - start) // 60)} min)" for el, start in items]
+            print("building now: " + ", ".join(current))
         sys.stdout.flush()
-
-
-def write_now(building):
-    with open(NOW + ".tmp", "w") as f:
-        for element, start in building.items():
-            f.write(f"{start} {element}\n")
-    os.replace(NOW + ".tmp", NOW)
 
 
 def summary(built, failed):
@@ -88,12 +70,13 @@ def summary(built, failed):
 
 def run(cmd):
     building = {}
+    lock = threading.Lock()
     built, failed, downloaded = [], [], 0
     last = deque(maxlen=80)
     in_failure = False
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     stop = threading.Event()
-    threading.Thread(target=heartbeat, args=(stop,), daemon=True).start()
+    threading.Thread(target=heartbeat, args=(stop, building, lock), daemon=True).start()
     with open(OUTPUT, "a", encoding="utf-8", errors="replace") as out:
         for raw in proc.stdout:
             line = ANSI.sub("", raw.decode("utf-8", "replace")).rstrip("\n")
@@ -111,12 +94,12 @@ def run(cmd):
             whole_task = message.endswith(".log")
             if task == "build" and whole_task:
                 if action == "START":
-                    building[element] = time.time()
-                    write_now(building)
+                    with lock:
+                        building[element] = time.monotonic()
                     print(f"building {element}", flush=True)
                 elif action == "SUCCESS":
-                    building.pop(element, None)
-                    write_now(building)
+                    with lock:
+                        building.pop(element, None)
                     built.append((element, m["elapsed"]))
                     print(f"built    {element} in {m['elapsed']}", flush=True)
             elif task == "pull" and whole_task and action == "SUCCESS":
@@ -124,15 +107,13 @@ def run(cmd):
                 print(f"cached   {element} (downloaded)", flush=True)
             if action == "FAILURE":
                 if task == "build" and element not in failed:
-                    building.pop(element, None)
-                    write_now(building)
+                    with lock:
+                        building.pop(element, None)
                     failed.append(element)
                 print(f"FAILED   {element}: {message}" if task != "main" else f"FAILED   {message}", flush=True)
                 in_failure = True
     status = proc.wait()
     stop.set()
-    if os.path.exists(NOW):
-        os.remove(NOW)
     print(f"{len(built)} built, {downloaded} downloaded, {len(failed)} failed")
     summary(built, failed)
     if status != 0:
@@ -143,9 +124,6 @@ def run(cmd):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--now"]:
-        now()
-    elif len(sys.argv) > 1:
+    if len(sys.argv) > 1:
         sys.exit(run(sys.argv[1:]))
-    else:
-        sys.exit(__doc__)
+    sys.exit(__doc__)
