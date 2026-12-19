@@ -21,12 +21,12 @@ partition UUIDs (usrhash relies on them) and rebrand the installer.
  .../live/proto-installer/gresources.xml       |   1 +
  .../live/proto-installer/install-or-live.ui   |   6 +-
  .../live/proto-installer/installer-window.ui  |   2 +-
- .../gnomeos/live/proto-installer/installer.py | 163 ++++++++-
+ .../gnomeos/live/proto-installer/installer.py | 170 +++++++++-
  .../org.gnome.Installer-autostart.desktop.in  |   4 +-
  .../org.gnome.Installer.desktop.in            |   7 +-
  .../org.gnome.Installer1.policy               |   6 +-
  .../org.gnome.Installer1.rules                |   4 +-
- 11 files changed, 569 insertions(+), 42 deletions(-)
+ 11 files changed, 575 insertions(+), 43 deletions(-)
  create mode 100644 files/gnomeos/live/proto-installer/account-page.ui
 
 diff --git a/files/gnomeos/live/proto-installer/account-page.ui b/files/gnomeos/live/proto-installer/account-page.ui
@@ -644,7 +644,7 @@ index 6437c1372..6a34a632a 100644
              </property>
            </object>
 diff --git a/files/gnomeos/live/proto-installer/installer.py b/files/gnomeos/live/proto-installer/installer.py
-index 3b9b76d4f..29a4f5989 100644
+index 3b9b76d4f..ead7c81a3 100644
 --- a/files/gnomeos/live/proto-installer/installer.py
 +++ b/files/gnomeos/live/proto-installer/installer.py
 @@ -9,7 +9,11 @@ import dbus.mainloop.glib
@@ -847,14 +847,20 @@ index 3b9b76d4f..29a4f5989 100644
          self._status_content.StatusPage.set_description(_("Installation finished."))
  
      def _on_error(self, message):
-@@ -319,9 +463,18 @@ class InstallerApp(Adw.Application):
+@@ -319,9 +463,23 @@ class InstallerApp(Adw.Application):
          self.win.add_css_class("devel")
          def on_try():
              self.quit()
 -        def on_install():
+-            self.win.Header.pack_end(self._install_button)
 +        def show_disks():
-             self.win.Header.pack_end(self._install_button)
++            if self._install_button.get_parent() is None:
++                self.win.Header.pack_end(self._install_button)
              self.win.NavigationView.push(disk_selector)
++        def on_popped(_view, page):
++            if page is disk_selector and self._install_button.get_parent() is not None:
++                self.win.Header.remove(self._install_button)
++        self.win.NavigationView.connect("popped", on_popped)
 +        def on_account(account):
 +            self.account = account
 +            show_disks()
