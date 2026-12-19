@@ -1,36 +1,40 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 22:48:15 -0500
-Subject: [PATCH 1/2] niri: allow software rendering in VMs
+Subject: [PATCH 1/3] niri: allow software rendering in VMs
 
 niri may use a software renderer when NIRI_ALLOW_SOFTWARE_RENDERING is
 set, which freedesktop-dms sets only in VMs (QEMU's plain virtio-vga
 and LXD have no 3D), so its boot test in CI reaches the desktop.
+
+Our niri patches live in patches/niri-fdms, applied as one queue after
+zirconium's own patches/niri ones (applied one by one with kind: patch),
+so neither applies the other's twice.
 ---
  elements/desktop/niri.bst                     |  3 ++
  .../allow-software-rendering-in-vms.patch     | 43 +++++++++++++++++++
  2 files changed, 46 insertions(+)
- create mode 100644 patches/niri/allow-software-rendering-in-vms.patch
+ create mode 100644 patches/niri-fdms/allow-software-rendering-in-vms.patch
 
 diff --git a/elements/desktop/niri.bst b/elements/desktop/niri.bst
-index 8ae0bec..2927c38 100644
+index 71f4f33..8083ede 100644
 --- a/elements/desktop/niri.bst
 +++ b/elements/desktop/niri.bst
-@@ -1929,6 +1929,9 @@ sources:
+@@ -1940,6 +1940,9 @@ sources:
      name: zvariant_utils
      version: 3.3.0
      sha: f75c23a64ef8f40f13a6989991e643554d9bef1d682a281160cf0c1bc389c5e9
 +- kind: patch_queue
-+  path: patches/niri
++  path: patches/niri-fdms
 +
  build-depends:
  - freedesktop-sdk.bst:public-stacks/buildsystem-rust.bst
  - freedesktop-sdk.bst:components/pkg-config.bst
-diff --git a/patches/niri/allow-software-rendering-in-vms.patch b/patches/niri/allow-software-rendering-in-vms.patch
+diff --git a/patches/niri-fdms/allow-software-rendering-in-vms.patch b/patches/niri-fdms/allow-software-rendering-in-vms.patch
 new file mode 100644
 index 0000000..c8b6d3c
 --- /dev/null
-+++ b/patches/niri/allow-software-rendering-in-vms.patch
++++ b/patches/niri-fdms/allow-software-rendering-in-vms.patch
 @@ -0,0 +1,43 @@
 +diff --git a/src/backend/tty.rs b/src/backend/tty.rs
 +index 5368c7e..371378f 100644
@@ -75,6 +79,3 @@ index 0000000..c8b6d3c
 +             self.gpu_manager
 +                 .as_mut()
 +                 .add_node(render_node, gbm.clone())
--- 
-2.56.1
-
