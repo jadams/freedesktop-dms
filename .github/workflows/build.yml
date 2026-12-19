@@ -82,6 +82,7 @@ jobs:
       contents: write  # merge update branches into main
       pull-requests: write  # ... through their pull requests
       actions: write   # ... and start the build of main that publishes them
+      issues: write    # report a failed build of main or an update branch
     steps:
       - name: Free disk space (GitHub-hosted runners)
         if: runner.environment == 'github-hosted'
@@ -467,3 +468,32 @@ jobs:
           fi
           # BuildStream's staged copy of the junctions, keys included
           rm -rf .bst/staged-junctions update-images iso
+
+      - name: Report the failure
+        # Update branches are built by workflow_dispatch, which GitHub does
+        # not show as a check on their pull request, so a failure there (or
+        # in the build of main a merge started) would go unseen. One open
+        # issue per branch; later failures comment on it.
+        if: failure() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/update/'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Build of ${GITHUB_REF_NAME} failed"
+          {
+            echo "[Run ${GITHUB_RUN_ID}](${RUN_URL}) of \`${GITHUB_REF_NAME}\` at ${GITHUB_SHA::9} failed."
+            pr=$(gh pr list --head "${GITHUB_REF_NAME}" --state open --json number --jq '.[0].number // empty')
+            [ -z "${pr}" ] || echo "Pull request: #${pr}"
+            failures=$(cat "${RUNNER_TEMP}/bst-output.log" "${RUNNER_TEMP}/bst-messages.txt" 2>/dev/null |
+              sed 's/\x1b\[[0-9;]*m//g; s/^[[:space:]]*//' | grep -E '\] FAILURE ' | sort -u | head -n 20 || true)
+            if [ -n "${failures}" ]; then
+              echo; echo '```'; echo "${failures}"; echo '```'
+            fi
+          } > "${RUNNER_TEMP}/issue.md"
+          cat "${RUNNER_TEMP}/issue.md"
+          issue=$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')
+          if [ -n "${issue}" ]; then
+            gh issue comment "${issue}" --body-file "${RUNNER_TEMP}/issue.md"
+          else
+            gh issue create --title "${title}" --body-file "${RUNNER_TEMP}/issue.md"
+          fi
