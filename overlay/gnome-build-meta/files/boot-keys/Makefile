@@ -102,11 +102,14 @@ $(foreach KEY,PK PK_MIC KEK KEK_MIC DB,$(KEY).key):
 	key_name=SECURE_BOOT_$${name}_KEY;		\
 	cat "snakeoil/$${key_name}" >"$(basename $@).key"
 
-VENDOR.crt VENDOR.key:
+VENDOR.crt VENDOR.key &:
 	openssl req -new -x509 -newkey rsa:2048 -subj "/CN=$(KEY_ID) $(basename $(notdir $@)) key/" -keyout "$(basename $@).key" -out "$(basename $@).crt" -days 3650 -nodes -sha256
 
-SYSEXT.crt SYSEXT.key MODULES.crt MODULES.key:
-	cp VENDOR$(suffix $@) $@
+SYSEXT.crt MODULES.crt: VENDOR.crt
+	cp $< $@
+
+SYSEXT.key MODULES.key: VENDOR.key
+	cp $< $@
 
 # No need for keys since they will be picked up from MOK
 KERNEL_KEYRING_FILE=
@@ -117,13 +120,16 @@ VENDOR.der: VENDOR.crt
 	openssl x509 -inform pem -outform der -in $< -out $@
 else
 # Verified by UEFI firmware (PK, KEK, DB) or by shim (VENDOR): RSA only.
-$(foreach KEY,PK PK_MIC KEK KEK_MIC DB VENDOR,$(KEY).crt $(KEY).key):
-	openssl req -new -x509 -newkey $(FIRMWARE_KEY_ALGO) -subj "/CN=$(KEY_ID) $(basename $(notdir $@)) key/" -keyout "$(basename $@).key" -out "$(basename $@).crt" -days 3650 -nodes -sha256
+KEY_REQ_ARGS = -newkey $(FIRMWARE_KEY_ALGO) -sha256
 
 # Verified by the kernel (module signatures, dm-verity root hash signatures
 # of sysexts), which has CONFIG_CRYPTO_ECDSA=y.
-MODULES.crt MODULES.key SYSEXT.crt SYSEXT.key:
-	openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -subj "/CN=$(KEY_ID) $(basename $(notdir $@)) key/" -keyout "$(basename $@).key" -out "$(basename $@).crt" -days 3650 -nodes -sha384
+MODULES.crt MODULES.key SYSEXT.crt SYSEXT.key: KEY_REQ_ARGS = -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -sha384
+
+# Pattern rule with two targets: make treats each stem's .crt/.key pair as a
+# grouped target so parallel `make -j` runs openssl once per keypair.
+%.crt %.key:
+	openssl req -new -x509 $(KEY_REQ_ARGS) -subj "/CN=$(KEY_ID) $* key/" -keyout "$*.key" -out "$*.crt" -days 3650 -nodes
 endif
 
 private-key:
@@ -168,13 +174,11 @@ export-snakeoil: generate-keys
 	@gpg --homedir=private-key --export-secret-key --armor >snakeoil/SECURE_BOOT_DISTRIBUTION_KEY
 
 clean:
-	rm -f {PK,PK_MIC,KEK,KEK_MIC,DB,VENDOR,MODULES,SYSEXT}.{crt,key}
+	rm -f $(ALL_KEYS) $(ALL_CERTS) $(KERNEL_KEYS)
 	rm -rf private-key
 	rm -f import-pubring.pgp
-	rm -f extra-{db,kek}/*.{owner,crt}
-	rm -f legacy-tpm2-pcr-{private,public}.pem
-	rm -f legacy-fstab-tpm2-pcr-{private,public}.pem
-	rm -f system-tpm2-pcr-{private,public}.pem
+	rm -f extra-db/*.owner extra-db/*.crt extra-kek/*.owner extra-kek/*.crt
+	rm -f gnomeos-certificate.pem VENDOR.der tpm2-pcr-*.pem fstab-tpm2-pcr-*.pem
 	rm -f modules/linux-module-cert.crt
 
 .PHONY: generate-keys show-keys-for-ci clean
