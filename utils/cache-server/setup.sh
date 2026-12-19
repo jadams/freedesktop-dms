@@ -58,7 +58,9 @@ printf '{ casGiB: %d }\n' "${size}" > "${site}"
 
 # PKI (P-384). The server certificate covers the names clients use: localhost
 # for the CI runner on this machine and for SSH tunnels, plus this host's
-# name and addresses.
+# name and addresses. Create private keys 0600 from the start; only the public
+# certificates are opened to 0644 for the unprivileged containers below.
+umask 077
 cd "$B/pki"
 key() { openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -subj "/CN=$2" -keyout "$1.key" -out "$1.csr" 2>/dev/null; }
 sign() { openssl x509 -req -in "$1.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -sha384 -extfile "$2" -out "$1.crt" 2>/dev/null; rm -f "$1.csr"; }
@@ -103,6 +105,7 @@ for c in ci local; do
     fi
 done
 chmod 600 ./*.key
+chmod 644 ./*.crt
 
 # The containers run as an unprivileged host UID and GID (UIDMap= in the
 # quadlets, next to the sysupdate server's). It owns the chunk store and may
@@ -122,8 +125,7 @@ systemctl restart bb-storage bb-remote-asset
 sleep 3
 systemctl is-active bb-storage bb-remote-asset
 
-# The CI client's key goes to a root-only file, not the terminal
-umask 077
+# The CI client's key goes to a root-only file (umask is 077), not the terminal
 tar -C "$B/pki" -cJf - ca.crt client-ci.crt client-ci.key | base64 -w0 > "$B/pki/FDMS_CACHE_CLIENT.b64"
 cat <<EOF
 
