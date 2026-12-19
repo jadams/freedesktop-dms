@@ -99,17 +99,15 @@ def credential(name, text):
 def write_png(ppm, png):
     """QEMU's screendump writes PPM (P6); convert it without extra tools."""
     data = ppm.read_bytes()
-    fields, pos = [], 0
-    while len(fields) < 4:  # magic, width, height, maxval
-        while data[pos:pos + 1].isspace():
-            pos += 1
-        end = pos
-        while not data[end:end + 1].isspace():
-            end += 1
-        fields.append(data[pos:end])
-        pos = end
-    width, height = int(fields[1]), int(fields[2])
-    pixels = data[pos + 1:]
+    m = re.match(rb"\s*(P6)\s+(\d+)\s+(\d+)\s+(\d+)\s", data)
+    if not m:
+        raise ValueError("invalid or truncated PPM header")
+    width, height, maxval = int(m.group(2)), int(m.group(3)), int(m.group(4))
+    if width <= 0 or height <= 0 or maxval != 255:
+        raise ValueError(f"unsupported PPM header: {width}x{height} maxval={maxval}")
+    pixels = data[m.end():]
+    if len(pixels) < width * height * 3:
+        raise ValueError(f"truncated PPM pixel data: got {len(pixels)} of {width * height * 3} bytes")
     raw = b"".join(b"\0" + pixels[y * width * 3:(y + 1) * width * 3] for y in range(height))
 
     def chunk(kind, body):
@@ -119,16 +117,17 @@ def write_png(ppm, png):
                     + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
 
 
-def qmp(path, *commands):
+def qmp(path, *commands, timeout=10):
     with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(timeout)
         s.connect(str(path))
-        f = s.makefile("rw")
-        f.readline()  # greeting
-        for cmd in ({"execute": "qmp_capabilities"}, *commands):
-            f.write(json.dumps(cmd) + "\n")
-            f.flush()
-            while "return" not in (reply := json.loads(f.readline())) and "error" not in reply:
-                pass
+        with s.makefile("rw") as f:
+            f.readline()  # greeting
+            for cmd in ({"execute": "qmp_capabilities"}, *commands):
+                f.write(json.dumps(cmd) + "\n")
+                f.flush()
+                while "return" not in (reply := json.loads(f.readline())) and "error" not in reply:
+                    pass
 
 
 def main():
@@ -180,55 +179,66 @@ def main():
                     f.truncate(64 << 30)
             extra += ["-drive", f"file={disk},format=raw,if=virtio,cache=unsafe"]
         swtpm = None
-        if args.tpm:
-            state = out / "tpm"
-            state.mkdir(exist_ok=True)
-            sock = tmp / "swtpm.sock"
-            swtpm = subprocess.Popen(["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={state}",
-                                      "--ctrl", f"type=unixio,path={sock}"])
-            for _ in range(50):
-                if sock.exists():
-                    break
-                time.sleep(0.1)
-            extra += ["-chardev", f"socket,id=chrtpm,path={sock}",
-                      "-tpmdev", "emulator,id=tpm0,chardev=chrtpm", "-device", "tpm-crb,tpmdev=tpm0"]
-        cmd = [
-            "qemu-system-x86_64", "-enable-kvm", "-machine", "q35,smm=on" if args.secure_firmware else "q35",
-            *(["-global", "driver=cfi.pflash01,property=secure,value=on"] if args.secure_firmware else []),
-            "-cpu", "host",
-            "-m", args.memory, "-smp", "4", "-no-reboot",
-            "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
-            "-drive", f"if=pflash,format=raw,file={vars_}",
-            *extra,
-            "-device", "virtio-vga", "-display", "none",
-            "-serial", f"file:{serial}",
-            "-device", "virtio-serial-pci",
-            "-chardev", f"file,id=report,path={report_log}",
-            "-device", "virtserialport,chardev=report,name=fdms.report",
-            "-qmp", f"unix:{qmp_sock},server=on,wait=off",
-            "-nic", "user,model=virtio-net-pci",
-            *credential("systemd.extra-unit.fdms-boot-test.service", UNIT),
-            *credential("systemd.unit-dropin.multi-user.target", "[Unit]\nWants=fdms-boot-test.service\n"),
-            *credential("fdms-boot-test.sh", script),
-            *[arg for c in args.credential for arg in credential(*c.split("=", 1))],
-        ]
-        start = time.monotonic()
-        vm = subprocess.Popen(cmd)
+        vm = None
         try:
-            vm.wait(timeout=args.timeout + 120)
-        except subprocess.TimeoutExpired:
-            print(f"No report after {args.timeout + 120} s; taking a screenshot", file=sys.stderr)
+            if args.tpm:
+                state = out / "tpm"
+                state.mkdir(exist_ok=True)
+                sock = tmp / "swtpm.sock"
+                swtpm = subprocess.Popen(["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={state}",
+                                          "--ctrl", f"type=unixio,path={sock}"])
+                for _ in range(50):
+                    if sock.exists():
+                        break
+                    time.sleep(0.1)
+                extra += ["-chardev", f"socket,id=chrtpm,path={sock}",
+                          "-tpmdev", "emulator,id=tpm0,chardev=chrtpm", "-device", "tpm-crb,tpmdev=tpm0"]
+            cmd = [
+                "qemu-system-x86_64", "-enable-kvm", "-machine", "q35,smm=on" if args.secure_firmware else "q35",
+                *(["-global", "driver=cfi.pflash01,property=secure,value=on"] if args.secure_firmware else []),
+                "-cpu", "host",
+                "-m", args.memory, "-smp", "4", "-no-reboot",
+                "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
+                "-drive", f"if=pflash,format=raw,file={vars_}",
+                *extra,
+                "-device", "virtio-vga", "-display", "none",
+                "-serial", f"file:{serial}",
+                "-device", "virtio-serial-pci",
+                "-chardev", f"file,id=report,path={report_log}",
+                "-device", "virtserialport,chardev=report,name=fdms.report",
+                "-qmp", f"unix:{qmp_sock},server=on,wait=off",
+                "-nic", "user,model=virtio-net-pci",
+                *credential("systemd.extra-unit.fdms-boot-test.service", UNIT),
+                *credential("systemd.unit-dropin.multi-user.target", "[Unit]\nWants=fdms-boot-test.service\n"),
+                *credential("fdms-boot-test.sh", script),
+                *[arg for c in args.credential for arg in credential(*c.split("=", 1))],
+            ]
+            start = time.monotonic()
+            vm = subprocess.Popen(cmd)
             try:
-                qmp(qmp_sock, {"execute": "screendump", "arguments": {"filename": str(tmp / "screen.ppm")}})
-                write_png(tmp / "screen.ppm", out / "screen.png")
-            except (OSError, ValueError) as e:
-                print(f"Screenshot failed: {e}", file=sys.stderr)
-            vm.kill()
-            vm.wait()
-        if swtpm:
-            swtpm.terminate()
-            swtpm.wait()
-        elapsed = int(time.monotonic() - start)
+                vm.wait(timeout=args.timeout + 120)
+            except subprocess.TimeoutExpired:
+                print(f"No report after {args.timeout + 120} s; taking a screenshot", file=sys.stderr)
+                try:
+                    qmp(qmp_sock, {"execute": "screendump", "arguments": {"filename": str(tmp / "screen.ppm")}})
+                    write_png(tmp / "screen.ppm", out / "screen.png")
+                except (OSError, ValueError) as e:
+                    print(f"Screenshot failed: {e}", file=sys.stderr)
+                vm.kill()
+                vm.wait()
+            elapsed = int(time.monotonic() - start)
+        finally:
+            if vm and vm.poll() is None:
+                vm.kill()
+                vm.wait()
+            if swtpm:
+                if swtpm.poll() is None:
+                    swtpm.terminate()
+                try:
+                    swtpm.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    swtpm.kill()
+                    swtpm.wait()
 
     report = report_log.read_text(errors="replace") if report_log.exists() else ""
     print(report or "(the test unit never ran: no report; see serial.log)")
