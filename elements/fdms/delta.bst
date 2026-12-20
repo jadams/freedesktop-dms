@@ -99,6 +99,9 @@ config:
   # then misreads as the version "go"
   - sed -i 's|^\(## explicit; go [0-9.]*\) //.*|\1|' vendor/modules.txt
   - go build -trimpath -o . ./cmd/fdms-update ./cmd/fdms-updated
+  # the delta download's tests (internal/update): a change that breaks them
+  # would otherwise only show as clients falling back to full downloads
+  - go test ./...
   install-commands:
   - |
     install -Dm0755 fdms-update -t "%{install-root}%{bindir}"
