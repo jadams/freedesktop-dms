@@ -49,12 +49,29 @@ const introspection = `
 type service struct {
 	conn *dbus.Conn
 
+	// hooks replaced in unit tests; nil uses the system bus / update.Run
+	authFn     func(dbus.Sender) *dbus.Error
+	hasOwnerFn func(string) (bool, error)
+	runFn      func(context.Context) error
+	emitFn     func(string, ...any) error
+
 	mu      sync.Mutex
 	cancel  context.CancelFunc // set while an update runs
 	done    chan struct{}
 	clients map[string]bool // unique bus names following the update
-	pending int             // calls being authorized (a password prompt can take long)
+	joining map[string]bool // callers past auth, checking bus ownership
+	pending int             // calls being authorized or checked (a password prompt can take long)
 	idle    *time.Timer
+}
+
+func newService(conn *dbus.Conn) *service {
+	s := &service{
+		conn:    conn,
+		clients: map[string]bool{},
+		joining: map[string]bool{},
+	}
+	s.idle = time.AfterFunc(idleExit, s.exitIfIdle)
+	return s
 }
 
 func main() {
@@ -63,8 +80,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	s := &service{conn: conn, clients: map[string]bool{}}
-	s.idle = time.AfterFunc(idleExit, s.exitIfIdle)
+	s := newService(conn)
 
 	if err := conn.Export(s, objPath, iface); err != nil {
 		log.Fatal(err)
@@ -108,9 +124,33 @@ func (s *service) Update(sender dbus.Sender) *dbus.Error {
 	if err := s.authorizeCall(sender); err != nil {
 		return err
 	}
+	name := string(sender)
+	// Record the caller in joining before checking NameHasOwner: if the
+	// client disconnected during authorizeCall, hasOwner returns false; if it
+	// disconnects after hasOwner, watchClients clears joining[name].
+	s.mu.Lock()
+	s.pending++
+	s.idle.Stop()
+	s.joining[name] = true
+	s.mu.Unlock()
+
+	alive, err := s.hasOwner(name)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.clients[string(sender)] = true
+	s.pending--
+	stillJoined := s.joining[name]
+	delete(s.joining, name)
+	if err != nil || !alive || !stillJoined {
+		if s.pending == 0 && s.cancel == nil {
+			s.idle.Reset(idleExit)
+		}
+		if err != nil {
+			return dbus.MakeFailedError(err)
+		}
+		return dbus.NewError(busName+".ClientGone", []any{"caller disconnected before the update started"})
+	}
+	s.clients[name] = true
 	if s.cancel != nil {
 		return nil
 	}
@@ -119,6 +159,23 @@ func (s *service) Update(sender dbus.Sender) *dbus.Error {
 	s.idle.Stop()
 	go s.run(ctx, s.done)
 	return nil
+}
+
+func (s *service) hasOwner(name string) (bool, error) {
+	if s.hasOwnerFn != nil {
+		return s.hasOwnerFn(name)
+	}
+	var owned bool
+	err := s.conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, name).Store(&owned)
+	return owned, err
+}
+
+func (s *service) emit(signal string, values ...any) {
+	if s.emitFn != nil {
+		_ = s.emitFn(signal, values...)
+		return
+	}
+	_ = s.conn.Emit(objPath, signal, values...)
 }
 
 // Cancel cancels the running update.
@@ -137,9 +194,13 @@ func (s *service) Cancel(sender dbus.Sender) *dbus.Error {
 func (s *service) run(ctx context.Context, done chan struct{}) {
 	update.SetOutput(func(line string) {
 		fmt.Println(line) // the journal
-		_ = s.conn.Emit(objPath, iface+".Line", line)
+		s.emit(iface+".Line", line)
 	})
-	err := update.Run(ctx)
+	runFn := s.runFn
+	if runFn == nil {
+		runFn = update.Run
+	}
+	err := runFn(ctx)
 	message := ""
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -155,7 +216,7 @@ func (s *service) run(ctx context.Context, done chan struct{}) {
 	// reaches every client before that call's reply: fdms-update ignores
 	// what came before its reply, and nobody takes it for the new run's.
 	s.mu.Lock()
-	_ = s.conn.Emit(objPath, iface+".Finished", err == nil, message)
+	s.emit(iface+".Finished", err == nil, message)
 	s.cancel, s.done = nil, nil
 	s.clients = map[string]bool{}
 	s.idle.Reset(idleExit)
@@ -174,6 +235,7 @@ func (s *service) watchClients(signals chan *dbus.Signal) {
 			continue
 		}
 		s.mu.Lock()
+		delete(s.joining, name)
 		if s.clients[name] {
 			delete(s.clients, name)
 			if len(s.clients) == 0 && s.cancel != nil {
@@ -214,6 +276,9 @@ func (s *service) authorizeCall(sender dbus.Sender) *dbus.Error {
 // authorize lets root through and asks polkit about everyone else, with
 // interactive authentication (a password prompt where an agent runs).
 func (s *service) authorize(sender dbus.Sender) *dbus.Error {
+	if s.authFn != nil {
+		return s.authFn(sender)
+	}
 	var uid uint32
 	if err := s.conn.BusObject().Call("org.freedesktop.DBus.GetConnectionUnixUser", 0, string(sender)).Store(&uid); err != nil {
 		return dbus.MakeFailedError(err)
