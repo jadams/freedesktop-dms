@@ -23,6 +23,15 @@ config:
     UNITDIR="%{indep-libdir}/systemd/system"
     UDEVDIR="%{indep-libdir}/udev/rules.d"
     SHAREDIR="%{datadir}"
+  - |
+    # speakersafetyd.service has [Install] WantedBy=multi-user.target, so
+    # systemd-preset enables it on non-Apple ARM64 VMs (e.g. QEMU) where it
+    # crash-loops without Apple Silicon audio hardware. Gate it to m1n1 boots.
+    install -d "%{install-root}%{indep-libdir}/systemd/system/speakersafetyd.service.d"
+    cat > "%{install-root}%{indep-libdir}/systemd/system/speakersafetyd.service.d/asahi-condition.conf" <<'EOF'
+    [Unit]
+    ConditionPathExists=/proc/device-tree/chosen/asahi,efi-system-partition
+    EOF
 
 sources:
 - kind: git_repo

@@ -54,7 +54,7 @@ class BootTestQemuCmdTest(unittest.TestCase):
         self.assertEqual(cmd[0], "qemu-system-aarch64")
         self.assertIn("tcg,thread=multi", cmd)
         self.assertIn("virt,gic-version=3", cmd)
-        self.assertIn("max", cmd)
+        self.assertIn("neoverse-n2,pauth=off", cmd)
         self.assertIn("virtio-gpu-pci", cmd)
         self.assertIn("virtio-net-pci,netdev=net0,romfile=", cmd)
         self.assertNotIn("virtio-vga", cmd)

@@ -165,7 +165,14 @@ def build_qemu_cmd(args, fw_code, vars_, extra, serial, report_log, qmp_sock, sc
         if use_kvm:
             accel_args = ["-enable-kvm", "-machine", "virt,gic-version=host", "-cpu", "host"]
         else:
-            accel_args = ["-accel", "tcg,thread=multi", "-machine", "virt,gic-version=3", "-cpu", "max"]
+            # neoverse-n2 supports 16 KiB pages (TGran16) with 48-bit VA,
+            # avoiding QEMU 8.2's -cpu max LPA2+16K prefetch abort in
+            # free_initmem(), and pauth=off avoids slow software QARMA under TCG.
+            accel_args = [
+                "-accel", "tcg,thread=multi",
+                "-machine", "virt,gic-version=3",
+                "-cpu", "neoverse-n2,pauth=off",
+            ]
         return [
             "qemu-system-aarch64",
             *accel_args,

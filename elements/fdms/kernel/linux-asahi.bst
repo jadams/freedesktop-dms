@@ -103,6 +103,10 @@ config:
   - |
     # Apply Asahi's 16K-page and Apple Silicon config fragment on top
     scripts/kconfig/merge_config.sh -m .config arch/arm64/configs/asahi.config
+    # fdsdk-config.sh sets CRYPTO_ECDSA=m, which causes lockdown=integrity to
+    # reject ecc.ko before the compiled-in ECDSA X.509 MODULES/SYSEXT keys
+    # load (breaking all signed .ko module loading). Keep both built-in.
+    scripts/config -e CRYPTO_ECDSA -e CRYPTO_ECC
     # signed-modules.bst expects plain .ko files before signing and zstd-compressing
     scripts/config -d MODULE_COMPRESS -d MODULE_COMPRESS_ALL
     # Keep DEFAULT_HOSTNAME unset so systemd applies os-release's hostname
@@ -122,6 +126,8 @@ config:
       fi
     done
     ! has MODULE_COMPRESS || { echo "MODULE_COMPRESS must be off" 1>&2; missing_configs=1; }
+    [ "$(scripts/config -s CRYPTO_ECDSA)" = y ] || { echo "CRYPTO_ECDSA must be built-in (=y)" 1>&2; missing_configs=1; }
+    [ "$(scripts/config -s CRYPTO_ECC)" = y ] || { echo "CRYPTO_ECC must be built-in (=y)" 1>&2; missing_configs=1; }
     [ "${missing_configs}" = 0 ]
 
     make -s kernelrelease
