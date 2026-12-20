@@ -1,5 +1,7 @@
 # freedesktop-dms: unit tests for session/installer helpers (fast, on PRs) and
 # a scheduled weekly end-to-end install + reboot test in QEMU with swtpm.
+# The install test takes the candidate ISO that the last build of main
+# uploaded (build.yml), and publishes it as the ISO only when it passes.
 name: tests
 
 on:
@@ -17,11 +19,11 @@ on:
       - 'tests/**'
       - '.github/workflows/tests.yml'
   schedule:
-    - cron: '17 7 * * 0' # Sundays: end-to-end install + reboot test on the published ISO
+    - cron: '17 7 * * 0' # Sundays: end-to-end install + reboot test, then publish the ISO
   workflow_dispatch:
     inputs:
       install_test:
-        description: Run the QEMU install-and-reboot test against the published ISO
+        description: Install the candidate ISO in QEMU, boot it, and (on main) publish it
         type: boolean
         default: true
 
@@ -41,7 +43,7 @@ jobs:
     runs-on: ${{ vars.FDMS_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     env:
-      ISO_URL: https://objectstorage.us-ashburn-1.oraclecloud.com/n/idukaimbkkoi/b/fdms/o/nightly/iso/freedesktop-dms-nightly-x86_64.iso
+      ISO_URL: https://objectstorage.us-ashburn-1.oraclecloud.com/n/idukaimbkkoi/b/fdms/o/nightly/iso-candidate/freedesktop-dms-nightly-x86_64.iso
     steps:
       - uses: actions/checkout@v7
 
@@ -55,12 +57,14 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Download and verify latest published ISO
+      - name: Download and verify the candidate ISO
         run: |
           mkdir -p "${RUNNER_TEMP}/install-test"
           cd "${RUNNER_TEMP}/install-test"
           curl -fsSL --retry 3 -O "${ISO_URL}"
           curl -fsSL --retry 3 -O "${ISO_URL}.sha256"
+          curl -fsSL --retry 3 -O "$(dirname "${ISO_URL}")/VERSION"
+          echo "Candidate: $(cat VERSION)"
           sha256sum -c freedesktop-dms-nightly-x86_64.iso.sha256
 
       - name: Install to virtual disk with software TPM
@@ -86,6 +90,28 @@ jobs:
             --timeout 600 \
             --out "${RUNNER_TEMP}/install-test/reboot-logs" \
             --check 'id testuser >/dev/null && systemctl is-active greetd.service >/dev/null'
+
+      - name: Publish the ISO
+        # Only the ISO that passed both steps above, and only from main
+        if: github.ref == 'refs/heads/main'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.OCI_S3_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_KEY }}
+          AWS_DEFAULT_REGION: ${{ vars.S3_REGION || 'us-ashburn-1' }}
+          # Oracle's S3 API does not implement the newer default checksums
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          S3_ENDPOINT: ${{ vars.ISO_S3_ENDPOINT || 'https://idukaimbkkoi.compat.objectstorage.us-ashburn-1.oraclecloud.com' }}
+          S3_BUCKET: ${{ vars.ISO_S3_BUCKET || 'fdms' }}
+        run: |
+          cd "${RUNNER_TEMP}/install-test"
+          aws configure set default.s3.addressing_style path
+          # The test booted the ISO read-only; check it is still what was downloaded
+          sha256sum -c freedesktop-dms-nightly-x86_64.iso.sha256
+          for f in freedesktop-dms-nightly-x86_64.iso freedesktop-dms-nightly-x86_64.iso.sha256 VERSION; do
+            aws --endpoint-url "${S3_ENDPOINT}" s3 cp --only-show-errors "${f}" "s3://${S3_BUCKET}/nightly/iso/${f}"
+          done
+          echo "Published $(cat VERSION)"
 
       - name: Upload install test logs
         if: always()
