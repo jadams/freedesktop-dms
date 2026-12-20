@@ -16,9 +16,10 @@
 kind: make
 
 sources:
-- kind: tar
-  url: github_files:AsahiLinux/linux/archive/refs/tags/asahi-7.3.9-1.tar.gz
-  ref: 57c48e16ec63017a3223c61c85ace2240ded335e48c9206d66430b4b33cc4d64
+- kind: git_repo
+  url: github:AsahiLinux/linux.git
+  track: asahi-7.*
+  ref: asahi-7.3.9-1-0-g8488d50bbc52ada419f972adb8625a20d0d096a5
 # freedesktop-sdk's files/linux/, at the commit of elements/freedesktop-sdk.bst
 - kind: remote
   url: gitlab:freedesktop-sdk/freedesktop-sdk/-/raw/c5c56bafc5ffd18a979e91622533d0b6bc1b9406/files/linux/config-utils.sh
