@@ -197,7 +197,11 @@ def main():
                 "qemu-system-x86_64", "-enable-kvm", "-machine", "q35,smm=on" if args.secure_firmware else "q35",
                 *(["-global", "driver=cfi.pflash01,property=secure,value=on"] if args.secure_firmware else []),
                 "-cpu", "host",
-                "-m", args.memory, "-smp", "4", "-no-reboot",
+                "-m", args.memory, "-smp", "4",
+                # An installed system's first boot resets once: shim's fallback
+                # (EFI/BOOT/BOOTX64.EFI) adds its boot entry and resets, as on
+                # real hardware. The live ISO must not reboot.
+                *([] if args.iso == "none" else ["-no-reboot"]),
                 "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
                 "-drive", f"if=pflash,format=raw,file={vars_}",
                 *extra,
