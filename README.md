@@ -50,10 +50,10 @@ them is in one of these places.
   desktop, `fdms/desktop.bst`) through a placeholder the junction overrides.
 - `patches/zirconium/`: patches to zirconium, applied to its junction like
   gnome-build-meta's. niri may use a software renderer in VMs (set by
-  `files/fdms/session/60-fdms-niri-vm.sh`), and links a static
-  libdisplay-info 0.3 while its libdisplay-info-sys needs 0.3 (zirconium
-  reverts freedesktop-sdk to 0.3 in its own freedesktop-sdk junction, which
-  ours replaces). DMS (zirconium's `dux-shell.bst`) gets a
+  `files/fdms/session/60-fdms-niri-vm.sh`), and stops sending frame
+  callbacks while monitors are off (a backport from niri main). Our niri
+  patches go in `patches/niri-fdms/` inside zirconium, apart from
+  zirconium's own `patches/niri/`. DMS (zirconium's `dux-shell.bst`) gets a
   systemd-sysupdate backend for its updater, so it shows OS updates and
   installs them with `fdms-update`. A zirconium update they no longer apply
   to fails to build, and waits for them to be rebased by hand.

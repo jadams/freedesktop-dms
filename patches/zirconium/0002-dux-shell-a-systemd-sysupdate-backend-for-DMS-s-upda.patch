@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 22:45:09 -0500
-Subject: [PATCH] dux-shell: a systemd-sysupdate backend for DMS's updater
+Subject: [PATCH 2/3] dux-shell: a systemd-sysupdate backend for DMS's updater
 
 DMS's update daemon has no backend for systemd-sysupdate, so on
 image-based systems that update with it (GNOME OS and its derivatives)
@@ -345,6 +345,3 @@ index 0000000..40795dc
 +-- 
 +2.56.1
 +
--- 
-2.56.1
-

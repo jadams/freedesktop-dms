@@ -12,7 +12,7 @@ sources:
 - kind: git_repo
   url: github:projectbluefin/dakota.git
   track: testing
-  ref: stable-20261215-12-gf7c4e1a1907537295d4f0dd0bb93c6b372a94734
+  ref: stable-20261215-26-g18671b77f5e53dc605678d90d31764963b5cbd63
 - kind: patch_queue
   path: patches/dakota
 
