@@ -10,6 +10,10 @@ OUTPUT is an ordinary .zst for full downloads, and fdms-update
 (files/fdms/update) can fetch just the frames of the chunks it lacks with
 HTTP range requests.
 
+Changing the output format? Regenerate files/fdms/update/internal/update/
+testdata/ with the commands in its TestSeekableFixture, which checks that
+fdms-update still reads it.
+
 Frames are compressed at level 19: per-chunk frames lose little against one
 frame for the whole image at that level, while the decompression speed does
 not depend on it.
