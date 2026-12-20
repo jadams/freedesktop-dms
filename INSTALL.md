@@ -18,7 +18,9 @@ You need:
 
 ## 1. Download the ISO
 
-The ISO is published at a fixed address and replaced by each ISO build:
+The ISO is published at a fixed address. It is replaced once a week, by
+the newest build that passed an automatic install test (it installs the ISO
+in a VM and boots the installed system):
 
 - <https://objectstorage.us-ashburn-1.oraclecloud.com/n/idukaimbkkoi/b/fdms/o/nightly/iso/freedesktop-dms-nightly-x86_64.iso>
 - its checksum: [`freedesktop-dms-nightly-x86_64.iso.sha256`](https://objectstorage.us-ashburn-1.oraclecloud.com/n/idukaimbkkoi/b/fdms/o/nightly/iso/freedesktop-dms-nightly-x86_64.iso.sha256)
