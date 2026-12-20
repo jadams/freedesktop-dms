@@ -31,6 +31,7 @@ config:
         freedesktop-sdk.bst:components/linux.bst: fdms/kernel/linux-cachyos.bst
     - arch == "aarch64":
         freedesktop-sdk.bst:components/linux.bst: fdms/kernel/linux-asahi.bst
+        freedesktop-sdk.bst:components/pipewire-daemon.bst: fdms/asahi/pipewire-daemon.bst
     # gnome-build-meta has its own iio-sensor-proxy; zirconium's iio-niri
     # depends on freedesktop-sdk's, and the image must have only one
     freedesktop-sdk.bst:components/iio-sensor-proxy.bst: gnome-build-meta.bst:gnomeos-deps/iio-sensor-proxy.bst

@@ -65,3 +65,9 @@ depends:
       (>):
       - zirconium.bst:gamerslop/scx-scheds.bst
       - zirconium.bst:gamerslop/scx-tools.bst
+# Apple Silicon audio DSP + speaker thermal/excursion protection stack
+# (asahi-audio + speakersafetyd + bankstown/triforce/lsp-plugins LV2).
+- arch == "aarch64":
+    depends:
+      (>):
+      - fdms/asahi/audio.bst
