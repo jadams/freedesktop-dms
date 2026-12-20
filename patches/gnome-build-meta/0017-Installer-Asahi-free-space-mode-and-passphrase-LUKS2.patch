@@ -1,0 +1,901 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 09:41:04 -0500
+Subject: [PATCH] Installer: Asahi free-space mode and passphrase LUKS2 FDE
+
+- Detect an Asahi-provisioned Apple Silicon disk via
+  /proc/device-tree/chosen/asahi,efi-system-partition and expose
+  AsahiEspDevice and HasTpm2 properties on org.gnome.Installer1.
+- Never offer or allow erasing an Asahi disk; use systemd-repart
+  --empty=allow without 10-esp.conf, verify dry-run JSON leaves all
+  existing partitions unchanged and creates all Linux partitions in free
+  space, and copy systemd-boot + UKI onto the existing Asahi ESP while
+  preserving m1n1/ and vendorfw/.
+- When no TPM 2.0 is present, offer passphrase LUKS2 FDE on AccountPage
+  (Encrypt=key-file with the ModHex recovery key, cryptsetup luksAddKey
+  for the user passphrase, and persistent 4K/no-workqueue/allow-discards
+  header flags).
+---
+ .../live/proto-installer/account-page.ui      |  23 ++
+ .../live/proto-installer/daemon/main.rs       | 367 +++++++++++++++---
+ .../gnomeos/live/proto-installer/installer.py | 115 +++++-
+ 3 files changed, 434 insertions(+), 71 deletions(-)
+
+diff --git a/files/gnomeos/live/proto-installer/account-page.ui b/files/gnomeos/live/proto-installer/account-page.ui
+index eedd649..df05968 100644
+--- a/files/gnomeos/live/proto-installer/account-page.ui
++++ b/files/gnomeos/live/proto-installer/account-page.ui
+@@ -64,6 +64,29 @@
+                     </child>
+                   </object>
+                 </child>
++                <child>
++                  <object class="AdwPreferencesGroup" id="DiskEncryptionGroup">
++                    <property name="title" translatable="yes">Disk encryption</property>
++                    <property name="visible">False</property>
++                    <child>
++                      <object class="AdwSwitchRow" id="EncryptDisk">
++                        <property name="title" translatable="yes">Encrypt disk</property>
++                        <property name="subtitle" translatable="yes">Ask for a passphrase at boot (no TPM 2.0 detected)</property>
++                        <property name="active">True</property>
++                      </object>
++                    </child>
++                    <child>
++                      <object class="AdwPasswordEntryRow" id="DiskPassphrase">
++                        <property name="title" translatable="yes">Disk passphrase</property>
++                      </object>
++                    </child>
++                    <child>
++                      <object class="AdwPasswordEntryRow" id="DiskPassphraseConfirm">
++                        <property name="title" translatable="yes">Confirm disk passphrase</property>
++                      </object>
++                    </child>
++                  </object>
++                </child>
+                 <child>
+                   <object class="GtkLabel" id="ErrorLabel">
+                     <property name="wrap">True</property>
+diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
+index b48f6d0..bac4e49 100644
+--- a/files/gnomeos/live/proto-installer/daemon/main.rs
++++ b/files/gnomeos/live/proto-installer/daemon/main.rs
+@@ -173,9 +173,9 @@ impl std::fmt::Display for InstallerError {
+     }
+ }
+ 
+-async fn do_install_handle_errors(obj_server: &zbus::ObjectServer, conn : &Connection, device: String, recovery_passphrase : String, oem_install : bool, account : Option<UserAccount>, has_tpm2 : bool, has_pcrlock : bool) -> zbus::Result<()> {
++async fn do_install_handle_errors(obj_server: &zbus::ObjectServer, conn : &Connection, device: String, recovery_passphrase : String, disk_passphrase : String, oem_install : bool, account : Option<UserAccount>, has_tpm2 : bool, has_pcrlock : bool, asahi_esp_uuid : Option<String>, asahi_esp_device : Option<String>) -> zbus::Result<()> {
+     debug!("installation started");
+-    match do_install(conn, device, recovery_passphrase, oem_install, account, has_tpm2, has_pcrlock).await {
++    match do_install(conn, device, recovery_passphrase, disk_passphrase, oem_install, account, has_tpm2, has_pcrlock, asahi_esp_uuid, asahi_esp_device).await {
+         Err(err) => {
+             warn!("installation failed: {err}");
+             obj_server.interface("/org/gnome/Installer").await?.installation_failed(err.to_string()).await?
+@@ -380,39 +380,177 @@ fn partition_uuid(device : &str) -> Option<String> {
+         .and_then(|e| e.file_name().into_string().ok())
+ }
+ 
+-async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool, nvidia : bool) -> Result<(), InstallerError> {
+-    let encrypt : String;
+-    let discard : String;
+-    let volume_name : String;
+-    if has_tpm2 {
+-        encrypt = "key-file+tpm2".to_string();
+-        // freedesktop-dms: on a block device systemd-repart gives LUKS the
+-        // disk's logical sector size, 512 bytes on most NVMe drives, so
+-        // dm-crypt would encrypt each 4K block in eight pieces. 4096 is
+-        // repart's own default for images and what cryptsetup picks for
+-        // 4K-native disks.
+-        discard = "Discard=yes\nFileSystemSectorSize=4096\n".to_string();
+-        volume_name = "VolumeName=root\n".to_string();
++// freedesktop-dms: Apple Silicon (Asahi) detection and free-space install helpers.
++const ASAHI_ESP_DT_PATH : &str = "/proc/device-tree/chosen/asahi,efi-system-partition";
+ 
++fn asahi_esp_partuuid() -> Option<String> {
++    let raw = std::fs::read_to_string(ASAHI_ESP_DT_PATH).ok()?;
++    let uuid = raw.trim_matches(|c: char| c == '\0' || c.is_ascii_whitespace()).to_ascii_lowercase();
++    (!uuid.is_empty()).then_some(uuid)
++}
++
++/// Parent whole-disk device name (e.g. "nvme0n1") for a partition PARTUUID.
++fn block_device_for_partuuid(uuid : &str) -> Option<String> {
++    let part = std::fs::canonicalize(format!("/dev/disk/by-partuuid/{uuid}")).ok()?;
++    let part_name = part.file_name()?.to_str()?;
++    let sys_part = std::fs::canonicalize(format!("/sys/class/block/{part_name}")).ok()?;
++    let parent = sys_part.parent()?;
++    if parent.join("dev").exists() {
++        parent.file_name()?.to_str().map(|s| s.to_string())
+     } else {
+-        encrypt = "off".to_string();
+-        discard = "".to_string();
+-        volume_name = "".to_string();
++        None
+     }
++}
+ 
+-    let extra_copy_files = esp_extra_copy_files(nvidia);
+-    let mut esp = std::fs::File::create(path.join("10-esp.conf"))?;
+-    esp.write_all(format!(
+-        "[Partition]\n\
+-         Type=esp\n\
+-         Format=vfat\n\
+-         CopyFiles=/usr/share/factory/efi:/\n\
+-         CopyFiles=/var/lib/gnomeos/installer-esp/EFI/Linux/gnomeos_%A.efi:/EFI/Linux/gnomeos_%A.efi\n\
+-         {extra_copy_files}\
+-         CopyFiles=/var/lib/gnomeos/install-credentials:/loader/credentials\n\
+-         SizeMinBytes=500M\n\
+-         SizeMaxBytes=1G\n"
+-    ).as_bytes())?;
++/// Verify that systemd-repart on an Asahi-provisioned disk leaves every
++/// existing partition (macOS APFS, RecoveryOS, stub, Asahi ESP) untouched and
++/// creates only the expected Linux partitions in unallocated free space.
++fn validate_asahi_dry_run(json : &str, oem_install : bool) -> Result<(), InstallerError> {
++    let entries : serde_json::Value = serde_json::from_str(json)?;
++    let array = entries.as_array()
++        .ok_or_else(|| GenericInstallError::new("systemd-repart dry-run output is not an array"))?;
++    let mut created = std::collections::HashSet::new();
++    for entry in array {
++        let obj = entry.as_object()
++            .ok_or_else(|| GenericInstallError::new("systemd-repart entry is not an object"))?;
++        let activity = obj.get("activity").and_then(|v| v.as_str()).unwrap_or("");
++        match activity {
++            "unchanged" => {}
++            "create" => {
++                let file = obj.get("file").and_then(|v| v.as_str()).unwrap_or("");
++                let name = std::path::Path::new(file).file_name()
++                    .and_then(|n| n.to_str())
++                    .unwrap_or("");
++                if name == "10-esp.conf" {
++                    return Err(GenericInstallError::new("Refusing to create a second ESP on an Asahi disk").into());
++                }
++                created.insert(name.to_string());
++            }
++            other => {
++                return Err(GenericInstallError::new(
++                    &format!("Refusing to modify existing partition on Asahi disk (activity={other})")
++                ).into());
++            }
++        }
++    }
++    let mut expected = vec![
++        "20-usr-verity-A.conf",
++        "21-usr-A.conf",
++        "30-usr-verity-B.conf",
++        "31-usr-B.conf",
++    ];
++    if !oem_install {
++        expected.push("50-root.conf");
++    }
++    for name in expected {
++        if !created.contains(name) {
++            return Err(GenericInstallError::new(
++                &format!("Asahi free-space install could not plan {name} (ensure enough unallocated space and no leftover Linux partitions)")
++            ).into());
++        }
++    }
++    Ok(())
++}
++
++fn copy_dir_recursive(src : &std::path::Path, dst : &std::path::Path) -> Result<(), std::io::Error> {
++    std::fs::create_dir_all(dst)?;
++    for entry in std::fs::read_dir(src)? {
++        let entry = entry?;
++        let src_path = entry.path();
++        let dst_path = dst.join(entry.file_name());
++        if entry.file_type()?.is_dir() {
++            copy_dir_recursive(&src_path, &dst_path)?;
++        } else {
++            std::fs::copy(&src_path, &dst_path)?;
++        }
++    }
++    Ok(())
++}
++
++/// Copy systemd-boot and the UKI into the existing Asahi ESP without formatting
++/// it or touching m1n1/ and vendorfw/.
++async fn install_asahi_esp(esp_uuid : &str) -> Result<(), InstallerError> {
++    let version = image_version()?;
++    let esp_dev = format!("/dev/disk/by-partuuid/{esp_uuid}");
++    let mount_dir = tempfile::tempdir()?;
++    let mount_path = mount_dir.path();
++
++    run_checked(
++        Command::new("mount").args(["-t", "vfat"]).arg(&esp_dev).arg(mount_path),
++        "mount asahi ESP",
++    ).await?;
++
++    let result : Result<(), InstallerError> = (|| {
++        let factory_efi = std::path::Path::new("/usr/share/factory/efi/EFI");
++        copy_dir_recursive(factory_efi, &mount_path.join("EFI"))?;
++
++        let uki_name = format!("gnomeos_{version}.efi");
++        let src_uki = std::path::Path::new("/var/lib/gnomeos/installer-esp/EFI/Linux").join(&uki_name);
++        let dst_linux = mount_path.join("EFI/Linux");
++        std::fs::create_dir_all(&dst_linux)?;
++        std::fs::copy(&src_uki, dst_linux.join(&uki_name))?;
++        Ok(())
++    })();
++
++    let _ = Command::new("sync").status().await;
++    let umount_status = Command::new("umount").arg(mount_path).status().await;
++    result?;
++    match umount_status {
++        Ok(s) if s.code() == Some(0) => Ok(()),
++        Ok(s) => Err(CommandError::new("umount asahi ESP", s).into()),
++        Err(e) => Err(e.into()),
++    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum RootEncrypt {
++    Off,
++    Tpm2,
++    Passphrase,
++}
++
++fn validate_disk_passphrase(passphrase : &str) -> Result<(), String> {
++    if passphrase.contains('\0') {
++        return Err("Invalid disk passphrase".to_string());
++    }
++    Ok(())
++}
++
++async fn write_repart_d(path : &std::path::Path, encrypt_mode : RootEncrypt, nvidia : bool, asahi_mode : bool) -> Result<(), InstallerError> {
++    let (encrypt, discard, volume_name) = match encrypt_mode {
++        RootEncrypt::Tpm2 => (
++            "key-file+tpm2",
++            // freedesktop-dms: on a block device systemd-repart gives LUKS the
++            // disk's logical sector size, 512 bytes on most NVMe drives, so
++            // dm-crypt would encrypt each 4K block in eight pieces. 4096 is
++            // repart's own default for images and what cryptsetup picks for
++            // 4K-native disks.
++            "Discard=yes\nFileSystemSectorSize=4096\n",
++            "VolumeName=root\n",
++        ),
++        RootEncrypt::Passphrase => (
++            "key-file",
++            "Discard=yes\nFileSystemSectorSize=4096\n",
++            "VolumeName=root\n",
++        ),
++        RootEncrypt::Off => ("off", "", ""),
++    };
++
++    if !asahi_mode {
++        let extra_copy_files = esp_extra_copy_files(nvidia);
++        let mut esp = std::fs::File::create(path.join("10-esp.conf"))?;
++        esp.write_all(format!(
++            "[Partition]\n\
++             Type=esp\n\
++             Format=vfat\n\
++             CopyFiles=/usr/share/factory/efi:/\n\
++             CopyFiles=/var/lib/gnomeos/installer-esp/EFI/Linux/gnomeos_%A.efi:/EFI/Linux/gnomeos_%A.efi\n\
++             {extra_copy_files}\
++             CopyFiles=/var/lib/gnomeos/install-credentials:/loader/credentials\n\
++             SizeMinBytes=500M\n\
++             SizeMaxBytes=1G\n"
++        ).as_bytes())?;
++    }
+     // freedesktop-dms: CopyBlocks=auto resolves the block device behind /usr,
+     // which fails once sysexts are merged (/usr is then an overlayfs). Copy
+     // from the live medium's partitions instead (see 90-gnomeos-iso.rules).
+@@ -543,28 +681,53 @@ async fn stop_zram(conn : &Connection) -> Result<(), InstallerError> {
+     }
+ }
+ 
+-async fn do_install(conn: &Connection, device: String, recovery_passphrase : String, oem_install : bool, account : Option<UserAccount>, has_tpm2 : bool, has_pcrlock : bool) -> Result<(), InstallerError> {
++async fn do_install(conn: &Connection, device: String, recovery_passphrase : String, disk_passphrase : String, oem_install : bool, account : Option<UserAccount>, has_tpm2 : bool, has_pcrlock : bool, asahi_esp_uuid : Option<String>, asahi_esp_device : Option<String>) -> Result<(), InstallerError> {
++    let asahi_mode = asahi_esp_device.as_deref() == Some(device.as_str());
++    let encrypt_mode = if oem_install {
++        RootEncrypt::Off
++    } else if has_tpm2 {
++        RootEncrypt::Tpm2
++    } else if !disk_passphrase.is_empty() {
++        RootEncrypt::Passphrase
++    } else {
++        RootEncrypt::Off
++    };
++
+     let repart_d = tempfile::tempdir()?;
+     let repart_d_path = repart_d.path().to_str().ok_or(GenericInstallError::new("bad path for repart.d"))?;
+ 
+     let nvidia = has_nvidia_gpu();
+-    write_repart_d(repart_d.path(), has_tpm2, nvidia).await?;
+-    debug!("generated repart.d configuration");
++    write_repart_d(repart_d.path(), encrypt_mode, nvidia, asahi_mode).await?;
++    debug!("generated repart.d configuration (asahi_mode={asahi_mode}, encrypt={encrypt_mode:?})");
++
++    let empty_flag = if asahi_mode { "--empty=allow" } else { "--empty=require" };
+ 
+     let mut dry_run = Command::new("systemd-repart");
+ 
+     dry_run.args([
+         "--dry-run=yes",
+-        "--empty=require",
++        empty_flag,
++        "--json=short",
+         "--offline=no",
+     ]);
+ 
+     dry_run.arg(format!("--definitions={repart_d_path}"));
++    if oem_install {
++        dry_run.arg("--defer-partitions=root");
++    }
+     dry_run.arg(format!("/dev/{device}"));
++    dry_run.stdout(std::process::Stdio::piped());
++
++    let dry_run_output = dry_run.spawn()?.wait_with_output().await?;
+ 
+-    let dry_run_status = dry_run.spawn()?.wait().await?;
++    dry_run_output.status.code().filter(|code| *code == 0)
++        .ok_or(CommandError::new("systemd-repart dry run", dry_run_output.status))?;
+ 
+-    dry_run_status.code().filter(|code| *code == 0).ok_or(CommandError::new("systemd-repart dry run", dry_run_status))?;
++    if asahi_mode {
++        let dry_json = String::from_utf8(dry_run_output.stdout)?;
++        validate_asahi_dry_run(&dry_json, oem_install)?;
++        debug!("validated Asahi free-space dry-run plan");
++    }
+ 
+     let logind = LogindProxy::new(&conn).await?;
+     let _inihibit_fd = logind.inhibit("shutdown:sleep",
+@@ -574,7 +737,7 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+     debug!("sleep inhibited");
+ 
+     std::fs::create_dir_all("/run/cryptsetup-keys.d")?;
+-    if has_tpm2 && !oem_install {
++    if encrypt_mode != RootEncrypt::Off {
+         let mut key_file = std::fs::OpenOptions::new()
+             .mode(0600)
+             .write(true)
+@@ -594,7 +757,18 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+ 
+     debug!("marked device for udev");
+ 
+-    if has_tpm2 && has_pcrlock && !oem_install {
++    if asahi_mode {
++        if let Some(esp_uuid) = asahi_esp_uuid.as_deref() {
++            // Ensure udev tags the existing Asahi ESP with /dev/gnomeos-pab-install/esp
++            let _ = Command::new("udevadm")
++                .args(["trigger", "--settle", "--action=change"])
++                .arg(format!("/dev/{device}"))
++                .arg(format!("/dev/disk/by-partuuid/{esp_uuid}"))
++                .status().await;
++        }
++    }
++
++    if encrypt_mode == RootEncrypt::Tpm2 && has_pcrlock {
+         make_policy().await?;
+     }
+ 
+@@ -604,7 +778,7 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+ 
+     cmd.args([
+         "--dry-run=no",
+-        "--empty=require",
++        empty_flag,
+         "--json=short",
+         "--offline=no",
+     ]);
+@@ -613,9 +787,11 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+ 
+     if oem_install {
+         cmd.arg("--defer-partitions=root");
+-    } else if has_tpm2 {
++    } else if encrypt_mode == RootEncrypt::Tpm2 {
+         cmd.args(["--key-file=/run/cryptsetup-keys.d/root.key",
+                   "--tpm2-device=auto"]);
++    } else if encrypt_mode == RootEncrypt::Passphrase {
++        cmd.arg("--key-file=/run/cryptsetup-keys.d/root.key");
+     }
+ 
+     cmd.arg(format!("/dev/{device}"));
+@@ -633,17 +809,28 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+     let disks : serde_json::Value = serde_json::from_str(&str_output)?;
+     for d in disks.as_array().ok_or(GenericInstallError::new("not an array"))?.iter() {
+         let disk = d.as_object().ok_or(GenericInstallError::new("not an object"))?;
+-        let file = disk.get("file").ok_or(GenericInstallError::new("file missing"))?.as_str().ok_or(GenericInstallError::new("not a string"))?;
++        // Pre-existing partitions (e.g. macOS APFS / Asahi ESP under --empty=allow)
++        // have no repart definition file and are skipped.
++        let Some(file) = disk.get("file").and_then(|v| v.as_str()) else {
++            continue;
++        };
+         let file_name = std::path::Path::new(file).file_name().ok_or(GenericInstallError::new("not a file name"))?.to_str().ok_or(GenericInstallError::new("not a file name"))?;
+         let node = disk.get("node").ok_or(GenericInstallError::new("node missing"))?.as_str().ok_or(GenericInstallError::new("not a string"))?;
+         partitions.insert(file_name, node);
+     }
+ 
+-    if !oem_install && has_tpm2 {
++    if asahi_mode {
++        let esp_uuid = asahi_esp_uuid.as_deref()
++            .ok_or_else(|| GenericInstallError::new("Asahi ESP PARTUUID missing"))?;
++        install_asahi_esp(esp_uuid).await?;
++        debug!("installed systemd-boot and UKI onto existing Asahi ESP");
++    }
++
++    if encrypt_mode != RootEncrypt::Off {
+         let root_partition = partitions.get("50-root.conf").ok_or(GenericInstallError::new("missing 50-root.conf"))?;
+ 
+         let mut cryptsetup_token = Command::new("cryptsetup");
+-        // We assume keyslot 0 is the password we need to mark as recovery.
++        // We assume keyslot 0 is the recovery key written via --key-file.
+         cryptsetup_token.args([
+             "token", "--key-slot", "0", "import", "--json-file=-"
+         ]);
+@@ -664,6 +851,36 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+ 
+         debug!("cryptsetup token finished");
+ 
++        if encrypt_mode == RootEncrypt::Passphrase {
++            // Add the user's boot passphrase as a second LUKS2 keyslot alongside
++            // the ModHex recovery key (keyslot 0). Write raw bytes without a
++            // trailing newline so it matches interactive Plymouth / cryptsetup entry.
++            let pass_path = "/run/cryptsetup-keys.d/passphrase.key";
++            {
++                let mut pf = std::fs::OpenOptions::new()
++                    .mode(0600)
++                    .write(true)
++                    .create(true)
++                    .truncate(true)
++                    .open(pass_path)?;
++                pf.write_all(disk_passphrase.as_bytes())?;
++            }
++            let add_res = Command::new("cryptsetup")
++                .args([
++                    "luksAddKey",
++                    "--batch-mode",
++                    "--key-file=/run/cryptsetup-keys.d/root.key",
++                ])
++                .arg(root_partition)
++                .arg(pass_path)
++                .status().await;
++            let _ = std::fs::remove_file(pass_path);
++            let add_status = add_res?;
++            add_status.code().filter(|code| *code == 0)
++                .ok_or(CommandError::new("cryptsetup luksAddKey", add_status))?;
++            debug!("added user passphrase keyslot to LUKS2 root");
++        }
++
+         // freedesktop-dms: dm-crypt queues every read and write to kcryptd
+         // worker threads by default, which multiplies the latency of
+         // small I/O on NVMe. Store no_read_workqueue/no_write_workqueue in
+@@ -681,6 +898,8 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+             Ok(status) if status.success() => debug!("set the dm-crypt performance flags"),
+             other => warn!("cryptsetup refresh failed, root keeps the dm-crypt work queues: {other:?}"),
+         }
++
++        let _ = std::fs::remove_file("/run/cryptsetup-keys.d/root.key");
+     }
+ 
+     if !oem_install {
+@@ -812,19 +1031,22 @@ async fn create_user(account : &UserAccount) -> Result<(), InstallerError> {
+ struct InstallationRecipe {
+     device: String,
+     recovery_passphrase : String,
++    disk_passphrase : String,
+     oem_install : bool,
+     account : Option<UserAccount>,
+ }
+ 
+ struct InstallerObject {
+     has_tpm2 : bool,
++    asahi_esp_device : Option<String>,
+     installation : Option<tokio::sync::oneshot::Sender<InstallationRecipe>>,
+ }
+ 
+ impl InstallerObject {
+-    pub fn new(has_tpm2 : bool, installation : tokio::sync::oneshot::Sender<InstallationRecipe>) -> Self {
++    pub fn new(has_tpm2 : bool, asahi_esp_device : Option<String>, installation : tokio::sync::oneshot::Sender<InstallationRecipe>) -> Self {
+         Self {
+-            has_tpm2 : has_tpm2,
++            has_tpm2,
++            asahi_esp_device,
+             installation : Some(installation),
+         }
+     }
+@@ -837,10 +1059,12 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
+ impl InstallerObject {
+     async fn start_install(&mut self, conn: &Connection, hdr: &Header<'_>,
+                            device: &str, oem_install: bool,
+-                           account: Option<UserAccount>) -> zbus::fdo::Result<String> {
++                           account: Option<UserAccount>,
++                           disk_passphrase: &str) -> zbus::fdo::Result<String> {
+         if let Some(account) = &account {
+             validate_account(account).map_err(Failed)?;
+         }
++        validate_disk_passphrase(disk_passphrase).map_err(Failed)?;
+ 
+         let polkit = PolkitAuthorityProxy::new(&conn).await?;
+         let mut subj_details = HashMap::new();
+@@ -866,8 +1090,9 @@ impl InstallerObject {
+             return Err(Failed("Not allowed!".to_string()))
+         }
+ 
++        let need_recovery = !oem_install && (self.has_tpm2 || !disk_passphrase.is_empty());
+         let mut recovery_passphrase : String;
+-        if oem_install || !self.has_tpm2 {
++        if !need_recovery {
+             recovery_passphrase = "".to_string();
+         } else {
+             let mut recovery_raw = [0u8; 32];
+@@ -891,8 +1116,9 @@ impl InstallerObject {
+             Some(ev) => match ev.send(InstallationRecipe{
+                 device: device.to_string(),
+                 recovery_passphrase: recovery_passphrase.clone(),
+-                oem_install : oem_install,
+-                account : account,
++                disk_passphrase: disk_passphrase.to_string(),
++                oem_install,
++                account,
+             }) {
+                 Ok(_) => (),
+                 Err(_) => return Err(Failed("Failed triggering installation".to_string())),
+@@ -906,13 +1132,23 @@ impl InstallerObject {
+ 
+ #[interface(name = "org.gnome.Installer1")]
+ impl InstallerObject {
++    #[zbus(property)]
++    async fn has_tpm2(&self) -> bool {
++        self.has_tpm2
++    }
++
++    #[zbus(property)]
++    async fn asahi_esp_device(&self) -> String {
++        self.asahi_esp_device.clone().unwrap_or_default()
++    }
++
+     async fn install(&mut self,
+                      #[zbus(connection)]
+                      conn: &Connection,
+                      #[zbus(header)]
+                      hdr: Header<'_>,
+                      device: &str, oem_install: bool) -> zbus::fdo::Result<String> {
+-        self.start_install(conn, &hdr, device, oem_install, None).await
++        self.start_install(conn, &hdr, device, oem_install, None, "").await
+     }
+ 
+     // freedesktop-dms: install, create the first user account and set the
+@@ -926,6 +1162,23 @@ impl InstallerObject {
+                                full_name: &str, username: &str, password: &str,
+                                locale: &str, keyboard_layout: &str,
+                                timezone: &str) -> zbus::fdo::Result<String> {
++        self.install_with_user_encrypted(
++            conn, hdr, device, oem_install,
++            full_name, username, password, locale, keyboard_layout, timezone, "",
++        ).await
++    }
++
++    // freedesktop-dms: install with optional passphrase LUKS2 encryption (for
++    // systems without a TPM 2.0, such as Apple Silicon).
++    async fn install_with_user_encrypted(&mut self,
++                                         #[zbus(connection)]
++                                         conn: &Connection,
++                                         #[zbus(header)]
++                                         hdr: Header<'_>,
++                                         device: &str, oem_install: bool,
++                                         full_name: &str, username: &str, password: &str,
++                                         locale: &str, keyboard_layout: &str,
++                                         timezone: &str, disk_passphrase: &str) -> zbus::fdo::Result<String> {
+         let account = if oem_install {
+             None
+         } else {
+@@ -938,7 +1191,7 @@ impl InstallerObject {
+                 timezone: timezone.to_string(),
+             })
+         };
+-        self.start_install(conn, &hdr, device, oem_install, account).await
++        self.start_install(conn, &hdr, device, oem_install, account, disk_passphrase).await
+     }
+ 
+     #[zbus(signal)]
+@@ -970,9 +1223,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
+         systemd_pcrlock_exit == 0
+     };
+ 
++    let asahi_esp_uuid = asahi_esp_partuuid();
++    let asahi_esp_device = asahi_esp_uuid.as_deref().and_then(block_device_for_partuuid);
++    if let Some(ref dev) = asahi_esp_device {
++        debug!("detected Asahi ESP on /dev/{dev}");
++    }
++
+     let (tx, rx) = tokio::sync::oneshot::channel();
+ 
+-    let io = InstallerObject::new(has_tpm2, tx);
++    let io = InstallerObject::new(has_tpm2, asahi_esp_device.clone(), tx);
+     let conn = connection::Builder::system()?
+         .name("org.gnome.Installer1")?
+         .serve_at("/org/gnome/Installer", io)?
+@@ -980,7 +1239,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
+         .await?;
+ 
+     match rx.await {
+-        Ok(recipe) => do_install_handle_errors(conn.object_server(), &conn, recipe.device, recipe.recovery_passphrase, recipe.oem_install, recipe.account, has_tpm2, has_pcrlock).await?,
++        Ok(recipe) => do_install_handle_errors(conn.object_server(), &conn, recipe.device, recipe.recovery_passphrase, recipe.disk_passphrase, recipe.oem_install, recipe.account, has_tpm2, has_pcrlock, asahi_esp_uuid, asahi_esp_device).await?,
+         Err(err) => Err(err)?
+     };
+ 
+diff --git a/files/gnomeos/live/proto-installer/installer.py b/files/gnomeos/live/proto-installer/installer.py
+index ead7c81..00e9f49 100644
+--- a/files/gnomeos/live/proto-installer/installer.py
++++ b/files/gnomeos/live/proto-installer/installer.py
+@@ -30,7 +30,7 @@ class Udisks:
+         self.manager_interface = dbus.Interface(udisks_obj, dbus_interface='org.freedesktop.UDisks2.Manager')
+         self.objman_interface = dbus.Interface(udisks_obj, dbus_interface='org.freedesktop.DBus.ObjectManager')
+ 
+-    def get_disks(self):
++    def get_disks(self, asahi_esp_device=''):
+         ret = []
+         drives = {}
+         blocks = {}
+@@ -56,11 +56,21 @@ class Udisks:
+             for b in device_bytes:
+                 device_path.append(b)
+             device = device_path.rstrip(b'\0').decode('utf-8')
++            dev_name = os.path.relpath(device, '/dev')
+             size = block.Get('org.freedesktop.UDisks2.Block', 'Size', dbus_interface=dbus.PROPERTIES_IFACE)
+ 
++            asahi_free_space = bool(asahi_esp_device and dev_name == asahi_esp_device)
+             invalid = None
+             empty = True
+-            if path in partition_table_type:
++            if asahi_free_space:
++                empty = False
++                if block.Get('org.freedesktop.UDisks2.Block', 'ReadOnly', dbus_interface=dbus.PROPERTIES_IFACE):
++                    invalid = ('error', _("<b>Disk is read-only</b>"))
++                elif not block.Get('org.freedesktop.UDisks2.Block', 'HintPartitionable', dbus_interface=dbus.PROPERTIES_IFACE):
++                    invalid = ('error', _("<b>Disk cannot be partitioned</b>"))
++                elif size != 0 and size < 10*1024*1024*1024:
++                    invalid = ('error', _("<b>Disk is too small.</b>"))
++            elif path in partition_table_type:
+                 invalid = ('warning', _("<b>Disk already has a partition table.</b>"))
+                 empty = False
+             elif block.Get('org.freedesktop.UDisks2.Block', 'ReadOnly', dbus_interface=dbus.PROPERTIES_IFACE):
+@@ -76,7 +86,7 @@ class Udisks:
+ 
+             media = drive.Get('org.freedesktop.UDisks2.Drive', 'MediaCompatibility', dbus_interface=dbus.PROPERTIES_IFACE)
+ 
+-            ret.append((os.path.relpath(device, '/dev'), model, size, media, empty, invalid, block))
++            ret.append((dev_name, model, size, media, empty, asahi_free_space, invalid, block))
+ 
+         return ret
+ 
+@@ -100,11 +110,16 @@ class Installer:
+         self._installer = dbus.Interface(obj, dbus_interface='org.gnome.Installer1')
+         self._installer.connect_to_signal('InstallationFinished', self._installation_finished)
+         self._installer.connect_to_signal('InstallationFailed', self._installation_failed)
++        props = dbus.Interface(obj, dbus_interface=dbus.PROPERTIES_IFACE)
++        self.has_tpm2 = bool(props.Get('org.gnome.Installer1', 'HasTpm2'))
++        self.asahi_esp_device = str(props.Get('org.gnome.Installer1', 'AsahiEspDevice'))
+ 
+-    def install(self, device, oem_install, account=None):
++    def install(self, device, oem_install, account=None, disk_passphrase=""):
+         # freedesktop-dms: account is (full_name, username, password, locale,
+         # keyboard layout, time zone); the daemon applies it on the installed system.
+         if account and not oem_install:
++            if disk_passphrase:
++                return self._installer.InstallWithUserEncrypted(device, oem_install, *account, disk_passphrase)
+             return self._installer.InstallWithUser(device, oem_install, *account)
+         return self._installer.Install(device, oem_install)
+ 
+@@ -122,17 +137,23 @@ class EraseDiskAlertDialog(Adw.AlertDialog):
+     def onResponse(self, source, result):
+         response = self.choose_finish(result)
+         if response == "erase":
++            if self._selected_row.is_asahi_free_space():
++                self._app.display_recovery("")
++                self._app._on_error(_("Refusing to erase an Apple Silicon disk containing macOS and the Asahi ESP."))
++                return
+             if not self._oem_mode and self._app.account:
+                 full_name, username, password = self._app.account[:3]
+                 error = account_error(full_name, username, password)
+                 if not error and (not username or not password):
+                     error = _("Account details are incomplete.")
++                if not error:
++                    error = disk_passphrase_error(bool(self._app.disk_passphrase), self._app.disk_passphrase)
+                 if error:
+                     self._app.display_recovery("")
+                     self._app._on_error(error)
+                     return
+             self._selected_row.get_block().Format("empty", {}, signature='sa{sv}', dbus_interface='org.freedesktop.UDisks2.Block')
+-            recovery_key = self._installer.install(self._selected_row.get_device_name(), self._oem_mode, self._app.account)
++            recovery_key = self._installer.install(self._selected_row.get_device_name(), self._oem_mode, self._app.account, self._app.disk_passphrase)
+             self._app.display_recovery(recovery_key)
+ 
+     def __init__(self, parent, app, installer, oem_mode, selected_row):
+@@ -151,8 +172,19 @@ class InstallButton(Gtk.Button):
+     @Gtk.Template.Callback()
+     def doInstall(self, *args):
+         selected_row = self._selector.DiskList.get_selected_row()
+-        if selected_row.is_empty():
+-            recovery_key = self._installer.install(selected_row.get_device_name(), self._oem_mode, self._app.account)
++        if selected_row.is_empty() or selected_row.is_asahi_free_space():
++            if not self._oem_mode and self._app.account:
++                full_name, username, password = self._app.account[:3]
++                error = account_error(full_name, username, password)
++                if not error and (not username or not password):
++                    error = _("Account details are incomplete.")
++                if not error:
++                    error = disk_passphrase_error(bool(self._app.disk_passphrase), self._app.disk_passphrase)
++                if error:
++                    self._app.display_recovery("")
++                    self._app._on_error(error)
++                    return
++            recovery_key = self._installer.install(selected_row.get_device_name(), self._oem_mode, self._app.account, self._app.disk_passphrase)
+             self._app.display_recovery(recovery_key)
+         else:
+             EraseDiskAlertDialog(self, self._app, self._installer, self._oem_mode, selected_row)
+@@ -242,6 +274,16 @@ def username_from_full_name(full_name):
+     return name[:32]
+ 
+ 
++def disk_passphrase_error(encrypt, passphrase, confirm=None):
++    if not encrypt:
++        return None
++    if "\0" in passphrase:
++        return _("The disk passphrase is invalid.")
++    if confirm is not None and passphrase and confirm and passphrase != confirm:
++        return _("The disk passphrases do not match.")
++    return None
++
++
+ @Gtk.Template(resource_path="/org/gnome/os/proto-installer/account-page.ui")
+ class AccountPage(Adw.NavigationPage):
+     """freedesktop-dms: collects the first user account."""
+@@ -251,13 +293,17 @@ class AccountPage(Adw.NavigationPage):
+     Username = Gtk.Template.Child()
+     Password = Gtk.Template.Child()
+     Confirm = Gtk.Template.Child()
++    DiskEncryptionGroup = Gtk.Template.Child()
++    EncryptDisk = Gtk.Template.Child()
++    DiskPassphrase = Gtk.Template.Child()
++    DiskPassphraseConfirm = Gtk.Template.Child()
+     LanguageRow = Gtk.Template.Child()
+     KeyboardRow = Gtk.Template.Child()
+     TimezoneRow = Gtk.Template.Child()
+     ErrorLabel = Gtk.Template.Child()
+     NextButton = Gtk.Template.Child()
+ 
+-    def __init__(self, on_next):
++    def __init__(self, on_next, has_tpm2=True):
+         super().__init__()
+         setup_choice(self.LanguageRow, 'localectl list-locales', 'en_US.UTF-8', suffix='.UTF-8')
+         setup_choice(self.KeyboardRow, 'localectl list-x11-keymap-layouts', 'us')
+@@ -266,13 +312,24 @@ class AccountPage(Adw.NavigationPage):
+         self.KeyboardRow.connect("notify::selected", lambda row, _pspec: Gio.Subprocess.new(
+             ['localectl', '--no-ask-password', 'set-x11-keymap', '--', selected(row)], Gio.SubprocessFlags.NONE))
+         self._on_next = on_next
++        self._has_tpm2 = has_tpm2
+         self._username_edited = False
+         self._setting_username = False
++        self.DiskEncryptionGroup.set_visible(not has_tpm2)
++        self.EncryptDisk.connect("notify::active", self._encrypt_toggled)
++        self.DiskPassphrase.connect("changed", self._validate)
++        self.DiskPassphraseConfirm.connect("changed", self._validate)
+         self.FullName.connect("changed", self._full_name_changed)
+         self.Username.connect("changed", self._username_changed)
+         self.Password.connect("changed", self._validate)
+         self.Confirm.connect("changed", self._validate)
+ 
++    def _encrypt_toggled(self, *args):
++        active = self.EncryptDisk.get_active()
++        self.DiskPassphrase.set_visible(active)
++        self.DiskPassphraseConfirm.set_visible(active)
++        self._validate()
++
+     def _full_name_changed(self, *args):
+         if not self._username_edited:
+             self._setting_username = True
+@@ -286,8 +343,15 @@ class AccountPage(Adw.NavigationPage):
+         self._validate()
+ 
+     def _error(self):
+-        return account_error(self.FullName.get_text(), self.Username.get_text(),
+-                             self.Password.get_text(), self.Confirm.get_text())
++        error = account_error(self.FullName.get_text(), self.Username.get_text(),
++                              self.Password.get_text(), self.Confirm.get_text())
++        if error is not None:
++            return error
++        if not self._has_tpm2:
++            return disk_passphrase_error(self.EncryptDisk.get_active(),
++                                         self.DiskPassphrase.get_text(),
++                                         self.DiskPassphraseConfirm.get_text())
++        return None
+ 
+     def _validate(self, *args):
+         error = self._error()
+@@ -295,6 +359,9 @@ class AccountPage(Adw.NavigationPage):
+         self.ErrorLabel.set_visible(error is not None)
+         complete = (self.Username.get_text() and self.Password.get_text()
+                     and self.Password.get_text() == self.Confirm.get_text())
++        if not self._has_tpm2 and self.EncryptDisk.get_active():
++            complete = (complete and self.DiskPassphrase.get_text()
++                        and self.DiskPassphrase.get_text() == self.DiskPassphraseConfirm.get_text())
+         self.NextButton.set_sensitive(bool(complete) and error is None)
+ 
+     def get_account(self):
+@@ -302,9 +369,14 @@ class AccountPage(Adw.NavigationPage):
+         return (full_name, self.Username.get_text(), self.Password.get_text(),
+                 selected(self.LanguageRow), selected(self.KeyboardRow), selected(self.TimezoneRow))
+ 
++    def get_disk_passphrase(self):
++        if not self._has_tpm2 and self.EncryptDisk.get_active():
++            return self.DiskPassphrase.get_text()
++        return ""
++
+     @Gtk.Template.Callback()
+     def clicked_next(self, *args):
+-        self._on_next(self.get_account())
++        self._on_next(self.get_account(), self.get_disk_passphrase())
+ 
+ 
+ @Gtk.Template(resource_path="/org/gnome/os/proto-installer/disk-selector.ui")
+@@ -334,13 +406,17 @@ class InstallerWindow(Adw.ApplicationWindow):
+ class DiskRow(Adw.ActionRow):
+     __gtype_name__ = "DiskRow"
+ 
+-    def __init__(self, name, description, size, media, empty, invalid, block):
++    def __init__(self, name, description, size, media, empty, asahi_free_space, invalid, block):
+         super().__init__()
+         self._device_name = name
+         self._empty = empty
++        self._asahi_free_space = asahi_free_space
+         self._block = block
+         self.set_title(description)
+-        if size != 0:
++        if asahi_free_space:
++            size_text = f"{human_readable_size(size)} — " if size != 0 else ""
++            self.set_subtitle(f"{size_text}{_('Installs into free space (keeps macOS & Asahi ESP)')}")
++        elif size != 0:
+             self.set_subtitle(human_readable_size(size))
+         if invalid is not None:
+             if invalid[0] == 'warning':
+@@ -378,6 +454,9 @@ class DiskRow(Adw.ActionRow):
+     def is_empty(self):
+         return self._empty
+ 
++    def is_asahi_free_space(self):
++        return self._asahi_free_space
++
+ @Gtk.Template(resource_path="/org/gnome/os/proto-installer/warning-icon.ui")
+ class WarningIcon(Gtk.Box):
+     __gtype_name__ = "WarningIcon"
+@@ -411,6 +490,7 @@ class InstallerApp(Adw.Application):
+         self.add_action(self.install_action)
+         self.om_mode = False
+         self.account = None
++        self.disk_passphrase = ""
+         self.mainloop = mainloop
+ 
+     def _on_finished(self):
+@@ -453,8 +533,8 @@ class InstallerApp(Adw.Application):
+         self.win.set_application(self)
+         disk_selector = DiskSelector()
+ 
+-        for name, description, size, media, empty, invalid, block in self.udisks.get_disks():
+-            disk_selector.DiskList.append(DiskRow(name, description, size, media, empty, invalid, block))
++        for name, description, size, media, empty, asahi_free_space, invalid, block in self.udisks.get_disks(self.installer.asahi_esp_device):
++            disk_selector.DiskList.append(DiskRow(name, description, size, media, empty, asahi_free_space, invalid, block))
+ 
+         disk_selector.DiskList.connect("row-selected", self._disk_selected)
+ 
+@@ -471,15 +551,16 @@ class InstallerApp(Adw.Application):
+             if page is disk_selector and self._install_button.get_parent() is not None:
+                 self.win.Header.remove(self._install_button)
+         self.win.NavigationView.connect("popped", on_popped)
+-        def on_account(account):
++        def on_account(account, disk_passphrase):
+             self.account = account
++            self.disk_passphrase = disk_passphrase
+             show_disks()
+         def on_install():
+             if self.oem_mode:
+                 # OEM installs leave account creation to the end user.
+                 show_disks()
+             else:
+-                self.win.NavigationView.push(AccountPage(on_account))
++                self.win.NavigationView.push(AccountPage(on_account, has_tpm2=self.installer.has_tpm2))
+         install_or_live = InstallOrLive(on_try, on_install)
+         self.win.NavigationView.push(install_or_live)
+         self.win.present()
+-- 
+2.56.1
+

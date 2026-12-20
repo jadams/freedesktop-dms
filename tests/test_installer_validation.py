@@ -12,6 +12,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PATCH_0006 = ROOT / "patches/gnome-build-meta/0006-Installer-create-the-user-account-and-install-extens.patch"
+PATCH_0017 = ROOT / "patches/gnome-build-meta/0017-Installer-Asahi-free-space-mode-and-passphrase-LUKS2.patch"
 
 
 def extract_installer_py_additions(patch_text):
@@ -110,6 +111,31 @@ class InstallerValidationTest(unittest.TestCase):
         self.assertIsNotNone(self.check_page_error("Alice", "alice_fdms_test", "sec\nret", "sec\nret"))
         self.assertIsNotNone(self.check_page_error("Alice", "alice_fdms_test", "sec\rret", "sec\rret"))
         self.assertIsNotNone(self.check_page_error("Ali\nce", "alice_fdms_test", "secret", "secret"))
+
+
+class PassphraseValidationTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not PATCH_0017.exists():
+            raise unittest.SkipTest("patch 0017 not present on this branch")
+        added = extract_installer_py_additions(PATCH_0017.read_text())
+        start = added.index("def disk_passphrase_error(")
+        end = added.index("\n\n", start)
+        ns = {"_": lambda s: s}
+        exec(compile(ast.parse(added[start:end]), "<patch-0017-passphrase>", "exec"), ns)
+        cls.disk_passphrase_error = staticmethod(ns["disk_passphrase_error"])
+
+    def test_disabled_ignores_passphrase(self):
+        self.assertIsNone(self.disk_passphrase_error(False, "", "mismatch"))
+        self.assertIsNone(self.disk_passphrase_error(False, "a\0b", "a\0b"))
+
+    def test_valid_passphrase(self):
+        self.assertIsNone(self.disk_passphrase_error(True, "correct horse battery staple", "correct horse battery staple"))
+        self.assertIsNone(self.disk_passphrase_error(True, "p@ss! 123", None))
+
+    def test_mismatch_and_null_byte(self):
+        self.assertIsNotNone(self.disk_passphrase_error(True, "secret1", "secret2"))
+        self.assertIsNotNone(self.disk_passphrase_error(True, "sec\0ret", "sec\0ret"))
 
 
 if __name__ == "__main__":
