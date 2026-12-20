@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/folbricht/desync"
@@ -461,7 +464,7 @@ func TestPlan(t *testing.T) {
 		idx.Chunks = append(idx.Chunks, desync.IndexChunk{ID: id, Start: uint64(i * size), Size: size})
 		frames = append(frames, frame{uint64(i * size), size})
 	}
-	s, err := newFrameStore("http://example.org/f", filepath.Join(t.TempDir(), "frames"), frames, idx, false)
+	s, err := newFrameStore(context.Background(), "http://example.org/f", filepath.Join(t.TempDir(), "frames"), frames, idx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -482,6 +485,77 @@ func TestPlan(t *testing.T) {
 	}
 	if !s.local[2] || s.local[4] {
 		t.Error("the frames fetched in a gap are not marked as fetched")
+	}
+}
+
+// TestGetChunkCancelled: a frame GetChunk fetches itself (a seed turned out
+// invalid) stops with the rebuild's context, not after its retries.
+func TestGetChunkCancelled(t *testing.T) {
+	var idx desync.Index
+	idx.Chunks = []desync.IndexChunk{{ID: desync.ChunkID{1}, Size: 16}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s, err := newFrameStore(ctx, "http://127.0.0.1:1/f", filepath.Join(t.TempDir(), "frames"), []frame{{0, 16}}, idx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.GetChunk(idx.Chunks[0].ID); !errors.Is(err, context.Canceled) {
+		t.Errorf("GetChunk after cancel: %v, want context.Canceled", err)
+	}
+}
+
+// TestGetChunkConcurrent: concurrent GetChunk calls for the same uncached
+// frame fetch it once and do not race on the frames file.
+func TestGetChunkConcurrent(t *testing.T) {
+	data := bytes.Repeat([]byte("abcd"), 4096)
+	c := desync.NewChunk(data)
+	idx := desync.Index{Chunks: []desync.IndexChunk{{ID: c.ID(), Start: 0, Size: uint64(len(data))}}}
+
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		time.Sleep(50 * time.Millisecond)
+		http.ServeContent(w, r, "f", time.Time{}, bytes.NewReader(data))
+	}))
+	defer srv.Close()
+
+	s, err := newFrameStore(context.Background(), srv.URL+"/f", filepath.Join(t.TempDir(), "frames"),
+		[]frame{{0, uint64(len(data))}}, idx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	const workers = 16
+	start := make(chan struct{})
+	errs := make(chan error, workers)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			<-start
+			got, err := s.GetChunk(c.ID())
+			if err != nil {
+				errs <- err
+				return
+			}
+			b, err := got.Data()
+			if err == nil && !bytes.Equal(b, data) {
+				err = errors.New("chunk data differs")
+			}
+			errs <- err
+		})
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("GetChunk: %v", err)
+		}
+	}
+	if n := hits.Load(); n != 1 {
+		t.Errorf("concurrent GetChunk fetched %d times, want 1", n)
 	}
 }
 
