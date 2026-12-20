@@ -1,0 +1,377 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 20:50:54 -0500
+Subject: [PATCH] Support aarch64 and Apple Silicon (Asahi) boot
+
+- Gate the Sunshine sysext (which depends on x86_64 CUDA/nasm/npm) to x86_64
+  alongside the NVIDIA extensions.
+- Create /sysroot/fdms-extensions unconditionally in live-image.bst so the
+  extensions partition builds cleanly on aarch64 without NVIDIA sysexts.
+- Boot systemd-bootaa64.efi directly (no shim or Secure Boot enrollment) on
+  aarch64 for Apple Silicon m1n1 + U-Boot, and leave DEVICETREES empty in
+  signed-boot.bst so systemd-stub preserves m1n1's hardware-patched DTB.
+- Add Apple Silicon early-boot kernel modules and a 50-asahi-vendorfw
+  initramfs module that unpacks vendorfw/firmware.cpio from the Asahi ESP
+  into /run/vendorfw (searched via firmware_class.path=/run/vendorfw).
+---
+ elements/gnomeos/build-non-images.bst         |  2 +-
+ elements/gnomeos/deps-all.bst                 |  2 +-
+ elements/gnomeos/live-image.bst               |  6 +--
+ elements/gnomeos/signed-boot-common.bst       | 18 ++++-----
+ elements/gnomeos/signed-boot.bst              | 14 ++++---
+ elements/gnomeos/update-images.bst            |  8 ++--
+ .../50-asahi-vendorfw/asahi-vendorfw.service  | 14 +++++++
+ .../50-asahi-vendorfw/asahi-vendorfw.sh       | 37 +++++++++++++++++
+ .../modules/50-asahi-vendorfw/module.sh       | 21 ++++++++++
+ .../modules/50-kmod/module.sh                 | 40 +++++++++++++++++++
+ 10 files changed, 139 insertions(+), 23 deletions(-)
+ create mode 100644 files/gnomeos/generate-initramfs/modules/50-asahi-vendorfw/asahi-vendorfw.service
+ create mode 100755 files/gnomeos/generate-initramfs/modules/50-asahi-vendorfw/asahi-vendorfw.sh
+ create mode 100644 files/gnomeos/generate-initramfs/modules/50-asahi-vendorfw/module.sh
+
+diff --git a/elements/gnomeos/build-non-images.bst b/elements/gnomeos/build-non-images.bst
+index a4ff3ee..0b359b4 100644
+--- a/elements/gnomeos/build-non-images.bst
++++ b/elements/gnomeos/build-non-images.bst
+@@ -5,7 +5,6 @@ depends:
+ - gnomeos/devel/layer.bst
+ - gnomeos/snapd/layer.bst
+ - gnomeos/coolercontrol/layer.bst
+-- gnomeos/sunshine/layer.bst
+ - gnomeos/usr/layer.bst
+ # Temporarily disabling because the artifact cache currently fails to push usr-image.
+ #- gnomeos/signed-boot.bst
+@@ -15,5 +14,6 @@ depends:
+ - arch in ["x86_64"]:
+     depends:
+       (>):
++      - gnomeos/sunshine/layer.bst
+       - gnomeos/nvidia-modules/layer.bst
+       - gnomeos/nvidia-runtime/layer.bst
+diff --git a/elements/gnomeos/deps-all.bst b/elements/gnomeos/deps-all.bst
+index 4700a74..4431cbf 100644
+--- a/elements/gnomeos/deps-all.bst
++++ b/elements/gnomeos/deps-all.bst
+@@ -6,10 +6,10 @@ depends:
+ - gnomeos/devel/deps.bst
+ - gnomeos/snapd/deps.bst
+ - gnomeos/coolercontrol/deps.bst
+-- gnomeos/sunshine/deps.bst
+ 
+ (?):
+ - arch in ["x86_64"]:
+     depends:
+       (>):
++      - gnomeos/sunshine/deps.bst
+       - gnomeos/nvidia-runtime/deps.bst
+diff --git a/elements/gnomeos/live-image.bst b/elements/gnomeos/live-image.bst
+index b93f125..e5e8d45 100644
+--- a/elements/gnomeos/live-image.bst
++++ b/elements/gnomeos/live-image.bst
+@@ -45,7 +45,7 @@ config:
+   - |
+     # freedesktop-dms: the installer copies the nvidia addon (NVIDIA GPUs
+     # only) from here to the target's extra.d.
+-    mkdir -p /sysroot/efi/fdms-addons
++    mkdir -p /sysroot/fdms-extensions /sysroot/efi/fdms-addons
+     for extra in /sysroot/efi/EFI/Linux/gnomeos_*.efi.extra.d/*; do
+       case "${extra}" in
+         */live.addon.efi)
+@@ -69,9 +69,9 @@ config:
+ 
+     # BOOT/BOOTX64.EFI will boot instead
+     rm -rf /sysroot/efi/EFI/%{os-id}
+-    # We build shim only for x86_64 and aarch64
++    # freedesktop-dms: aarch64 boots systemd-boot directly under m1n1/U-Boot (no shim)
+     case "%{arch}" in
+-      x86_64|aarch64)
++      x86_64)
+         # remove the fallback so we do not register boot entries
+         rm /sysroot/efi/EFI/BOOT/fb*.efi
+         # remove MOK manager so we do not write MOKs
+diff --git a/elements/gnomeos/signed-boot-common.bst b/elements/gnomeos/signed-boot-common.bst
+index 77da7c9..1f31750 100644
+--- a/elements/gnomeos/signed-boot-common.bst
++++ b/elements/gnomeos/signed-boot-common.bst
+@@ -14,10 +14,10 @@ variables:
+ 
+ config:
+   install-commands:
+-  # UEFI secure boot keys
++  # UEFI secure boot keys (x86_64 only; aarch64 boots under Apple m1n1/U-Boot)
+   - |
+     case "%{arch}" in
+-      x86_64|aarch64)
++      x86_64)
+         mkdir -p '%{install-root}/efi/loader/keys/auto'
+         for key in PK KEK DB; do
+           cp "%{datadir}/efi-keys/${key}-mic.auth" "%{install-root}/efi/loader/keys/auto/${key}.auth"
+@@ -27,7 +27,7 @@ config:
+ 
+   - |
+     case "%{arch}" in
+-      x86_64|aarch64)
++      x86_64)
+         mkdir -p '%{install-root}/efi/loader/keys/private'
+         for key in PK KEK DB; do
+           cp "%{datadir}/efi-keys/${key}.auth" "%{install-root}/efi/loader/keys/private/${key}.auth"
+@@ -42,7 +42,7 @@ config:
+   # countdown that any key cancels; outside Setup Mode it does nothing.
+   - |
+     case "%{arch}" in
+-      x86_64|aarch64)
++      x86_64)
+         cat >'%{install-root}/efi/loader/loader.conf' <<EOF
+     secure-boot-enroll force
+     EOF
+@@ -50,10 +50,10 @@ config:
+     esac
+ 
+   - mkdir -p %{install-root}/efi/EFI/
+-  # We build shim only for x86_64 and aarch64
++  # freedesktop-dms: install shim on x86_64 only; aarch64 boots systemd-boot directly
+   - |
+     case "%{arch}" in
+-      x86_64|aarch64)
++      x86_64)
+         cp -rT /efi/EFI "%{install-root}/efi/EFI"
+       ;;
+     esac
+@@ -64,7 +64,7 @@ config:
+   # Sign and install shim (or systemd-boot) as default bootloader
+   - |
+     case '%{arch}' in
+-      x86_64|aarch64)
++      x86_64)
+         sbsign --key DB.key --cert DB.crt --output "%{install-root}/efi/EFI/%{os-id}/shim%{efi-arch}.efi" "/efi/EFI/%{os-id}/shim%{efi-arch}.efi"
+         sbsign --key DB.key --cert DB.crt --output "%{install-root}/efi/EFI/%{os-id}/mm%{efi-arch}.efi" "/efi/EFI/%{os-id}/mm%{efi-arch}.efi"
+         sbsign --key DB.key --cert DB.crt --output "%{install-root}/efi/EFI/BOOT/fb%{efi-arch}.efi" "/efi/EFI/BOOT/fb%{efi-arch}.efi"
+@@ -73,8 +73,8 @@ config:
+         ;;
+       *)
+         # Verify we are in a case without shim
+-        ! [ -d "%{install-root}/efi/EFI/%{os-id} ]
+-        ! [ -d "%{install-root}/efi/EFI/BOOT ]
++        ! [ -d "%{install-root}/efi/EFI/%{os-id}" ]
++        ! [ -d "%{install-root}/efi/EFI/BOOT" ]
+         # Use systemd boot as fallback loader
+         mkdir -p "%{install-root}/efi/EFI/BOOT"
+         cp "%{install-root}/efi/EFI/systemd/systemd-boot%{efi-arch}.efi" "%{install-root}/efi/EFI/BOOT/BOOT$(echo "%{efi-arch}" | tr a-z A-Z).EFI"
+diff --git a/elements/gnomeos/signed-boot.bst b/elements/gnomeos/signed-boot.bst
+index 33117ca..2a5c406 100644
+--- a/elements/gnomeos/signed-boot.bst
++++ b/elements/gnomeos/signed-boot.bst
+@@ -24,9 +24,14 @@ build-depends:
+       (>):
+       - filename: gnomeos-deps/microcode.bst
+         strict: true
++- arch == "aarch64":
++    variables:
++      # Apple Silicon vendor firmware unpacked from the Asahi ESP in initrd
++      extra-kcmdline: firmware_class.path=/run/vendorfw
+ 
+ variables:
+   strip-binaries: ''
++  extra-kcmdline: ''
+   kcmdline: >-
+     rw
+     quiet splash
+@@ -37,6 +42,7 @@ variables:
+     systemd.firstboot=no
+     rootflags=x-systemd.device-timeout=900,compress=zstd:1
+     zswap.max_pool_percent=35
++    %{extra-kcmdline}
+ 
+ config:
+   install-commands:
+@@ -82,11 +88,9 @@ config:
+       ;;
+       aarch64)
+         MICROCODE=()
+-        DEVICETREES=(
+-        "--devicetree-auto=/usr/lib/modules/${version}/dtbs/qcom/qcm6490-fairphone-fp5.dtb"
+-        "--devicetree-auto=/usr/lib/modules/${version}/dtbs/qcom/sdm845-oneplus-enchilada.dtb"
+-        "--devicetree-auto=/usr/lib/modules/${version}/dtbs/rockchip/rk3588-rock-5b.dtb"
+-        )
++        # m1n1 + U-Boot supply the hardware-patched Apple Silicon DTB via UEFI FDT;
++        # do not embed unrelated upstream DTBs or override m1n1's patched tree.
++        DEVICETREES=()
+       ;;
+       riscv64)
+         MICROCODE=()
+diff --git a/elements/gnomeos/update-images.bst b/elements/gnomeos/update-images.bst
+index ca3121e..d418e32 100644
+--- a/elements/gnomeos/update-images.bst
++++ b/elements/gnomeos/update-images.bst
+@@ -13,16 +13,16 @@ build-depends:
+   strict: true
+   config:
+     location: "%{install-root}"
+-- filename: gnomeos/sunshine/image.bst
+-  strict: true
+-  config:
+-    location: "%{install-root}"
+ - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
+ 
+ (?):
+ - arch in ["x86_64"]:
+     build-depends:
+       (>):
++      - filename: gnomeos/sunshine/image.bst
++        strict: true
++        config:
++          location: "%{install-root}"
+       - filename: gnomeos/nvidia-modules/image.bst
+         strict: true
+         config:
+diff --git a/files/gnomeos/generate-initramfs/modules/50-asahi-vendorfw/asahi-vendorfw.service b/files/gnomeos/generate-initramfs/modules/50-asahi-vendorfw/asahi-vendorfw.service
+new file mode 100644
+index 0000000..c0897ca
+--- /dev/null
++++ b/files/gnomeos/generate-initramfs/modules/50-asahi-vendorfw/asahi-vendorfw.service
+@@ -0,0 +1,14 @@
++[Unit]
++Description=Unpack Apple Silicon vendor firmware from the Asahi ESP
++DefaultDependencies=no
++ConditionPathExists=/proc/device-tree/chosen/asahi,efi-system-partition
++After=systemd-udevd.service systemd-udev-trigger.service
++Before=initrd-switch-root.target
++
++[Service]
++Type=oneshot
++RemainAfterExit=yes
++ExecStart=/usr/libexec/asahi-vendorfw
++
++[Install]
++WantedBy=initrd.target
+diff --git a/files/gnomeos/generate-initramfs/modules/50-asahi-vendorfw/asahi-vendorfw.sh b/files/gnomeos/generate-initramfs/modules/50-asahi-vendorfw/asahi-vendorfw.sh
+new file mode 100755
+index 0000000..404dc88
+--- /dev/null
++++ b/files/gnomeos/generate-initramfs/modules/50-asahi-vendorfw/asahi-vendorfw.sh
+@@ -0,0 +1,37 @@
++#!/bin/bash
++# freedesktop-dms: unpack Apple Silicon vendor firmware (vendorfw/firmware.cpio)
++# from the Asahi ESP into /run/vendorfw, which survives switch-root and is
++# searched by the kernel via firmware_class.path=/run/vendorfw.
++set -eu
++
++if [ -d /vendorfw ] && [ ! -d /run/vendorfw ]; then
++    cp -a /vendorfw /run/vendorfw
++    exit 0
++fi
++
++[ -e /proc/device-tree/chosen/asahi,efi-system-partition ] || exit 0
++
++esp_uuid=$(tr -d '\0' < /proc/device-tree/chosen/asahi,efi-system-partition | tr '[:upper:]' '[:lower:]')
++[ -n "${esp_uuid}" ] || exit 0
++
++modprobe nvme-apple 2>/dev/null || true
++for _ in $(seq 1 100); do
++    [ -e "/dev/disk/by-partuuid/${esp_uuid}" ] && break
++    sleep 0.1
++done
++
++if [ ! -e "/dev/disk/by-partuuid/${esp_uuid}" ]; then
++    echo "asahi-vendorfw: timed out waiting for ESP PARTUUID=${esp_uuid}" >&2
++    exit 0
++fi
++
++mnt=/run/.asahi-esp
++mkdir -p "${mnt}"
++trap 'umount "${mnt}" 2>/dev/null || true; rmdir "${mnt}" 2>/dev/null || true' EXIT
++mount -o ro "/dev/disk/by-partuuid/${esp_uuid}" "${mnt}"
++
++if [ -f "${mnt}/vendorfw/firmware.cpio" ]; then
++    # firmware.cpio contains a top-level vendorfw/ directory
++    (cd /run && cpio --quiet -id < "${mnt}/vendorfw/firmware.cpio")
++    udevadm trigger --action=add --subsystem-match=platform --subsystem-match=pci || true
++fi
+diff --git a/files/gnomeos/generate-initramfs/modules/50-asahi-vendorfw/module.sh b/files/gnomeos/generate-initramfs/modules/50-asahi-vendorfw/module.sh
+new file mode 100644
+index 0000000..8d1451a
+--- /dev/null
++++ b/files/gnomeos/generate-initramfs/modules/50-asahi-vendorfw/module.sh
+@@ -0,0 +1,21 @@
++install() {
++    if [ ! -d "/usr/lib/modules/${kernelver}/kernel/drivers/soc/apple" ]; then
++        exit 0
++    fi
++
++    install_files \
++        /usr/bin/cpio \
++        /usr/bin/mount \
++        /usr/bin/umount \
++        /usr/bin/mkdir \
++        /usr/bin/rmdir \
++        /usr/bin/tr \
++        /usr/bin/sleep \
++        /usr/bin/seq \
++        /usr/bin/udevadm
++
++    install_file_at_path "${moddir}/asahi-vendorfw.sh" "/usr/libexec/asahi-vendorfw"
++    install_file_at_path "${moddir}/asahi-vendorfw.service" "/usr/lib/systemd/system/asahi-vendorfw.service"
++
++    systemctl -q --root "${root}" enable asahi-vendorfw.service
++}
+diff --git a/files/gnomeos/generate-initramfs/modules/50-kmod/module.sh b/files/gnomeos/generate-initramfs/modules/50-kmod/module.sh
+index 2d39743..d0a0567 100644
+--- a/files/gnomeos/generate-initramfs/modules/50-kmod/module.sh
++++ b/files/gnomeos/generate-initramfs/modules/50-kmod/module.sh
+@@ -41,6 +41,10 @@ MODULES=(
+     fs/isofs
+     fs/fat
+     fs/nls
++    # freedesktop-dms (Apple Silicon / Asahi)
++    drivers/soc/apple
++    drivers/phy/apple
++    arch/arm64/crypto
+ )
+ 
+ MODULES_BY_NAME=(
+@@ -77,6 +81,42 @@ install() {
+         done
+     done
+ 
++    if [ -d "/usr/lib/modules/${kernelver}/kernel/drivers/soc/apple" ]; then
++        APPLE_MODULES_BY_NAME=(
++            apple-dart
++            dwc3
++            dwc3-apple
++            tps6598x
++            tipd
++            mux-apple-dpxbar
++            spi-apple
++            i2c-apple
++            spmi-apple-controller
++            pinctrl-apple-gpio
++            macsmc
++            macsmc-reboot
++            macsmc-power
++            rtc-macsmc
++            gpio-macsmc
++            pwm-apple
++            clk-apple-nco
++            apple-admac
++            nvmem-apple-efuses
++            nvmem-apple-spmi
++            reset-apple-cio
++            usb4-apple-soc
++        )
++        for name in "${APPLE_MODULES_BY_NAME[@]}"; do
++            for path in $(modinfo -k "${kernelver}" -b /usr -n "${name}" 2>/dev/null || true); do
++                case "${path}" in
++                    /*)
++                        install_file "${path}"
++                        ;;
++                esac
++            done
++        done
++    fi
++
+     for mod in "${MODULES[@]}"; do
+         if [ -d "/usr/lib/modules/${kernelver}/kernel/${mod}" ]; then
+             # freedesktop-dms: nouveau is left out of the initramfs. It pulls
+-- 
+2.56.1
+

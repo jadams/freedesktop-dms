@@ -24,9 +24,13 @@ config:
 
   overrides:
     # In gnome-build-meta's freedesktop-sdk, which is the one everything uses
-    # (elements/freedesktop-sdk.bst): the CachyOS kernel, built from source,
-    # instead of freedesktop-sdk's
-    freedesktop-sdk.bst:components/linux.bst: fdms/kernel/linux-cachyos.bst
+    # (elements/freedesktop-sdk.bst): CachyOS on x86_64, Asahi (16K pages,
+    # drm/asahi, DCP) on aarch64 for Apple Silicon.
+    (?):
+    - arch == "x86_64":
+        freedesktop-sdk.bst:components/linux.bst: fdms/kernel/linux-cachyos.bst
+    - arch == "aarch64":
+        freedesktop-sdk.bst:components/linux.bst: fdms/kernel/linux-asahi.bst
     # gnome-build-meta has its own iio-sensor-proxy; zirconium's iio-niri
     # depends on freedesktop-sdk's, and the image must have only one
     freedesktop-sdk.bst:components/iio-sensor-proxy.bst: gnome-build-meta.bst:gnomeos-deps/iio-sensor-proxy.bst

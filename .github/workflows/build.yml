@@ -28,7 +28,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, asahi-aarch64]
     # Only changes to what the OS is built from, so that no build (and no
     # new nightly that only differs in its version) follows changes to the
     # docs, the update tooling or the servers' setup
@@ -48,6 +48,13 @@ on:
       - '!**.md'
   workflow_dispatch:
     inputs:
+      arch:
+        description: Target architecture (aarch64 uses the Apple Silicon Asahi kernel)
+        type: choice
+        options:
+          - x86_64
+          - aarch64
+        default: x86_64
       iso:
         description: Also build and upload the installer ISO
         type: boolean
@@ -60,10 +67,11 @@ on:
         default: false
 
 concurrency:
-  group: publish-${{ github.ref }}
+  group: publish-${{ github.ref }}-${{ inputs.arch || (github.ref_name == 'asahi-aarch64' && 'aarch64' || 'x86_64') }}
   cancel-in-progress: false
 
 env:
+  BUILD_ARCH: ${{ inputs.arch || (github.ref_name == 'asahi-aarch64' && 'aarch64' || 'x86_64') }}
   UPDATES_S3_ENDPOINT: ${{ vars.UPDATES_S3_ENDPOINT || 'https://fdms.o.bit.sc:11000' }}
   UPDATES_S3_BUCKET: ${{ vars.UPDATES_S3_BUCKET || 'fdms' }}
   ISO_S3_ENDPOINT: ${{ vars.ISO_S3_ENDPOINT || 'https://idukaimbkkoi.compat.objectstorage.us-ashburn-1.oraclecloud.com' }}
@@ -76,7 +84,7 @@ env:
 
 jobs:
   build:
-    runs-on: ${{ vars.FDMS_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ (inputs.arch || (github.ref_name == 'asahi-aarch64' && 'aarch64' || 'x86_64')) == 'aarch64' && 'ubuntu-24.04-arm' || vars.FDMS_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 355
     permissions:
       contents: write  # merge update branches into main
@@ -259,7 +267,7 @@ jobs:
             -v "${BST_CACHE}:/root/.cache/buildstream:rw" \
             -v "${RUNNER_TEMP}/${BST_CONFIG:-buildstream.conf}:/root/.config/buildstream.conf:ro" \
             -v "${RUNNER_TEMP}/fdms-cache:/root/.config/fdms-cache:ro" \
-            "${BST_IMAGE}" bst --colors -o recc "${BST_RECC:-passthrough}" "$@"
+            "${BST_IMAGE}" bst --colors -o arch "${BUILD_ARCH}" -o recc "${BST_RECC:-passthrough}" "$@"
           EOF
           chmod +x "${RUNNER_TEMP}/bst"
           echo "${RUNNER_TEMP}" >> "$GITHUB_PATH"
@@ -332,10 +340,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Upload aarch64 ISO artifact (branch test builds)
+        if: env.BUILD_ARCH == 'aarch64' && github.ref != 'refs/heads/main' && hashFiles('iso/disk.iso') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: fdms-asahi-aarch64-iso
+          path: iso/disk.iso
+          retention-days: 7
+
       - name: KVM and QEMU (GitHub-hosted runners)
         # GitHub's Linux runners have /dev/kvm, but only for root by default,
         # and no QEMU (utils/ci-vm/setup.sh installs the same packages)
-        if: runner.environment == 'github-hosted'
+        if: runner.environment == 'github-hosted' && env.BUILD_ARCH == 'x86_64'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf
@@ -348,6 +364,7 @@ jobs:
         # Boots the ISO in QEMU and waits for the live user's niri session
         # (.github/scripts/boot-test.py). Nothing is merged or published
         # unless it passes.
+        if: env.BUILD_ARCH == 'x86_64'
         run: |
           if [ ! -w /dev/kvm ]; then
             if [ "${RUNNER_ENVIRONMENT}" = self-hosted ]; then
@@ -407,9 +424,18 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           v=1.2.1
-          sum=d4b72ef67ba5fdf30a0f406a523bda3477d1d44abc545af165fa994092e9655a
+          case "${BUILD_ARCH}" in
+            x86_64)
+              desync_arch=amd64
+              sum=d4b72ef67ba5fdf30a0f406a523bda3477d1d44abc545af165fa994092e9655a
+              ;;
+            aarch64)
+              desync_arch=arm64
+              sum=d6a98ffd44449bf55a9eebc266be100cebae9a48eab135ce5a14e2e98eca6e0f
+              ;;
+          esac
           curl -fsSL --retry 3 -o "${RUNNER_TEMP}/desync.tar.gz" \
-            "https://github.com/folbricht/desync/releases/download/v${v}/desync_${v}_linux_amd64.tar.gz"
+            "https://github.com/folbricht/desync/releases/download/v${v}/desync_${v}_linux_${desync_arch}.tar.gz"
           echo "${sum}  ${RUNNER_TEMP}/desync.tar.gz" | sha256sum -c -
           mkdir -p "${RUNNER_TEMP}/bin"
           tar -xzf "${RUNNER_TEMP}/desync.tar.gz" -C "${RUNNER_TEMP}/bin" desync
@@ -445,7 +471,7 @@ jobs:
         run: |
           aws configure set default.s3.addressing_style path
           dest="s3://${S3_BUCKET}/${SYSUPDATE_BRANCH}/iso"
-          name="freedesktop-dms-${SYSUPDATE_BRANCH}-x86_64.iso"
+          name="freedesktop-dms-${SYSUPDATE_BRANCH}-${BUILD_ARCH}.iso"
           mv iso/disk.iso "iso/${name}"
           (cd iso && sha256sum "${name}" > "${name}.sha256" && echo "${IMAGE_VERSION}" > VERSION)
           # Upload progress: a line every 30 seconds (aws-cli v2; older
