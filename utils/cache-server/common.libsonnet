@@ -20,7 +20,7 @@
     },
   },
   storage: {
-    grpc: { client: { address: '127.0.0.1:8981' } },
+    grpc: { client: { address: 'unix:///sock/storage.sock' } },
   },
   localStore(dir, blockBytes, mapBytes, newBlocks, chunking=false): {
     'local': {
