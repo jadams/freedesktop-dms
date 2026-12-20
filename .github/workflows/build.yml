@@ -372,12 +372,9 @@ jobs:
         # unless it passes.
         run: |
           if [ "${BUILD_ARCH}" = aarch64 ]; then
-            # On ubuntu-24.04-arm, KVM may be unavailable or host page size may
-            # differ; boot-test.py auto-selects KVM if /dev/kvm is writable and
-            # otherwise falls back to multi-threaded TCG (which supports 16K pages).
-            timeout=900
-            [ -w /dev/kvm ] || timeout=1200
-            .github/scripts/boot-test.py --arch aarch64 --usb --timeout "${timeout}" \
+            # linux-asahi uses 16 KiB pages; boot-test.py uses multi-threaded
+            # TCG on 4K-granule cloud runners (auto-selecting KVM only on 16K hosts).
+            .github/scripts/boot-test.py --arch aarch64 --usb --timeout 1200 \
               iso/disk.iso --out "${RUNNER_TEMP}/boot-test"
           else
             if [ ! -w /dev/kvm ]; then

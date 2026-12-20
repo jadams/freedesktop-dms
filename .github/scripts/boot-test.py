@@ -149,11 +149,19 @@ def build_qemu_cmd(args, fw_code, vars_, extra, serial, report_log, qmp_sock, sc
         "-chardev", f"file,id=report,path={report_log}",
         "-device", "virtserialport,chardev=report,name=fdms.report",
         "-qmp", f"unix:{qmp_sock},server=on,wait=off",
-        "-nic", "user,model=virtio-net-pci",
+        "-netdev", "user,id=net0",
+        "-device", "virtio-net-pci,netdev=net0,romfile=",
         *creds,
     ]
     if args.arch == "aarch64":
-        use_kvm = args.accel == "kvm" or (args.accel == "auto" and os.access("/dev/kvm", os.R_OK | os.W_OK))
+        # linux-asahi uses 16 KiB pages (CONFIG_ARM64_16K_PAGES=y). Standard
+        # server ARM64 CPUs (e.g. Neoverse N1/N2 on cloud runners) lack 16K
+        # stage-1 granule support in hardware, so only auto-select KVM on a
+        # 16K host; multi-threaded TCG always supports 16K guests.
+        host_16k = os.sysconf("SC_PAGE_SIZE") == 16384
+        use_kvm = args.accel == "kvm" or (
+            args.accel == "auto" and host_16k and os.access("/dev/kvm", os.R_OK | os.W_OK)
+        )
         if use_kvm:
             accel_args = ["-enable-kvm", "-machine", "virt,gic-version=host", "-cpu", "host"]
         else:

@@ -56,6 +56,7 @@ class BootTestQemuCmdTest(unittest.TestCase):
         self.assertIn("virt,gic-version=3", cmd)
         self.assertIn("max", cmd)
         self.assertIn("virtio-gpu-pci", cmd)
+        self.assertIn("virtio-net-pci,netdev=net0,romfile=", cmd)
         self.assertNotIn("virtio-vga", cmd)
 
     def test_aarch64_kvm_cmd(self):
