@@ -55,12 +55,10 @@ type frame struct{ off, size uint64 }
 func readSeekTable(ctx context.Context, url string, idx desync.Index) ([]frame, error) {
 	n := len(idx.Chunks)
 	tableLen := 8*n + 9
-	data, _, total, err := rangeGet(ctx, url, fmt.Sprintf("bytes=-%d", 8+tableLen))
+	want := int64(8 + tableLen)
+	data, _, total, err := rangeGet(ctx, url, fmt.Sprintf("bytes=-%d", want), want)
 	if err != nil {
 		return nil, err
-	}
-	if len(data) != 8+tableLen {
-		return nil, fmt.Errorf("%s: no seek table for %d chunks", url, n)
 	}
 	le := binary.LittleEndian
 	footer := data[len(data)-9:]
@@ -75,22 +73,22 @@ func readSeekTable(ctx context.Context, url string, idx desync.Index) ([]frame, 
 	for i := range n {
 		e := data[8+8*i:]
 		size, plain := uint64(le.Uint32(e)), uint64(le.Uint32(e[4:]))
-		if plain != idx.Chunks[i].Size {
+		if size == 0 || size > maxRange || plain != idx.Chunks[i].Size {
 			return nil, fmt.Errorf("%s: frame %d does not match chunk %d", url, i, i)
 		}
 		frames[i] = frame{off, size}
 		off += size
 	}
-	if int64(off)+int64(len(data)) != total {
+	if uint64(total) < uint64(len(data)) || off != uint64(total)-uint64(len(data)) {
 		return nil, fmt.Errorf("%s: its seek table does not match its size", url)
 	}
 	return frames, nil
 }
 
-// rangeGet fetches one byte range (an HTTP Range value) and returns it, its
-// offset and the file's total size. A server that ignores ranges is an
-// error: its answer would be the whole file.
-func rangeGet(ctx context.Context, url, spec string) ([]byte, int64, int64, error) {
+// rangeGet fetches one byte range (an HTTP Range value) of expected bytes and
+// returns it, its offset and the file's total size. A server that ignores
+// ranges or answers with another length is an error.
+func rangeGet(ctx context.Context, url, spec string, expected int64) ([]byte, int64, int64, error) {
 	resp, err := doRange(ctx, url, spec)
 	if err != nil {
 		return nil, 0, 0, err
@@ -100,8 +98,11 @@ func rangeGet(ctx context.Context, url, spec string) ([]byte, int64, int64, erro
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("%s: %w", url, err)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, end-start+1))
-	if err == nil && int64(len(data)) != end-start+1 {
+	if got := end - start + 1; got != expected {
+		return nil, 0, 0, fmt.Errorf("%s: unexpected range length %d (want %d)", url, got, expected)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, expected))
+	if err == nil && int64(len(data)) != expected {
 		err = io.ErrUnexpectedEOF
 	}
 	return data, start, total, err
@@ -138,7 +139,7 @@ func contentRange(resp *http.Response) (start, end, total int64, err error) {
 	start, err1 := strconv.ParseInt(first, 10, 64)
 	end, err2 := strconv.ParseInt(last, 10, 64)
 	total, err3 := strconv.ParseInt(size, 10, 64)
-	if err := errors.Join(err1, err2, err3); err != nil || end < start {
+	if err := errors.Join(err1, err2, err3); err != nil || start < 0 || end < start || end >= total {
 		return 0, 0, 0, fmt.Errorf("bad Content-Range %q", v)
 	}
 	return start, end, total, nil
@@ -213,14 +214,21 @@ func (s *frameStore) chunk(id desync.ChunkID, i int) (*desync.Chunk, error) {
 // and runs no more than mergeGap apart (the gap's frames come along). It
 // returns the spans and their total size.
 func (s *frameStore) plan(have map[desync.ChunkID]bool) (spans []span, size uint64) {
+	var fileSize int64
+	if info, err := s.file.Stat(); err == nil {
+		fileSize = info.Size()
+	}
 	var need []int
 	for id, i := range s.byID {
 		if have[id] {
 			continue
 		}
-		if _, err := s.chunk(id, i); err == nil {
-			s.local[i] = true
-			continue
+		f := s.frames[i]
+		if fileSize > 0 && f.off+f.size <= uint64(fileSize) {
+			if _, err := s.chunk(id, i); err == nil {
+				s.local[i] = true
+				continue
+			}
 		}
 		need = append(need, i)
 	}

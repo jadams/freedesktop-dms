@@ -266,6 +266,10 @@ func fetch(ctx context.Context, url string) ([]byte, error) {
 	return nil, lastErr
 }
 
+// maxFetchBytes caps responses read into memory by fetchOnce (SHA256SUMS,
+// its signature, and .caibx indexes).
+var maxFetchBytes int64 = 64 << 20
+
 func fetchOnce(ctx context.Context, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -279,7 +283,14 @@ func fetchOnce(ctx context.Context, url string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s: %s", url, resp.Status)
 	}
-	return io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxFetchBytes {
+		return nil, fmt.Errorf("%s: response exceeds %s limit", url, humanBytes(uint64(maxFetchBytes)))
+	}
+	return data, nil
 }
 
 // verifySignature checks a detached OpenPGP signature (binary or armored)
