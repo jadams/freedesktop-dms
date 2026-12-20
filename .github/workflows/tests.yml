@@ -1,0 +1,99 @@
+# freedesktop-dms: unit tests for session/installer helpers (fast, on PRs) and
+# a scheduled weekly end-to-end install + reboot test in QEMU with swtpm.
+name: tests
+
+on:
+  pull_request:
+    paths:
+      - 'files/fdms/session/fdms-keyring-prompter'
+      - 'patches/gnome-build-meta/0006-*'
+      - 'tests/**'
+      - '.github/workflows/tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'files/fdms/session/fdms-keyring-prompter'
+      - 'patches/gnome-build-meta/0006-*'
+      - 'tests/**'
+      - '.github/workflows/tests.yml'
+  schedule:
+    - cron: '17 7 * * 0' # Sundays: end-to-end install + reboot test on the published ISO
+  workflow_dispatch:
+    inputs:
+      install_test:
+        description: Run the QEMU install-and-reboot test against the published ISO
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run Python unit tests
+        run: python3 -m unittest discover -s tests -v
+
+  install-test:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.install_test)
+    runs-on: ${{ vars.FDMS_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    env:
+      ISO_URL: https://objectstorage.us-ashburn-1.oraclecloud.com/n/idukaimbkkoi/b/fdms/o/nightly/iso/freedesktop-dms-nightly-x86_64.iso
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install QEMU, OVMF, and swtpm (GitHub-hosted runners)
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf swtpm swtpm-tools
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Download and verify latest published ISO
+        run: |
+          mkdir -p "${RUNNER_TEMP}/install-test"
+          cd "${RUNNER_TEMP}/install-test"
+          curl -fsSL --retry 3 -O "${ISO_URL}"
+          curl -fsSL --retry 3 -O "${ISO_URL}.sha256"
+          sha256sum -c freedesktop-dms-nightly-x86_64.iso.sha256
+
+      - name: Install to virtual disk with software TPM
+        run: |
+          test -w /dev/kvm || { echo "No write access to /dev/kvm"; exit 1; }
+          check='python3 -c "import sys,dbus,dbus.mainloop.glib; from gi.repository import GLib; dbus.mainloop.glib.DBusGMainLoop(set_as_default=True); i=dbus.Interface(dbus.SystemBus().get_object(\"org.gnome.Installer1\",\"/org/gnome/Installer\"),\"org.gnome.Installer1\"); l=GLib.MainLoop(); rc=[1]; i.connect_to_signal(\"InstallationFinished\", lambda: (rc.__setitem__(0,0), l.quit())); i.connect_to_signal(\"InstallationFailed\", lambda m: (print(m, file=sys.stderr), l.quit())); i.InstallWithUser(\"vda\", False, \"Test User\", \"testuser\", \"testpassword\", \"en_US.UTF-8\", \"us\", \"UTC\"); GLib.timeout_add_seconds(600, l.quit); l.run(); sys.exit(rc[0])"'
+          .github/scripts/boot-test.py "${RUNNER_TEMP}/install-test/freedesktop-dms-nightly-x86_64.iso" \
+            --disk "${RUNNER_TEMP}/install-test/disk.raw" \
+            --tpm \
+            --vars "${RUNNER_TEMP}/install-test/OVMF_VARS.fd" \
+            --timeout 900 \
+            --out "${RUNNER_TEMP}/install-test/install-logs" \
+            --check "${check}"
+
+      - name: Boot installed system and verify user account
+        run: |
+          mkdir -p "${RUNNER_TEMP}/install-test/reboot-logs"
+          cp -a "${RUNNER_TEMP}/install-test/install-logs/tpm" "${RUNNER_TEMP}/install-test/reboot-logs/tpm"
+          .github/scripts/boot-test.py none \
+            --disk "${RUNNER_TEMP}/install-test/disk.raw" \
+            --tpm \
+            --vars "${RUNNER_TEMP}/install-test/OVMF_VARS.fd" \
+            --timeout 600 \
+            --out "${RUNNER_TEMP}/install-test/reboot-logs" \
+            --check 'id testuser >/dev/null && systemctl is-active greetd.service >/dev/null'
+
+      - name: Upload install test logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: install-test-logs
+          path: |
+            ${{ runner.temp }}/install-test/install-logs/
+            ${{ runner.temp }}/install-test/reboot-logs/
+          if-no-files-found: ignore
+          retention-days: 14
