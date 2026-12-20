@@ -1,0 +1,4 @@
+# Default configuration for Asahi Linux early-boot stack updates (update-m1n1).
+# Set M1N1_UPDATE_DISABLED=1 to skip automatic boot.bin refreshes on boot.
+SOURCE="/usr/lib/asahi-boot"
+DTBS="/usr/lib/modules/$(uname -r)/dtbs"

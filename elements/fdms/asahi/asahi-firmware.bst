@@ -1,0 +1,36 @@
+# Asahi Linux vendor firmware extraction library and CLI (asahi-fwextract),
+# used by asahi-fwupdate to refresh vendorfw/firmware.cpio on the ESP.
+kind: manual
+
+build-depends:
+- freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
+- freedesktop-sdk.bst:components/python3.bst
+
+depends:
+- freedesktop-sdk.bst:components/python3.bst
+- fdms/asahi/lzfse.bst
+
+variables:
+  strip-binaries: ''
+
+config:
+  install-commands:
+  - |
+    purelib="$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+    install -d "%{install-root}${purelib}/asahi_firmware"
+    cp -a asahi_firmware/. "%{install-root}${purelib}/asahi_firmware/"
+    python3 -m compileall -q -f -d "${purelib}/asahi_firmware" "%{install-root}${purelib}/asahi_firmware"
+    install -d "%{install-root}%{bindir}"
+    cat > "%{install-root}%{bindir}/asahi-fwextract" <<'EOF'
+    #!/usr/bin/python3
+    import sys
+    from asahi_firmware.update import main
+    sys.exit(main())
+    EOF
+    chmod 0755 "%{install-root}%{bindir}/asahi-fwextract"
+
+sources:
+- kind: git_repo
+  url: github:AsahiLinux/asahi-installer.git
+  track: v*
+  ref: v0.9.2-0-gdffbb38ef0c00c0431c609ecd8a00f42deb5b24c

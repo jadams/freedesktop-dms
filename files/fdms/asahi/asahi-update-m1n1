@@ -1,0 +1,184 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Refresh <ESP>/m1n1/boot.bin (m1n1 stage 2 + kernel DTBs + U-Boot) on
+# installed Apple Silicon systems while strictly refusing to auto-downgrade.
+set -eu
+
+DT_ESP_PATH="${ASAHI_ESP_DT_PATH:-/proc/device-tree/chosen/asahi,efi-system-partition}"
+DEFAULT_CONF="${ASAHI_DEFAULT_CONF:-/etc/default/update-m1n1}"
+BOOT_DIR="${ASAHI_BOOT_DIR:-/usr/lib/asahi-boot}"
+OS_RELEASE="${ASAHI_OS_RELEASE:-/usr/lib/os-release}"
+KERNEL_RELEASE="${ASAHI_KERNEL_RELEASE:-$(uname -r)}"
+UPDATE_M1N1_BIN="${ASAHI_UPDATE_M1N1_BIN:-/usr/bin/update-m1n1}"
+M1N1_CONF="${ASAHI_M1N1_CONF:-/etc/m1n1.conf}"
+
+if [ ! -r "$DT_ESP_PATH" ]; then
+    exit 0
+fi
+
+esp_uuid="$(tr -d '\0\r\n' < "$DT_ESP_PATH")"
+if [ -z "$esp_uuid" ]; then
+    exit 0
+fi
+
+if [ -e "$DEFAULT_CONF" ]; then
+    # shellcheck source=/dev/null
+    . "$DEFAULT_CONF"
+fi
+
+if [ -n "${M1N1_UPDATE_DISABLED:-}" ]; then
+    echo "asahi-update-m1n1: disabled via $DEFAULT_CONF" >&2
+    exit 0
+fi
+
+SOURCE="${SOURCE:-$BOOT_DIR}"
+M1N1="${M1N1:-$SOURCE/m1n1.bin}"
+U_BOOT="${U_BOOT:-$SOURCE/u-boot-nodtb.bin}"
+DTBS="${ASAHI_DTBS_DIR:-${DTBS:-/usr/lib/modules/${KERNEL_RELEASE}/dtbs}}"
+
+if [ ! -r "$M1N1" ] || [ ! -r "$U_BOOT" ]; then
+    echo "asahi-update-m1n1: missing m1n1 or u-boot payload in $SOURCE" >&2
+    exit 0
+fi
+
+if [ -d "$DTBS" ]; then
+    has_dtb=0
+    for f in "$DTBS"/apple/t6*.dtb "$DTBS"/apple/t81*.dtb; do
+        if [ -r "$f" ]; then
+            has_dtb=1
+            break
+        fi
+    done
+    if [ "$has_dtb" -eq 0 ]; then
+        echo "asahi-update-m1n1: no Apple DTBs found under $DTBS" >&2
+        exit 0
+    fi
+fi
+
+read_ver_file() {
+    if [ -r "$1" ]; then
+        tr -d '\r\n' < "$1"
+    else
+        printf '0'
+    fi
+}
+
+read_image_version() {
+    if [ -r "$OS_RELEASE" ]; then
+        val="$(sed -n 's/^IMAGE_VERSION=//p' "$OS_RELEASE" | head -n1 | tr -d '"'\''\r\n')"
+        if [ -n "$val" ]; then
+            printf '%s' "$val"
+            return
+        fi
+    fi
+    printf '0'
+}
+
+# Returns 0 (true) if $1 is strictly greater than $2 under GNU version sort.
+version_gt() {
+    a="$1"
+    b="$2"
+    if [ "$a" = "$b" ]; then
+        return 1
+    fi
+    highest="$(printf '%s\n%s\n' "$a" "$b" | sort -V | tail -n1)"
+    [ "$highest" = "$a" ]
+}
+
+OS_M1N1_VERSION="$(read_ver_file "$SOURCE/m1n1.version")"
+OS_UBOOT_VERSION="$(read_ver_file "$SOURCE/u-boot.version")"
+OS_KERNEL_VERSION="$KERNEL_RELEASE"
+OS_IMAGE_VERSION="$(read_image_version)"
+if [ -r "$M1N1_CONF" ]; then
+    OS_CONF_SHA256="$(sha256sum "$M1N1_CONF" | cut -d' ' -f1)"
+else
+    OS_CONF_SHA256="none"
+fi
+
+umount_esp=0
+if [ -n "${ASAHI_TARGET_ESP:-}" ]; then
+    esp_mount="$ASAHI_TARGET_ESP"
+else
+    . /usr/share/asahi-scripts/functions.sh
+    esp_mount="/run/.system-efi"
+    mount_sys_esp "$esp_mount"
+    umount_esp=1
+fi
+
+cleanup() {
+    if [ "$umount_esp" -eq 1 ]; then
+        umount "$esp_mount" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
+m1n1_dir="$esp_mount/m1n1"
+target="$m1n1_dir/boot.bin"
+stamp="$m1n1_dir/.fdms-boot-stamp"
+
+if [ ! -d "$m1n1_dir" ]; then
+    echo "asahi-update-m1n1: $m1n1_dir not found on ESP; skipping" >&2
+    exit 0
+fi
+
+if [ -r "$stamp" ]; then
+    ESP_M1N1_VERSION=""
+    ESP_UBOOT_VERSION=""
+    ESP_KERNEL_VERSION=""
+    ESP_IMAGE_VERSION=""
+    ESP_CONF_SHA256=""
+    while IFS='=' read -r k v; do
+        case "$k" in
+            M1N1_VERSION) ESP_M1N1_VERSION="$v" ;;
+            UBOOT_VERSION) ESP_UBOOT_VERSION="$v" ;;
+            KERNEL_VERSION) ESP_KERNEL_VERSION="$v" ;;
+            IMAGE_VERSION) ESP_IMAGE_VERSION="$v" ;;
+            CONF_SHA256) ESP_CONF_SHA256="$v" ;;
+        esac
+    done < "$stamp"
+
+    : "${ESP_M1N1_VERSION:=0}"
+    : "${ESP_UBOOT_VERSION:=0}"
+    : "${ESP_KERNEL_VERSION:=0}"
+    : "${ESP_IMAGE_VERSION:=0}"
+    : "${ESP_CONF_SHA256:=}"
+
+    if version_gt "$ESP_M1N1_VERSION" "$OS_M1N1_VERSION"; then
+        echo "asahi-update-m1n1: refusing downgrade of m1n1 ($ESP_M1N1_VERSION -> $OS_M1N1_VERSION)" >&2
+        exit 0
+    fi
+    if version_gt "$ESP_UBOOT_VERSION" "$OS_UBOOT_VERSION"; then
+        echo "asahi-update-m1n1: refusing downgrade of u-boot ($ESP_UBOOT_VERSION -> $OS_UBOOT_VERSION)" >&2
+        exit 0
+    fi
+    if version_gt "$ESP_KERNEL_VERSION" "$OS_KERNEL_VERSION"; then
+        echo "asahi-update-m1n1: refusing downgrade of kernel DTBs ($ESP_KERNEL_VERSION -> $OS_KERNEL_VERSION)" >&2
+        exit 0
+    fi
+    if [ "$ESP_M1N1_VERSION" = "$OS_M1N1_VERSION" ] \
+        && [ "$ESP_UBOOT_VERSION" = "$OS_UBOOT_VERSION" ] \
+        && [ "$ESP_KERNEL_VERSION" = "$OS_KERNEL_VERSION" ]; then
+        if version_gt "$ESP_IMAGE_VERSION" "$OS_IMAGE_VERSION"; then
+            echo "asahi-update-m1n1: refusing downgrade of OS image ($ESP_IMAGE_VERSION -> $OS_IMAGE_VERSION)" >&2
+            exit 0
+        fi
+        if [ "$ESP_IMAGE_VERSION" = "$OS_IMAGE_VERSION" ] \
+            && [ "$ESP_CONF_SHA256" = "$OS_CONF_SHA256" ] \
+            && [ -s "$target" ]; then
+            exit 0
+        fi
+    fi
+fi
+
+SOURCE="$SOURCE" M1N1="$M1N1" U_BOOT="$U_BOOT" DTBS="$DTBS" CONFIG="$M1N1_CONF" \
+    "$UPDATE_M1N1_BIN" "$target"
+
+cat > "${stamp}.new" <<EOF
+M1N1_VERSION=${OS_M1N1_VERSION}
+UBOOT_VERSION=${OS_UBOOT_VERSION}
+KERNEL_VERSION=${OS_KERNEL_VERSION}
+IMAGE_VERSION=${OS_IMAGE_VERSION}
+CONF_SHA256=${OS_CONF_SHA256}
+EOF
+mv -f "${stamp}.new" "$stamp"
+sync "$target" "$stamp" 2>/dev/null || sync

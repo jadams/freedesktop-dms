@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh Apple Silicon early-boot stack (m1n1, DTBs, U-Boot)
+After=local-fs.target
+ConditionPathExists=/proc/device-tree/chosen/asahi,efi-system-partition
+ConditionKernelCommandLine=!root=live:gnomeos
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/asahi-update-m1n1
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
