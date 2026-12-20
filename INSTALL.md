@@ -2,9 +2,10 @@
 
 You need:
 
-- A PC with UEFI and an x86-64-v3 CPU (Intel Haswell / AMD Zen 1 or newer).
-  A TPM 2.0 is recommended: with one, the disk is encrypted and unlocks by
-  itself at boot.
+- A PC with UEFI and an x86-64-v3 CPU (Intel Haswell / AMD Zen 1 or newer)
+  — a TPM 2.0 is recommended (with one, the disk is encrypted and unlocks by
+  itself at boot) — **or** an Apple Silicon Mac (M1/M2, `aarch64`; see
+  [Installing on Apple Silicon](#installing-on-apple-silicon-m1m2-macs) below).
 - A USB stick of 8 GB or more. Everything on it is erased.
 
 ## Before you install: TPM and firmware
@@ -197,3 +198,92 @@ not touched.)
 If you lost the recovery key: as long as the TPM still unlocks the disk, you
 can add a new one (it unlocks with the TPM and prints the new key):
 `run0 systemd-cryptenroll --unlock-tpm2-device=auto --recovery-key /dev/disk/by-partlabel/root`.
+
+## Installing on Apple Silicon (M1/M2 Macs)
+
+Apple Silicon support (`aarch64`, 16 KiB pages, Asahi kernel + `drm/asahi` +
+`speakersafetyd` + `asahi-audio`) is designed to dual-boot alongside macOS using
+the [Asahi Linux UEFI-only environment](https://asahilinux.org/docs/alt/policy/).
+
+> [!WARNING]
+> **Back up macOS before starting.** Never erase or repartition the internal
+> disk manually: wiping the Apple stub container or APFS partitions requires a
+> DFU restore from a second Mac. FileVault on macOS can stay enabled as long as
+> there is enough free space inside the volume to shrink it (remove stale Time
+> Machine local snapshots if macOS refuses to resize).
+
+### 1. Provision the Asahi UEFI-only environment from macOS
+
+From macOS, run the official Asahi installer and choose **"UEFI environment
+only (m1n1 + U-Boot + ESP)"**:
+
+```sh
+curl https://alx.sh | sh
+```
+
+This shrinks macOS, creates the stub APFS container with `m1n1` stage 1, creates
+a 500 MB EFI System Partition containing `m1n1/boot.bin` and the extracted
+Apple `vendorfw/firmware.cpio` (Wi-Fi/Bluetooth blobs), and leaves the remaining
+region as unallocated free space.
+
+### 2. Download the `aarch64` ISO and write it to USB
+
+Published nightly `aarch64` ISOs live alongside the `x86_64` ISO (branch test
+builds on `asahi-aarch64` also upload `fdms-asahi-aarch64-iso` as a GitHub
+Actions artifact):
+
+- <https://objectstorage.us-ashburn-1.oraclecloud.com/n/idukaimbkkoi/b/fdms/o/nightly/iso/freedesktop-dms-nightly-aarch64.iso>
+- checksum: [`freedesktop-dms-nightly-aarch64.iso.sha256`](https://objectstorage.us-ashburn-1.oraclecloud.com/n/idukaimbkkoi/b/fdms/o/nightly/iso/freedesktop-dms-nightly-aarch64.iso.sha256)
+- version: [`VERSION-aarch64`](https://objectstorage.us-ashburn-1.oraclecloud.com/n/idukaimbkkoi/b/fdms/o/nightly/iso/VERSION-aarch64)
+
+Write the ISO raw to the USB stick (same as step 2 above, e.g. from macOS):
+
+```sh
+sha256sum -c freedesktop-dms-nightly-aarch64.iso.sha256
+diskutil unmountDisk /dev/diskN
+sudo dd if=freedesktop-dms-nightly-aarch64.iso of=/dev/rdiskN bs=4m
+```
+
+### 3. Boot the installer from USB
+
+1. Power off the Mac, plug in the USB stick, and hold the power button until
+   "Loading startup options" appears.
+2. Select the Asahi UEFI-only boot entry. U-Boot scans USB media and chainloads
+   the stick's `EFI/BOOT/BOOTAA64.EFI` (`systemd-boot`) and Asahi 16K UKI.
+3. During initramfs boot, `asahi-vendorfw` mounts the internal Asahi ESP by
+   `/proc/device-tree/chosen/asahi,efi-system-partition` and unpacks
+   `vendorfw/firmware.cpio` to `/run/vendorfw` so Wi-Fi and Bluetooth work in
+   the live session.
+
+### 4. Install into free space (with passphrase FDE)
+
+When booted on a provisioned Apple Silicon Mac, the installer automatically
+enters **Asahi free-space mode**:
+
+- It refuses to erase the internal disk and preserves macOS, the stub APFS
+  container, and `m1n1/` + `vendorfw/` on the existing Asahi ESP.
+- It creates the A/B `/usr` (EROFS + dm-verity) and encrypted root (LUKS2 +
+  Btrfs) partitions strictly inside the unallocated free space, and installs
+  `systemd-boot` and the UKI onto the existing Asahi ESP.
+- Because Apple Silicon has no TPM 2.0 and no UEFI Secure Boot, the installer
+  prompts for a **disk encryption passphrase** (typed on every boot) and
+  displays a one-time **ModHex recovery key** — write it down and keep it safe.
+- Skip step 5 (Secure Boot): Secure Boot enrollment does not apply on Apple
+  Silicon.
+
+### 5. Updates and Apple Silicon maintenance
+
+- **OS updates:** `fdms-update` / `updatectl` pulls `aarch64` `systemd-sysupdate`
+  images from the same update server as `x86_64`.
+- **Early-boot stack (`m1n1` + DTBs + U-Boot):** On installed boots,
+  `asahi-update-m1n1.service` refreshes `<ESP>/m1n1/boot.bin` whenever an OS
+  update brings a newer `m1n1`, U-Boot, or kernel DTB set (keeping
+  `boot.bin.old` as a backup) and strictly refuses to auto-downgrade if you roll
+  back to an older `/usr` slot. To opt out, set `M1N1_UPDATE_DISABLED=1` in
+  `/etc/default/update-m1n1`.
+- **Audio & speaker protection:** `speakersafetyd` (activated automatically by
+  udev on supported Apple Silicon Macs) and `asahi-audio` PipeWire/WirePlumber
+  LV2 DSP graphs (`bankstown`, `triforce`, `lsp-plugins`) are installed and
+  enabled out of the box.
+- **Vendor firmware refresh:** If macOS is updated and you need to re-extract
+  vendor firmware, run `sudo asahi-fwupdate`.

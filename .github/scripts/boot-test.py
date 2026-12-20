@@ -40,10 +40,11 @@ import tempfile
 import time
 import zlib
 
-# Ubuntu's (the CI runner); elsewhere set OVMF_CODE and OVMF_VARS, e.g. QEMU's
-# own /usr/share/qemu/edk2-x86_64-code.fd and edk2-i386-vars.fd
+# Ubuntu's (the CI runner); elsewhere set OVMF_CODE/OVMF_VARS or AAVMF_CODE/AAVMF_VARS
 OVMF_CODE = os.environ.get("OVMF_CODE", "/usr/share/OVMF/OVMF_CODE_4M.fd")
 OVMF_VARS = os.environ.get("OVMF_VARS", "/usr/share/OVMF/OVMF_VARS_4M.fd")
+AAVMF_CODE = os.environ.get("AAVMF_CODE", "/usr/share/AAVMF/AAVMF_CODE.fd")
+AAVMF_VARS = os.environ.get("AAVMF_VARS", "/usr/share/AAVMF/AAVMF_VARS.fd")
 MARKER = "FDMS-BOOT-TEST:"
 
 # The live ISO logs the passwordless "live" user straight into niri
@@ -130,16 +131,63 @@ def qmp(path, *commands, timeout=10):
                     pass
 
 
+def build_qemu_cmd(args, fw_code, vars_, extra, serial, report_log, qmp_sock, script):
+    creds = [
+        *credential("systemd.extra-unit.fdms-boot-test.service", UNIT),
+        *credential("systemd.unit-dropin.multi-user.target", "[Unit]\nWants=fdms-boot-test.service\n"),
+        *credential("fdms-boot-test.sh", script),
+        *[arg for c in args.credential for arg in credential(*c.split("=", 1))],
+    ]
+    common = [
+        "-m", args.memory, "-smp", "4", "-no-reboot",
+        "-drive", f"if=pflash,format=raw,readonly=on,file={fw_code}",
+        "-drive", f"if=pflash,format=raw,file={vars_}",
+        *extra,
+        "-display", "none",
+        "-serial", f"file:{serial}",
+        "-device", "virtio-serial-pci",
+        "-chardev", f"file,id=report,path={report_log}",
+        "-device", "virtserialport,chardev=report,name=fdms.report",
+        "-qmp", f"unix:{qmp_sock},server=on,wait=off",
+        "-nic", "user,model=virtio-net-pci",
+        *creds,
+    ]
+    if args.arch == "aarch64":
+        use_kvm = args.accel == "kvm" or (args.accel == "auto" and os.access("/dev/kvm", os.R_OK | os.W_OK))
+        if use_kvm:
+            accel_args = ["-enable-kvm", "-machine", "virt,gic-version=host", "-cpu", "host"]
+        else:
+            accel_args = ["-accel", "tcg,thread=multi", "-machine", "virt,gic-version=3", "-cpu", "max"]
+        return [
+            "qemu-system-aarch64",
+            *accel_args,
+            "-device", "virtio-gpu-pci",
+            *common,
+        ]
+    return [
+        "qemu-system-x86_64", "-enable-kvm",
+        "-machine", "q35,smm=on" if args.secure_firmware else "q35",
+        *(["-global", "driver=cfi.pflash01,property=secure,value=on"] if args.secure_firmware else []),
+        "-cpu", "host",
+        "-device", "virtio-vga",
+        *common,
+    ]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("iso", help='the ISO to boot, or "none" to boot from --disk')
+    ap.add_argument("--arch", choices=["x86_64", "aarch64"], default="x86_64",
+                    help="guest architecture (default: x86_64)")
+    ap.add_argument("--accel", choices=["auto", "kvm", "tcg"], default="auto",
+                    help="QEMU accelerator for aarch64 (default: auto, falls back to TCG without /dev/kvm)")
     ap.add_argument("--out", default="boot-test")
     ap.add_argument("--timeout", type=int, default=900, help="seconds until the VM must have reported")
     ap.add_argument("--check", default=DEFAULT_CHECK, help="shell condition, run in the VM, that must succeed")
     ap.add_argument("--memory", default="6G")
     ap.add_argument("--disk", help="virtio disk image (created sparse, 64G, when missing)")
     ap.add_argument("--tpm", action="store_true", help="software TPM 2.0, state in DIR/tpm")
-    ap.add_argument("--vars", help="UEFI variable store to keep (copied from OVMF_VARS when missing)")
+    ap.add_argument("--vars", help="UEFI variable store to keep (copied from OVMF_VARS/AAVMF_VARS when missing)")
     ap.add_argument("--secure-firmware", action="store_true",
                     help="firmware with Secure Boot support (SMM; OVMF_CODE must be a secure build); "
                          "a fresh --vars is in Setup Mode")
@@ -159,17 +207,24 @@ def main():
     script = SCRIPT.format(marker=MARKER, wait=wait, tries=max(1, args.timeout // 3 // 5),
                            check=args.check, check_q=re.sub(r"[\\'\"$`]", "", args.check))
 
+    fw_code = AAVMF_CODE if args.arch == "aarch64" else OVMF_CODE
+    fw_vars = AAVMF_VARS if args.arch == "aarch64" else OVMF_VARS
+
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
         vars_ = pathlib.Path(args.vars) if args.vars else tmp / "OVMF_VARS.fd"
         if not vars_.exists():
-            vars_.write_bytes(pathlib.Path(OVMF_VARS).read_bytes())
+            vars_.write_bytes(pathlib.Path(fw_vars).read_bytes())
         qmp_sock = tmp / "qmp.sock"
         extra = []
         if args.iso != "none" and args.usb:
             extra += ["-device", "qemu-xhci,id=xhci",
                       "-drive", f"if=none,id=stick,file={args.iso},format=raw,readonly=on",
                       "-device", "usb-storage,bus=xhci.0,drive=stick,removable=on"]
+        elif args.iso != "none" and args.arch == "aarch64":
+            extra += ["-device", "virtio-scsi-pci,id=scsi0",
+                      "-drive", f"if=none,id=cd0,file={args.iso},format=raw,readonly=on",
+                      "-device", "scsi-cd,bus=scsi0.0,drive=cd0"]
         elif args.iso != "none":
             extra += ["-drive", f"file={args.iso},media=cdrom,readonly=on"]
         if args.disk:
@@ -191,28 +246,10 @@ def main():
                     if sock.exists():
                         break
                     time.sleep(0.1)
+                tpm_dev = "tpm-tis-device" if args.arch == "aarch64" else "tpm-crb"
                 extra += ["-chardev", f"socket,id=chrtpm,path={sock}",
-                          "-tpmdev", "emulator,id=tpm0,chardev=chrtpm", "-device", "tpm-crb,tpmdev=tpm0"]
-            cmd = [
-                "qemu-system-x86_64", "-enable-kvm", "-machine", "q35,smm=on" if args.secure_firmware else "q35",
-                *(["-global", "driver=cfi.pflash01,property=secure,value=on"] if args.secure_firmware else []),
-                "-cpu", "host",
-                "-m", args.memory, "-smp", "4", "-no-reboot",
-                "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
-                "-drive", f"if=pflash,format=raw,file={vars_}",
-                *extra,
-                "-device", "virtio-vga", "-display", "none",
-                "-serial", f"file:{serial}",
-                "-device", "virtio-serial-pci",
-                "-chardev", f"file,id=report,path={report_log}",
-                "-device", "virtserialport,chardev=report,name=fdms.report",
-                "-qmp", f"unix:{qmp_sock},server=on,wait=off",
-                "-nic", "user,model=virtio-net-pci",
-                *credential("systemd.extra-unit.fdms-boot-test.service", UNIT),
-                *credential("systemd.unit-dropin.multi-user.target", "[Unit]\nWants=fdms-boot-test.service\n"),
-                *credential("fdms-boot-test.sh", script),
-                *[arg for c in args.credential for arg in credential(*c.split("=", 1))],
-            ]
+                          "-tpmdev", "emulator,id=tpm0,chardev=chrtpm", "-device", f"{tpm_dev},tpmdev=tpm0"]
+            cmd = build_qemu_cmd(args, fw_code, vars_, extra, serial, report_log, qmp_sock, script)
             start = time.monotonic()
             vm = subprocess.Popen(cmd)
             try:

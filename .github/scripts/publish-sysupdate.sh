@@ -5,10 +5,13 @@
 # .gitlab-ci/scripts/publish-sysupdate-to-s3.sh, plus pruning of old
 # versions.
 #
-# Each version uploads its own SHA256SUMS.version.<version>. The published
-# SHA256SUMS is the concatenation of the newest KEEP_VERSIONS of those, signed
-# with the distribution key (overlay/gnome-build-meta/files/boot-keys/private-key). Files that belong
-# only to older versions are deleted after the new SHA256SUMS is live.
+# Each arch+version uploads its own SHA256SUMS.version.<arch>.<version>.
+# The published SHA256SUMS is the concatenation of the newest KEEP_VERSIONS
+# per architecture, signed with the distribution key
+# (overlay/gnome-build-meta/files/boot-keys/private-key). Files that belong
+# only to dropped versions are deleted after the new SHA256SUMS is live.
+# Legacy unprefixed SHA256SUMS.version.<version> listings (from before multi-arch)
+# are treated as x86_64 and cleaned up naturally as newer x86_64 versions land.
 #
 # Delta downloads (fdms-update, files/fdms/update): each file of at least
 # 16 MiB gets a desync chunk index, F.caibx (of F uncompressed), so clients
@@ -21,8 +24,10 @@
 set -euo pipefail
 
 : "${IMAGE_VERSION:?}" "${S3_ENDPOINT:?}" "${S3_BUCKET:?}" "${S3_PREFIX:?}"
+arch="${BUILD_ARCH:-x86_64}"
 keep="${KEEP_VERSIONS:-2}"
 dest="s3://${S3_BUCKET}/${S3_PREFIX%/}/"
+manifest="SHA256SUMS.version.${arch}.${IMAGE_VERSION}"
 scripts="$(cd "$(dirname "$0")" && pwd)"
 s3() { aws --endpoint-url "${S3_ENDPOINT}" s3 "$@"; }
 # Upload progress: a line every 30 seconds (aws-cli v2; older versions upload
@@ -51,36 +56,74 @@ done
 raw=(*.raw)
 [ "${#raw[@]}" -eq 0 ] || zstd --rm -q -T0 "${raw[@]}"
 shopt -u nullglob
-rm -f SHA256SUMS "SHA256SUMS.version.${IMAGE_VERSION}"
-sha256sum -- * > "${work}/SHA256SUMS.version.${IMAGE_VERSION}"
-[ "${#plain[@]}" -eq 0 ] || printf '%s\n' "${plain[@]}" >> "${work}/SHA256SUMS.version.${IMAGE_VERSION}"
+rm -f SHA256SUMS "SHA256SUMS.version.${IMAGE_VERSION}" "${manifest}"
+sha256sum -- * > "${work}/${manifest}"
+[ "${#plain[@]}" -eq 0 ] || printf '%s\n' "${plain[@]}" >> "${work}/${manifest}"
 
 # Images first, then this version's listing, then the combined SHA256SUMS, so
 # an interrupted upload never leaves a version file pointing at missing images.
 s3 cp --recursive "${progress[@]}" . "${dest}"
-s3 cp --only-show-errors "${work}/SHA256SUMS.version.${IMAGE_VERSION}" "${dest}SHA256SUMS.version.${IMAGE_VERSION}"
+s3 cp --only-show-errors "${work}/${manifest}" "${dest}${manifest}"
 
 s3 cp --recursive --only-show-errors "${dest}" "${work}/" \
     --exclude "*" --include "SHA256SUMS.version.*"
 
-mapfile -t versions < <(cd "${work}" && ls SHA256SUMS.version.* | sed 's/^SHA256SUMS\.version\.//' | sort -V)
-# "${versions[@]: -n}" expands to nothing when there are fewer than n
-if (( ${#versions[@]} > keep )); then
-    kept=("${versions[@]: -${keep}}")
-else
-    kept=("${versions[@]}")
-fi
-echo "Versions in bucket: ${versions[*]}"
-echo "Keeping: ${kept[*]}"
+# Group manifests by architecture and keep the newest $keep per architecture.
+# Legacy SHA256SUMS.version.<version> files (no arch prefix) belong to x86_64.
+declare -A arch_files=()
+for path in "${work}"/SHA256SUMS.version.*; do
+    [ -e "${path}" ] || continue
+    base=$(basename "${path}")
+    rest=${base#SHA256SUMS.version.}
+    case "${rest}" in
+        x86_64.*|aarch64.*|ppc64le.*|riscv64.*)
+            m_arch=${rest%%.*}
+            m_ver=${rest#*.}
+            ;;
+        *)
+            m_arch=x86_64
+            m_ver=${rest}
+            ;;
+    esac
+    arch_files["${m_arch}"]+="${m_ver}	${base}"$'\n'
+done
+
+kept_manifests=()
+dropped_manifests=()
+current_kept=0
+for m_arch in $(printf '%s\n' "${!arch_files[@]}" | sort); do
+    mapfile -t sorted < <(printf '%s' "${arch_files[${m_arch}]}" | sort -t $'\t' -k1,1 -V)
+    total=${#sorted[@]}
+    start=0
+    if (( total > keep )); then
+        start=$(( total - keep ))
+    fi
+    kept_vers=()
+    for (( i = 0; i < total; i++ )); do
+        ver=${sorted[i]%%$'\t'*}
+        base=${sorted[i]#*$'\t'}
+        if (( i >= start )); then
+            kept_manifests+=("${base}")
+            kept_vers+=("${ver}")
+            if [ "${base}" = "${manifest}" ]; then
+                current_kept=1
+            fi
+        else
+            dropped_manifests+=("${base}")
+        fi
+    done
+    echo "Keeping (${m_arch}): ${kept_vers[*]}"
+done
+
 # Never publish (or prune for) a listing without the version just uploaded
-if ! grep -qxF "${IMAGE_VERSION}" <<< "$(printf '%s\n' "${kept[@]}")"; then
-    echo "${IMAGE_VERSION} is not among the kept versions; not publishing" >&2
+if [ "${current_kept}" -ne 1 ]; then
+    echo "${manifest} is not among the kept versions for ${arch}; not publishing" >&2
     exit 1
 fi
 
 : > "${work}/SHA256SUMS"
-for v in "${kept[@]}"; do
-    cat "${work}/SHA256SUMS.version.${v}" >> "${work}/SHA256SUMS"
+for base in "${kept_manifests[@]}"; do
+    cat "${work}/${base}" >> "${work}/SHA256SUMS"
 done
 gpg --homedir="${GITHUB_WORKSPACE:-$PWD/..}/overlay/gnome-build-meta/files/boot-keys/private-key" --batch --yes \
     --output "${work}/SHA256SUMS.gpg" --detach-sig "${work}/SHA256SUMS"
@@ -92,17 +135,14 @@ done
 # Prune files of versions that dropped out of SHA256SUMS (*.plain entries are
 # synthetic hashes of uncompressed images and are never uploaded).
 awk '{sub(/^\*/, "", $2); if ($2 !~ /\.plain$/) print $2}' "${work}/SHA256SUMS" | sort -u > "${work}/live"
-for v in "${versions[@]}"; do
-    if grep -qxF "${v}" <<< "$(printf '%s\n' "${kept[@]}")"; then
-        continue
-    fi
-    echo "Pruning ${v}"
-    awk '{sub(/^\*/, "", $2); if ($2 !~ /\.plain$/) print $2}' "${work}/SHA256SUMS.version.${v}" | sort -u |
+for base in "${dropped_manifests[@]}"; do
+    echo "Pruning ${base}"
+    awk '{sub(/^\*/, "", $2); if ($2 !~ /\.plain$/) print $2}' "${work}/${base}" | sort -u |
         comm -23 - "${work}/live" |
         while read -r f; do
             s3 rm --only-show-errors "${dest}${f}"
         done
-    s3 rm --only-show-errors "${dest}SHA256SUMS.version.${v}"
+    s3 rm --only-show-errors "${dest}${base}"
 done
 
 s3 ls --human-readable --summarize "${dest}"
