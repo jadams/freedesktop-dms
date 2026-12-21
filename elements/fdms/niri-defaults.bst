@@ -16,7 +16,7 @@ sources:
 - kind: git_repo
   url: github:duxlabs-dev/dux-shell.git
   track: v*.*.*
-  ref: v2.1.2-0-g43255a46ea01e9d0de1fe8ce9897c0d71566b2a8
+  ref: v2.2.1-0-g52f8e6d44ec9b71078787df55e31fa548709e003
   directory: dms
 
 build-depends:
