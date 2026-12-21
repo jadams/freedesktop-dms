@@ -7,13 +7,13 @@ kind: manual
 
 sources:
 - kind: tar
-  url: gitlab:api/v4/projects/30707566/packages/generic/coolercontrol/5.2.0/coolercontrol-5.2.0.tar.gz
-  ref: 27a0d7653bc22acde8d97a5d09b448c882840b1409bf4737598c8850bbcd45b9
+  url: gitlab:api/v4/projects/30707566/packages/generic/coolercontrol/5.2.1/coolercontrol-5.2.1.tar.gz
+  ref: 69ccf220bc2ac0d4d9f4fdf95a5f6b46a609ea08dc30254b0f71f00db528dd91
   # the tarball's first entry is ./, which the default base-dir would pick
-  base-dir: coolercontrol-5.2.0
+  base-dir: coolercontrol-5.2.1
 - kind: tar
-  url: gitlab:api/v4/projects/30707566/packages/generic/coolercontrol/5.2.0/coolercontrold-vendor-5.2.0.tar.gz
-  ref: 4dc72d5c24216bd06afc295a90c059ab9cf93c543032d8e5708835e0e203739f
+  url: gitlab:api/v4/projects/30707566/packages/generic/coolercontrol/5.2.1/coolercontrold-vendor-5.2.1.tar.gz
+  ref: c7189dc55beb253b76ea59af52a8267d18410abafd5d0584fcf8d485944e08db
   base-dir: ''
   directory: coolercontrold
 
