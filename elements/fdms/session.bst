@@ -10,7 +10,7 @@ sources:
 - kind: git_repo
   url: github:zirconium-dev/zirconium.git
   track: main
-  ref: 8f3117c356542cbaa0569e0e0654fd1b36e05a13
+  ref: d67686be1670ed1d9c9cce19d47b99f1b24fa414
   directory: zirconium
 
 build-depends:
