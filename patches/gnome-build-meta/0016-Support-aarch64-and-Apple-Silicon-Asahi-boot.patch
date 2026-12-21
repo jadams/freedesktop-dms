@@ -329,7 +329,7 @@ index 2d39743..d0a0567 100644
  )
  
  MODULES_BY_NAME=(
-@@ -77,6 +81,42 @@ install() {
+@@ -77,6 +81,46 @@ install() {
          done
      done
  
@@ -339,27 +339,31 @@ index 2d39743..d0a0567 100644
 +            dwc3
 +            dwc3-apple
 +            tps6598x
-+            tipd
-+            mux-apple-dpxbar
++            sn201202x
++            mux-apple-display-crossbar
 +            spi-apple
-+            i2c-apple
++            i2c-pasemi-platform
 +            spmi-apple-controller
 +            pinctrl-apple-gpio
 +            macsmc
 +            macsmc-reboot
 +            macsmc-power
++            macsmc-input
 +            rtc-macsmc
 +            gpio-macsmc
 +            pwm-apple
 +            clk-apple-nco
 +            apple-admac
++            apple-sio
 +            nvmem-apple-efuses
-+            nvmem-apple-spmi
++            apple_nvmem_spmi
 +            reset-apple-cio
-+            usb4-apple-soc
++            thunderbolt_apple
++            apple_wdt
 +        )
 +        for name in "${APPLE_MODULES_BY_NAME[@]}"; do
-+            for path in $(modinfo -k "${kernelver}" -b /usr -n "${name}" 2>/dev/null || true); do
++            paths=$(modinfo -k "${kernelver}" -b /usr -n "${name}")
++            for path in ${paths}; do
 +                case "${path}" in
 +                    /*)
 +                        install_file "${path}"
