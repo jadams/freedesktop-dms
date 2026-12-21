@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 14:17:00 -0500
+Subject: [PATCH] dux-qt-runtime: disable crash handler on aarch64
+
+On aarch64 with Pointer Authentication (e.g. Apple Silicon), dms-greeter
+and dms load libdux-qt-runtime.so via purego (CGO_ENABLED=0). Calling
+CrashHandler::init()'s cpptrace::safe_generate_raw_trace() unwinds across
+purego's Go stack frame and immediately segfaults (SIGSEGV / SI_KERNEL),
+and CrashHandler also replaces Go's sigaltstack/SIGSEGV handler.
+
+Disable CRASH_HANDLER on aarch64 while leaving x86_64 unchanged.
+---
+ elements/deps/dux-qt-runtime.bst | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/elements/deps/dux-qt-runtime.bst b/elements/deps/dux-qt-runtime.bst
+index 0000000..1111111 100644
+--- a/elements/deps/dux-qt-runtime.bst
++++ b/elements/deps/dux-qt-runtime.bst
+@@ -29,3 +29,15 @@ variables:
+     -DDISTRIBUTOR='Zirconium'
+     -DDISTRIBUTOR_DEBUGINFO_AVAILABLE=YES
+     -DCRASH_HANDLER=ON
++
++(?):
++# freedesktop-dms: on aarch64 with Pointer Authentication (Apple Silicon),
++# CrashHandler::init()'s cpptrace::safe_generate_raw_trace() unwinds across
++# purego's Go stack frame and immediately segfaults (SIGSEGV / SI_KERNEL) in
++# both dms-greeter and dms. Disable the C++ crash handler on aarch64.
++- arch == "aarch64":
++    variables:
++      cmake-local: >-
++        -DCMAKE_BUILD_TYPE=Release
++        -DDISTRIBUTOR='Zirconium'
++        -DDISTRIBUTOR_DEBUGINFO_AVAILABLE=YES
++        -DCRASH_HANDLER=OFF
+-- 
+2.56.1
