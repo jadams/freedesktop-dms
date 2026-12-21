@@ -78,7 +78,12 @@ func run(ctx context.Context, delta *Delta) error {
 		say("No delta download this time (%v); downloading the full update.", err)
 	}
 
-	acquired, err := sysupdate.Run(ctx, "Acquire", version, "Downloading "+version)
+	// From rebuilt files sysupdate only copies local files into place.
+	label := "Downloading " + version
+	if rebuilt {
+		label = "Writing " + version
+	}
+	acquired, err := sysupdate.Run(ctx, "Acquire", version, label)
 	if err != nil && rebuilt && ctx.Err() == nil {
 		// e.g. a rebuilt file sysupdate does not accept: the full download
 		// still can be.
