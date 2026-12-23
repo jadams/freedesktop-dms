@@ -35,10 +35,10 @@ dir=${home}/actions-runner
 echo "== packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-# podman (rootless bst), acl (/dev/kvm), qemu + ovmf (boot test), awscli +
-# gnupg (publishing), the rest for the workflow's shell steps
+# podman (rootless bst), acl (/dev/kvm), qemu + ovmf (boot test), swtpm
+# (install test), awscli + gnupg (publishing), the rest for the workflow's shell steps
 apt-get install -y -qq podman uidmap fuse-overlayfs acl qemu-system-x86 ovmf \
-    awscli gnupg zstd python3 xz-utils git jq curl ca-certificates >/dev/null
+    swtpm swtpm-tools awscli gnupg zstd python3 xz-utils git jq curl ca-certificates >/dev/null
 
 echo "== swap (${swap}): big C++/Rust links spike memory"
 if ! swapon --show=NAME --noheadings | grep -qx /swapfile; then
@@ -79,6 +79,12 @@ if [ ! -x "${dir}/config.sh" ]; then
 fi
 if [ ! -f "${dir}/.runner" ] || [ -n "${token}" ]; then
     [ -n "${token}" ] || { echo "the runner is not registered: pass --token" >&2; exit 1; }
+    if [ -f "${dir}/.runner" ]; then
+        # config.sh refuses a configured runner, and --replace only replaces
+        # the registration on GitHub: drop the old service and configuration
+        [ ! -f "${dir}/.service" ] || (cd "${dir}" && ./svc.sh stop && ./svc.sh uninstall) >/dev/null
+        rm -f "${dir}"/{.runner,.credentials,.credentials_rsaparams,.service}
+    fi
     (cd "${dir}" && runuser -u "${user}" -- ./config.sh --unattended --replace \
         --url "https://github.com/${repo}" --token "${token}" --name "${name}" --labels fdms)
 fi

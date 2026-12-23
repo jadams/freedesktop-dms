@@ -27,6 +27,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 B=/var/lib/fdms-cache
 
 if command -v apt-get >/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
     apt-get install -y -qq podman openssl >/dev/null
 elif command -v dnf >/dev/null; then
     dnf install -y -q podman openssl >/dev/null

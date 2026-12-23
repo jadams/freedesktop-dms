@@ -30,6 +30,9 @@ if is_snakeoil; then
     exit 1
 fi
 
+# the names gnome-build-meta's gnome-51 branch reads, for local builds
+../../../../utils/gnome-51-keys.sh >/dev/null
+
 files=(
     ./*.key ./*.crt ./*.pem import-pubring.pgp
     modules/linux-module-cert.crt

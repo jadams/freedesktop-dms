@@ -29,7 +29,9 @@ def fetch(url, headers=None):
 
 def gitlab_latest(project):
     with fetch(f"https://gitlab.com/api/v4/projects/{project}/releases?per_page=20") as r:
-        return next(x["tag_name"] for x in json.load(r) if not x.get("upcoming_release"))
+        # numeric tags only: prereleases (5.3.0-rc1) are listed like releases
+        return next(x["tag_name"] for x in json.load(r)
+                    if not x.get("upcoming_release") and re.fullmatch(r"\d+(\.\d+)+", x["tag_name"]))
 
 
 CUDA_REDIST = "https://developer.download.nvidia.com/compute/cuda/redist/"

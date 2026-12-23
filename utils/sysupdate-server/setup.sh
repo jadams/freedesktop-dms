@@ -21,6 +21,8 @@ region=${FDMS_S3_REGION:-us-ashburn-1}
 case "${bucket}" in *[!a-z0-9.-]*|'') echo "FDMS_S3_BUCKET: lowercase letters, digits, . and - only" >&2; exit 1 ;; esac
 
 if command -v apt-get >/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
     apt-get install -y -qq podman openssl >/dev/null
 elif command -v dnf >/dev/null; then
     dnf install -y -q podman openssl >/dev/null
@@ -59,6 +61,9 @@ tls=
 if [[ "${name}" =~ ^[0-9.]+$ || "${name}" == *:* ]]; then
     tls="tls internal"
 fi
+# IPv6 addresses need brackets in URLs and in the Caddyfile
+addr=${name}
+[[ "${name}" != *:* || "${name}" == \[*\] ]] || addr="[${name}]"
 cat > "$B/Caddyfile" <<EOF
 # Written by utils/sysupdate-server/setup.sh
 {
@@ -66,8 +71,8 @@ cat > "$B/Caddyfile" <<EOF
 }
 
 # Downloads: the bucket's files as they are, e.g.
-# https://${name}/nightly/sysupdate/SHA256SUMS
-${name} {
+# https://${addr}/nightly/sysupdate/SHA256SUMS
+${addr} {
 	${tls}
 	root * /srv/${bucket}
 	# versitygw's uploads in progress
@@ -77,7 +82,7 @@ ${name} {
 }
 
 # The S3 API (versitygw), for uploads
-${name}:11000 {
+${addr}:11000 {
 	${tls}
 	reverse_proxy 127.0.0.1:7070
 }
@@ -98,8 +103,8 @@ systemctl is-active versitygw caddy
 
 cat <<EOF
 
-Downloads: https://${name}/<branch>/sysupdate/ (sysupdate-url).
-CI uploads (build.yml): https://${name}:11000, bucket ${bucket}, region ${region}
+Downloads: https://${addr}/<branch>/sysupdate/ (sysupdate-url).
+CI uploads (build.yml): https://${addr}:11000, bucket ${bucket}, region ${region}
 (the repository variables UPDATES_S3_ENDPOINT, UPDATES_S3_BUCKET and S3_REGION
 if they differ from build.yml's defaults); the secrets UPDATES_S3_ACCESS_KEY
 and UPDATES_S3_SECRET_KEY are the two keys in $B/s3.env, e.g.

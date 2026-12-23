@@ -7,10 +7,11 @@ base_dir := env("BUILD_BASE_DIR", ".")
 bst_image := env("BST_IMAGE", `cat .github/bst2-image`)
 
 # Run any bst command, e.g. `just bst build gnome-build-meta.bst:gnomeos/live-image.bst`
+[positional-arguments]
 bst *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
-    mkdir -p "$HOME/.cache/buildstream"
+    mkdir -p "$HOME/.cache/buildstream" "$HOME/.config"
     touch "$HOME/.config/buildstream.conf"
     # Shared artifact cache (utils/cache-server/README.md): used when the
     # client certificate is in ~/.config/fdms-cache, at the address in
@@ -30,7 +31,11 @@ bst *ARGS:
             echo "Shared cache at ${host} not reachable; building without it" >&2
         fi
     fi
-    podman run --rm $([ -t 0 ] && echo -it) \
+    # a terminal only when output goes to one too: piped output stays as it is
+    tty=()
+    [ -t 0 ] && tty+=(-i)
+    [ -t 0 ] && [ -t 1 ] && tty+=(-t)
+    podman run --rm "${tty[@]}" \
         --privileged \
         --device /dev/fuse \
         --network=host \
@@ -42,7 +47,7 @@ bst *ARGS:
         -w /pwd \
         "{{bst_image}}" bst --colors \
         $([ ${#cache[@]} -gt 0 ] && echo --config /root/.config/buildstream-cache.conf) \
-        {{ARGS}}
+        "$@"
 
 # Generate a fresh set of secure boot / module / sysext keys (never commit the .key files)
 generate-keys:
