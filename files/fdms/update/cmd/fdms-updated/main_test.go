@@ -22,6 +22,7 @@ func newTestService(t *testing.T, runFn func(context.Context) error) (*service, 
 
 	s := newService(nil)
 	s.idle.Stop()
+	s.uidFn = func(dbus.Sender) (uint32, *dbus.Error) { return 1000, nil }
 	s.authFn = func(dbus.Sender) *dbus.Error { return nil }
 	s.hasOwnerFn = func(string) (bool, error) { return true, nil }
 	s.runFn = runFn
@@ -79,7 +80,7 @@ func TestUpdateClientDisconnectDuringAuthDoesNotStart(t *testing.T) {
 	})
 	s.hasOwnerFn = func(string) (bool, error) { return false, nil }
 
-	err := s.Update(":1.42")
+	_, err := s.Update(":1.42")
 	if err == nil || err.Name != busName+".ClientGone" {
 		t.Fatalf("Update err = %v, want %s.ClientGone", err, busName)
 	}
@@ -112,7 +113,7 @@ func TestUpdateClientDisconnectDuringOwnerCheckDoesNotStart(t *testing.T) {
 		return true, nil
 	}
 
-	err := s.Update(":1.43")
+	_, err := s.Update(":1.43")
 	if err == nil || err.Name != busName+".ClientGone" {
 		t.Fatalf("Update err = %v, want %s.ClientGone", err, busName)
 	}
@@ -129,12 +130,13 @@ func TestUpdateCancelsOnlyWhenLastClientLeaves(t *testing.T) {
 		return ctx.Err()
 	})
 
-	if err := s.Update(":1.10"); err != nil {
+	first, err := s.Update(":1.10")
+	if err != nil {
 		t.Fatalf("first Update: %v", err)
 	}
 	<-started
-	if err := s.Update(":1.11"); err != nil {
-		t.Fatalf("second Update: %v", err)
+	if second, err := s.Update(":1.11"); err != nil || second != first {
+		t.Fatalf("second Update: run %d, %v; want run %d", second, err, first)
 	}
 
 	// First client leaves: update must stay alive for the second client.
@@ -162,18 +164,33 @@ func TestUpdateCancelsOnlyWhenLastClientLeaves(t *testing.T) {
 		t.Fatal("expected Finished signal")
 	}
 	last := sigs[len(sigs)-1]
-	if last.name != iface+".Finished" || len(last.values) != 2 || last.values[0] != false || last.values[1] != "cancelled" {
-		t.Fatalf("last signal = %+v, want Finished(false, \"cancelled\")", last)
+	if last.name != iface+".Finished" || len(last.values) != 3 || last.values[0] != first || last.values[1] != false || last.values[2] != "cancelled" {
+		t.Fatalf("last signal = %+v, want Finished(%d, false, \"cancelled\")", last, first)
 	}
 }
 
-func TestCancelMethodAndNotAuthorized(t *testing.T) {
+func TestCancelIsForRootAndTheStarter(t *testing.T) {
+	for _, canceller := range []dbus.Sender{":1.ok", ":1.root"} {
+		t.Run(string(canceller), func(t *testing.T) { testCancel(t, canceller) })
+	}
+}
+
+func testCancel(t *testing.T, canceller dbus.Sender) {
 	started := make(chan struct{})
 	s, _, emitted := newTestService(t, func(ctx context.Context) error {
 		close(started)
 		<-ctx.Done()
 		return ctx.Err()
 	})
+	s.uidFn = func(sender dbus.Sender) (uint32, *dbus.Error) {
+		switch sender {
+		case ":1.root":
+			return 0, nil
+		case ":1.other":
+			return 1001, nil
+		}
+		return 1000, nil
+	}
 	s.authFn = func(sender dbus.Sender) *dbus.Error {
 		if sender == ":1.bad" {
 			return dbus.NewError(busName+".NotAuthorized", []any{"denied"})
@@ -181,24 +198,28 @@ func TestCancelMethodAndNotAuthorized(t *testing.T) {
 		return nil
 	}
 
-	if err := s.Update(":1.bad"); err == nil || err.Name != busName+".NotAuthorized" {
+	if _, err := s.Update(":1.bad"); err == nil || err.Name != busName+".NotAuthorized" {
 		t.Fatalf("unauthorized Update = %v", err)
 	}
-	if err := s.Update(":1.ok"); err != nil {
+	if _, err := s.Update(":1.ok"); err != nil {
 		t.Fatalf("authorized Update = %v", err)
 	}
 	<-started
-	if err := s.Cancel(":1.bad"); err == nil || err.Name != busName+".NotAuthorized" {
-		t.Fatalf("unauthorized Cancel = %v", err)
+	// Another user may follow the update, but not cancel it.
+	if _, err := s.Update(":1.other"); err != nil {
+		t.Fatalf("Update by another user = %v", err)
 	}
-	if err := s.Cancel(":1.ok"); err != nil {
-		t.Fatalf("authorized Cancel = %v", err)
+	if err := s.Cancel(":1.other"); err == nil || err.Name != busName+".NotAuthorized" {
+		t.Fatalf("Cancel by another user = %v", err)
+	}
+	if err := s.Cancel(canceller); err != nil {
+		t.Fatalf("Cancel by %s = %v", canceller, err)
 	}
 	waitDone(t, s)
 
 	sigs := emitted()
 	last := sigs[len(sigs)-1]
-	if last.name != iface+".Finished" || last.values[0] != false || last.values[1] != "cancelled" {
-		t.Fatalf("last signal = %+v, want Finished(false, \"cancelled\")", last)
+	if last.name != iface+".Finished" || last.values[1] != false || last.values[2] != "cancelled" {
+		t.Fatalf("last signal = %+v, want Finished(run, false, \"cancelled\")", last)
 	}
 }

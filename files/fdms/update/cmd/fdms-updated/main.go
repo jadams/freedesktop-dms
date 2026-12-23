@@ -3,10 +3,12 @@
 // polkit (org.freedesktop-dms.update) for each caller, and runs one update at
 // a time (internal/update), reporting through signals:
 //
-//	Update()               start an update, or follow the one running
-//	Cancel()               cancel it
-//	Line(s text)           a progress line
-//	Finished(b ok, s error)
+//	Update() (t run)       start an update, or follow the one running
+//	Cancel()               cancel it (root, or the user who started it)
+//	Line(t run, s text)    a progress line
+//	Finished(t run, b ok, s error)
+//
+// The signals carry the run's ID because they can overtake Update's reply.
 //
 // The update is cancelled when every client that asked for it is gone, so
 // DMS's Cancel, which kills fdms-update, works. It exits when idle.
@@ -40,16 +42,17 @@ const (
 const introspection = `
 <node>
   <interface name="` + iface + `">
-    <method name="Update"/>
+    <method name="Update"><arg name="run" type="t" direction="out"/></method>
     <method name="Cancel"/>
-    <signal name="Line"><arg name="text" type="s"/></signal>
-    <signal name="Finished"><arg name="ok" type="b"/><arg name="error" type="s"/></signal>
+    <signal name="Line"><arg name="run" type="t"/><arg name="text" type="s"/></signal>
+    <signal name="Finished"><arg name="run" type="t"/><arg name="ok" type="b"/><arg name="error" type="s"/></signal>
   </interface>` + introspect.IntrospectDataString + `</node>`
 
 type service struct {
 	conn *dbus.Conn
 
 	// hooks replaced in unit tests; nil uses the system bus / update.Run
+	uidFn      func(dbus.Sender) (uint32, *dbus.Error)
 	authFn     func(dbus.Sender) *dbus.Error
 	hasOwnerFn func(string) (bool, error)
 	runFn      func(context.Context) error
@@ -58,6 +61,8 @@ type service struct {
 	mu      sync.Mutex
 	cancel  context.CancelFunc // set while an update runs
 	done    chan struct{}
+	runID   uint64
+	owner   uint32          // the user who started the running update
 	clients map[string]bool // unique bus names following the update
 	joining map[string]bool // callers past auth, checking bus ownership
 	pending int             // calls being authorized or checked (a password prompt can take long)
@@ -119,10 +124,12 @@ func main() {
 	}
 }
 
-// Update starts an update, or adds the caller to the one running.
-func (s *service) Update(sender dbus.Sender) *dbus.Error {
-	if err := s.authorizeCall(sender); err != nil {
-		return err
+// Update starts an update, or adds the caller to the one running. It returns
+// the run's ID.
+func (s *service) Update(sender dbus.Sender) (uint64, *dbus.Error) {
+	uid, authErr := s.authorizeCall(sender)
+	if authErr != nil {
+		return 0, authErr
 	}
 	name := string(sender)
 	// Record the caller in joining before checking NameHasOwner: if the
@@ -146,19 +153,20 @@ func (s *service) Update(sender dbus.Sender) *dbus.Error {
 			s.idle.Reset(idleExit)
 		}
 		if err != nil {
-			return dbus.MakeFailedError(err)
+			return 0, dbus.MakeFailedError(err)
 		}
-		return dbus.NewError(busName+".ClientGone", []any{"caller disconnected before the update started"})
+		return 0, dbus.NewError(busName+".ClientGone", []any{"caller disconnected before the update started"})
 	}
 	s.clients[name] = true
 	if s.cancel != nil {
-		return nil
+		return s.runID, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.done = cancel, make(chan struct{})
+	s.runID, s.owner = uint64(time.Now().UnixNano()), uid // unique across restarts too
 	s.idle.Stop()
-	go s.run(ctx, s.done)
-	return nil
+	go s.run(ctx, s.runID, s.done)
+	return s.runID, nil
 }
 
 func (s *service) hasOwner(name string) (bool, error) {
@@ -178,23 +186,29 @@ func (s *service) emit(signal string, values ...any) {
 	_ = s.conn.Emit(objPath, signal, values...)
 }
 
-// Cancel cancels the running update.
+// Cancel cancels the running update, for root and the user who started it.
+// Others who follow it can only leave.
 func (s *service) Cancel(sender dbus.Sender) *dbus.Error {
-	if err := s.authorizeCall(sender); err != nil {
+	uid, err := s.callerUID(sender)
+	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cancel != nil {
-		s.cancel()
+	if s.cancel == nil {
+		return nil
 	}
+	if uid != 0 && uid != s.owner {
+		return dbus.NewError(busName+".NotAuthorized", []any{"another user started this update"})
+	}
+	s.cancel()
 	return nil
 }
 
-func (s *service) run(ctx context.Context, done chan struct{}) {
+func (s *service) run(ctx context.Context, id uint64, done chan struct{}) {
 	update.SetOutput(func(line string) {
 		fmt.Println(line) // the journal
-		s.emit(iface+".Line", line)
+		s.emit(iface+".Line", id, line)
 	})
 	runFn := s.runFn
 	if runFn == nil {
@@ -212,11 +226,8 @@ func (s *service) run(ctx context.Context, done chan struct{}) {
 		fmt.Println("Update failed:", message)
 	}
 
-	// Finished goes out before another Update can start a new run, so it
-	// reaches every client before that call's reply: fdms-update ignores
-	// what came before its reply, and nobody takes it for the new run's.
 	s.mu.Lock()
-	s.emit(iface+".Finished", err == nil, message)
+	s.emit(iface+".Finished", id, err == nil, message)
 	s.cancel, s.done = nil, nil
 	s.clients = map[string]bool{}
 	s.idle.Reset(idleExit)
@@ -258,33 +269,41 @@ func (s *service) exitIfIdle() {
 
 // authorizeCall is authorize, keeping the service from exiting while it
 // waits (for a password, perhaps longer than idleExit).
-func (s *service) authorizeCall(sender dbus.Sender) *dbus.Error {
+func (s *service) authorizeCall(sender dbus.Sender) (uint32, *dbus.Error) {
 	s.mu.Lock()
 	s.pending++
 	s.idle.Stop()
 	s.mu.Unlock()
-	err := s.authorize(sender)
+	uid, err := s.authorize(sender)
 	s.mu.Lock()
 	s.pending--
 	if s.pending == 0 && s.cancel == nil {
 		s.idle.Reset(idleExit)
 	}
 	s.mu.Unlock()
-	return err
+	return uid, err
 }
 
-// authorize lets root through and asks polkit about everyone else, with
-// interactive authentication (a password prompt where an agent runs).
-func (s *service) authorize(sender dbus.Sender) *dbus.Error {
-	if s.authFn != nil {
-		return s.authFn(sender)
+func (s *service) callerUID(sender dbus.Sender) (uint32, *dbus.Error) {
+	if s.uidFn != nil {
+		return s.uidFn(sender)
 	}
 	var uid uint32
 	if err := s.conn.BusObject().Call("org.freedesktop.DBus.GetConnectionUnixUser", 0, string(sender)).Store(&uid); err != nil {
-		return dbus.MakeFailedError(err)
+		return 0, dbus.MakeFailedError(err)
 	}
-	if uid == 0 {
-		return nil
+	return uid, nil
+}
+
+// authorize lets root through and asks polkit about everyone else, with
+// interactive authentication (a password prompt where an agent runs). It returns the caller's uid.
+func (s *service) authorize(sender dbus.Sender) (uint32, *dbus.Error) {
+	uid, uidErr := s.callerUID(sender)
+	if uidErr != nil || uid == 0 {
+		return uid, uidErr
+	}
+	if s.authFn != nil {
+		return uid, s.authFn(sender)
 	}
 	subject := struct {
 		Kind    string
@@ -300,10 +319,10 @@ func (s *service) authorize(sender dbus.Sender) *dbus.Error {
 			subject, actionID, map[string]string{}, uint32(1), "").
 		Store(&result)
 	if err != nil {
-		return dbus.MakeFailedError(err)
+		return uid, dbus.MakeFailedError(err)
 	}
 	if !result.Authorized {
-		return dbus.NewError(busName+".NotAuthorized", []any{"not authorized to update the system"})
+		return uid, dbus.NewError(busName+".NotAuthorized", []any{"not authorized to update the system"})
 	}
-	return nil
+	return uid, nil
 }

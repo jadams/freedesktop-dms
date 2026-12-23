@@ -53,13 +53,14 @@ func run() int {
 	conn.Signal(signals)
 
 	service := conn.Object(busName, objPath)
+	var run uint64
 	call := service.Call(iface+".Update", dbus.FlagAllowInteractiveAuthorization)
-	if call.Err != nil {
+	if err := call.Store(&run); err != nil {
 		var dbusErr dbus.Error
-		if errors.As(call.Err, &dbusErr) && dbusErr.Name == busName+".NotAuthorized" {
+		if errors.As(err, &dbusErr) && dbusErr.Name == busName+".NotAuthorized" {
 			fmt.Fprintln(os.Stderr, "Not authorized to update the system; try sudo fdms-update")
 		} else {
-			fmt.Fprintf(os.Stderr, "Could not start the update: %v\n", call.Err)
+			fmt.Fprintf(os.Stderr, "Could not start the update: %v\n", err)
 		}
 		return 1
 	}
@@ -72,7 +73,7 @@ func run() int {
 		case <-interrupted:
 			interrupted = nil // cancel once, then wait for the update to end
 			fmt.Println("Cancelling…")
-			if err := service.Call(iface+".Cancel", dbus.FlagAllowInteractiveAuthorization).Err; err != nil {
+			if err := service.Call(iface+".Cancel", 0).Err; err != nil {
 				fmt.Fprintf(os.Stderr, "Could not cancel: %v\n", err)
 				return 1
 			}
@@ -81,17 +82,17 @@ func run() int {
 				fmt.Fprintln(os.Stderr, "Lost the connection to the system bus")
 				return 1
 			}
-			if sig.Sequence < call.ResponseSequence {
-				continue // from before Update's reply: an earlier update's
-			}
 			switch sig.Name {
 			case iface + ".Line":
-				if len(sig.Body) == 1 {
-					fmt.Println(sig.Body[0])
+				if len(sig.Body) == 2 && sig.Body[0] == run {
+					fmt.Println(sig.Body[1])
 				}
 			case iface + ".Finished":
-				ok, _ := sig.Body[0].(bool)
-				message, _ := sig.Body[1].(string)
+				if len(sig.Body) != 3 || sig.Body[0] != run {
+					continue // another update's
+				}
+				ok, _ := sig.Body[1].(bool)
+				message, _ := sig.Body[2].(string)
 				switch {
 				case ok:
 					return 0
@@ -103,7 +104,8 @@ func run() int {
 					return 1
 				}
 			case "org.freedesktop.DBus.NameOwnerChanged":
-				if len(sig.Body) == 3 && sig.Body[2] == "" {
+				// Before Update's reply, an earlier fdms-updated's.
+				if sig.Sequence > call.ResponseSequence && len(sig.Body) == 3 && sig.Body[2] == "" {
 					fmt.Fprintln(os.Stderr, "fdms-updated stopped before the update finished")
 					return 1
 				}

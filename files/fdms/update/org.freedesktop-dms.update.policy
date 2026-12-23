@@ -2,8 +2,8 @@
 <!DOCTYPE policyconfig PUBLIC
   "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
   "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
-<!-- freedesktop-dms: fdms-updated checks this for each caller of Update and
-     Cancel. Like systemd-sysupdate's own update action
+<!-- freedesktop-dms: fdms-updated checks this for each caller of Update
+     (Cancel is for root and the user who started the update). Like systemd-sysupdate's own update action
      (org.freedesktop.sysupdate1.update), it needs no password in an active
      local session. -->
 <policyconfig>
