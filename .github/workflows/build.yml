@@ -142,14 +142,14 @@ jobs:
           FDMS_BOOT_KEYS: ${{ secrets.FDMS_BOOT_KEYS }}
         run: |
           [ -n "${FDMS_BOOT_KEYS}" ] || { echo "FDMS_BOOT_KEYS secret is not set"; exit 1; }
-          printf '%s' "${FDMS_BOOT_KEYS}" | base64 -d > "${RUNNER_TEMP}/keys.tar.xz"
-          tar -tJf "${RUNNER_TEMP}/keys.tar.xz" | grep -v '/$' > "${RUNNER_TEMP}/key-files"
+          # Never written to disk as an archive: it has the GPG key
+          printf '%s' "${FDMS_BOOT_KEYS}" | base64 -d | tar -tJf - | grep -v '/$' > "${RUNNER_TEMP}/key-files"
           # All but private-key/, the GPG key that signs SHA256SUMS: no
           # element needs it, and bst runs the upstreams' own plugins (Python,
           # outside the build sandbox), which update.yml follows without
           # review. "Publish sysupdate images" unpacks it after bst is done.
-          tar -xJf "${RUNNER_TEMP}/keys.tar.xz" -C overlay/gnome-build-meta/files/boot-keys --exclude=private-key
-          shred -u "${RUNNER_TEMP}/keys.tar.xz"
+          printf '%s' "${FDMS_BOOT_KEYS}" | base64 -d |
+            tar -xJf - -C overlay/gnome-build-meta/files/boot-keys --exclude=private-key
           # the names and bundle gnome-build-meta's gnome-51 branch reads
           utils/gnome-51-keys.sh >> "${RUNNER_TEMP}/key-files"
           # sha256 of gnome-build-meta's public snakeoil DB certificate
@@ -474,6 +474,12 @@ jobs:
           if [ -f "${RUNNER_TEMP}/key-files" ]; then
             (cd overlay/gnome-build-meta/files/boot-keys && sort -u "${RUNNER_TEMP}/key-files" | xargs shred -u -f) || true
           fi
+          # and what gpg added to its home
+          private=overlay/gnome-build-meta/files/boot-keys/private-key
+          if [ -d "${private}" ]; then
+            find "${private}" -type f -exec shred -u -f {} + || true
+            rm -rf "${private}"
+          fi
           # BuildStream's staged copy of the junctions, keys included
           rm -rf .bst/staged-junctions update-images iso
 
@@ -485,6 +491,7 @@ jobs:
         if: failure() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/update/'))
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}  # also before the checkout
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Build of ${GITHUB_REF_NAME} failed"

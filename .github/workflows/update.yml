@@ -23,10 +23,6 @@ on:
         type: choice
         options: [upstreams, elements, gnome-build-meta, kernel, sunshine, releases, cuda]
 
-concurrency:
-  group: update-${{ github.event.schedule || inputs.group }}
-  cancel-in-progress: false
-
 permissions: {}
 
 jobs:
@@ -61,6 +57,10 @@ jobs:
       fail-fast: false
       matrix:
         group: ${{ fromJSON(needs.groups.outputs.groups) }}
+    # Per group, so a manual run waits for a scheduled one of the same branch
+    concurrency:
+      group: update-${{ matrix.group }}
+      cancel-in-progress: false
     env:
       GROUP: ${{ matrix.group }}
       BRANCH: update/${{ matrix.group }}

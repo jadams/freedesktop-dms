@@ -76,6 +76,7 @@ jobs:
             --tpm \
             --vars "${RUNNER_TEMP}/install-test/OVMF_VARS.fd" \
             --timeout 900 \
+            --tries 1 \
             --out "${RUNNER_TEMP}/install-test/install-logs" \
             --check "${check}"
 
