@@ -1,5 +1,5 @@
-# Asahi Linux kernel (AsahiLinux/linux) built from source for Apple Silicon
-# (aarch64, 16 KiB pages, Rust drm/asahi GPU driver, Apple DCP display).
+# Aurora Silicon kernel (aurora-silicon/linux) built from source for Apple Silicon
+# (aarch64, 16 KiB pages, Rust "aurora" GPU driver, formerly drm/asahi, Apple DCP display).
 #
 # Overrides freedesktop-sdk.bst:components/linux.bst on aarch64 (see
 # elements/gnome-build-meta.bst) and follows that element's layout so module
@@ -12,14 +12,15 @@
 #     /keys/linux-module-cert.crt, Rust)
 #  3. arch/arm64/configs/asahi.config: 16K pages + Apple Silicon SoC/GPU/DCP/
 #     NVMe/USB-C/Wi-Fi/BT/audio/SMC drivers
-#  4. local tweaks (plain .ko for signed-modules.bst, no default hostname)
+#  4. local tweaks (plain .ko for signed-modules.bst, no default hostname,
+#     freedesktop-sdk's LSM list)
 kind: make
 
 sources:
 - kind: git_repo
-  url: github:AsahiLinux/linux.git
-  track: asahi-7.*
-  ref: asahi-7.3.9-1-0-g8488d50bbc52ada419f972adb8625a20d0d096a5
+  url: github:aurora-silicon/linux.git
+  track: aurora-7.*
+  ref: aurora-7.3.0-beta3.1-0-g461837dc60917e21843ca9e27cdceb3bd1bb6315
 # freedesktop-sdk's files/linux/, at the commit of elements/freedesktop-sdk.bst
 - kind: remote
   url: gitlab:freedesktop-sdk/freedesktop-sdk/-/raw/c5c56bafc5ffd18a979e91622533d0b6bc1b9406/files/linux/config-utils.sh
@@ -45,7 +46,7 @@ build-depends:
 - freedesktop-sdk.bst:components/python3.bst
 - freedesktop-sdk.bst:components/rsync.bst
 - freedesktop-sdk.bst:components/rust.bst
-- freedesktop-sdk.bst:components/rust-bindgen.bst
+- fdms/kernel/rust-bindgen-aurora.bst
 - freedesktop-sdk.bst:components/rust-src.bst
 - freedesktop-sdk.bst:components/util-linux.bst
 - freedesktop-sdk.bst:components/zstd.bst
@@ -92,7 +93,7 @@ config:
   configure-commands:
   - |
     make rustavailable
-    echo "-asahi" > localversion.10-pkgname
+    echo "-aurora" > localversion.10-pkgname
     make defconfig
 
   - |
@@ -101,12 +102,15 @@ config:
     . ./fdsdk-config.sh aarch64
 
   - |
-    # Apply Asahi's 16K-page and Apple Silicon config fragment on top
+    lsm=$(scripts/config -s LSM)
+    # Apply the kernel's 16K-page and Apple Silicon config fragment on top
     scripts/kconfig/merge_config.sh -m .config arch/arm64/configs/asahi.config
     # fdsdk-config.sh sets CRYPTO_ECDSA=m, which causes lockdown=integrity to
     # reject ecc.ko before the compiled-in ECDSA X.509 MODULES/SYSEXT keys
     # load (breaking all signed .ko module loading). Keep both built-in.
     scripts/config -e CRYPTO_ECDSA -e CRYPTO_ECC
+    # asahi.config would start SELinux: keep freedesktop-sdk's list
+    scripts/config --set-str LSM "${lsm}"
     # signed-modules.bst expects plain .ko files before signing and zstd-compressing
     scripts/config -d MODULE_COMPRESS -d MODULE_COMPRESS_ALL
     # Keep DEFAULT_HOSTNAME unset so systemd applies os-release's hostname
@@ -119,7 +123,7 @@ config:
     . ./config-utils.sh
 
     missing_configs=0
-    for config in $(cat expected-configs) ARM64_16K_PAGES ARCH_APPLE RUST DRM_ASAHI DRM_APPLE NVME_APPLE MODULE_SIG; do
+    for config in $(cat expected-configs) ARM64_16K_PAGES ARCH_APPLE ARM64_CTXR_EXECMEM RUST DRM_ASAHI DRM_APPLE NVME_APPLE MODULE_SIG; do
       if ! has "${config}"; then
         echo "Missing ${config}" 1>&2
         missing_configs=1

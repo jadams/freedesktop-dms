@@ -1,4 +1,4 @@
-# LV2 MVDR beamformer plugin used by asahi-audio microphone graphs.
+# LV2 MVDR beamformer plugin used by aurora-audio microphone graphs.
 kind: manual
 
 build-depends:

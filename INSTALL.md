@@ -201,9 +201,10 @@ can add a new one (it unlocks with the TPM and prints the new key):
 
 ## Installing on Apple Silicon (M1/M2 Macs)
 
-Apple Silicon support (`aarch64`, 16 KiB pages, Asahi kernel + `drm/asahi` +
-`speakersafetyd` + `asahi-audio`) is designed to dual-boot alongside macOS using
-the [Asahi Linux UEFI-only environment](https://asahilinux.org/docs/alt/policy/).
+Apple Silicon support (`aarch64`, 16 KiB pages, with
+[Aurora Silicon](https://github.com/aurora-silicon)'s kernel, Mesa, bootloaders
+and `speakerguardd`) is designed to dual-boot alongside macOS using the
+[Asahi Linux UEFI-only environment](https://asahilinux.org/docs/alt/policy/).
 
 > [!WARNING]
 > **Back up macOS before starting.** Never erase or repartition the internal
@@ -226,10 +227,14 @@ a 500 MB EFI System Partition containing `m1n1/boot.bin` and the extracted
 Apple `vendorfw/firmware.cpio` (Wi-Fi/Bluetooth blobs), and leaves the remaining
 region as unallocated free space.
 
+The Asahi installer is still used here because Aurora Silicon's has no
+UEFI-only option yet. The installed system replaces its `boot.bin` with Aurora's
+on the first boot.
+
 ### 2. Download the `aarch64` ISO and write it to USB
 
 Published nightly `aarch64` ISOs live alongside the `x86_64` ISO (branch test
-builds on `asahi-aarch64` also upload `fdms-asahi-aarch64-iso` as a GitHub
+builds on `aurora-aarch64` also upload `fdms-aurora-aarch64-iso` as a GitHub
 Actions artifact):
 
 - <https://objectstorage.us-ashburn-1.oraclecloud.com/n/idukaimbkkoi/b/fdms/o/nightly/iso/freedesktop-dms-nightly-aarch64.iso>
@@ -249,7 +254,7 @@ sudo dd if=freedesktop-dms-nightly-aarch64.iso of=/dev/rdiskN bs=4m
 1. Power off the Mac, plug in the USB stick, and hold the power button until
    "Loading startup options" appears.
 2. Select the Asahi UEFI-only boot entry. U-Boot scans USB media and chainloads
-   the stick's `EFI/BOOT/BOOTAA64.EFI` (`systemd-boot`) and Asahi 16K UKI.
+   the stick's `EFI/BOOT/BOOTAA64.EFI` (`systemd-boot`) and the Aurora 16K UKI.
 3. During initramfs boot, `asahi-vendorfw` mounts the internal Asahi ESP by
    `/proc/device-tree/chosen/asahi,efi-system-partition` and unpacks
    `vendorfw/firmware.cpio` to `/run/vendorfw` so Wi-Fi and Bluetooth work in
@@ -275,15 +280,18 @@ enters **Asahi free-space mode**:
 
 - **OS updates:** `fdms-update` / `updatectl` pulls `aarch64` `systemd-sysupdate`
   images from the same update server as `x86_64`.
-- **Early-boot stack (`m1n1` + DTBs + U-Boot):** On installed boots,
+- **Early-boot stack (`aura`, Aurora's `m1n1`, + DTBs + U-Boot):** On installed boots,
   `asahi-update-m1n1.service` refreshes `<ESP>/m1n1/boot.bin` whenever an OS
-  update brings a newer `m1n1`, U-Boot, or kernel DTB set (keeping
+  update brings a newer `aura`, U-Boot, or kernel DTB set (keeping
   `boot.bin.old` as a backup) and strictly refuses to auto-downgrade if you roll
   back to an older `/usr` slot. To opt out, set `M1N1_UPDATE_DISABLED=1` in
   `/etc/default/update-m1n1`.
-- **Audio & speaker protection:** `speakersafetyd` (activated automatically by
-  udev on supported Apple Silicon Macs) and `asahi-audio` PipeWire/WirePlumber
-  LV2 DSP graphs (`bankstown`, `triforce`, `lsp-plugins`) are installed and
-  enabled out of the box.
+- **Audio & speaker protection:** `speakerguardd` protects the speakers with this
+  Mac's own Apple tuning. If the tuning is missing, `aurora-speaker-upgrade`
+  downloads it (about 26 MB) from Apple's servers at boot. Until protection runs,
+  the kernel keeps the speakers at a safe, quiet level. To see which state the
+  Mac is in: `/usr/libexec/speakerguardd-v2/speakerguardd-gate explain`.
+- **GPU in Flatpak apps:** Flathub's Mesa does not have the driver for the Aurora
+  kernel yet, so Flatpak apps render on the CPU.
 - **Vendor firmware refresh:** If macOS is updated and you need to re-extract
   vendor firmware, run `sudo asahi-fwupdate`.

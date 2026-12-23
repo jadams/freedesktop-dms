@@ -3,8 +3,8 @@
 kind: stack
 
 depends:
-- fdms/asahi/asahi-audio.bst
-- fdms/asahi/speakersafetyd.bst
+- fdms/asahi/aurora-audio.bst
+- fdms/asahi/speakerguardd.bst
 - fdms/asahi/bankstown.bst
 - fdms/asahi/triforce.bst
 - fdms/asahi/lsp-plugins.bst

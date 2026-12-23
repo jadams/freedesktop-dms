@@ -1,4 +1,4 @@
-# Asahi Linux U-Boot (apple_m1_defconfig) payload for Apple Silicon (aarch64).
+# Aurora Silicon's U-Boot (apple_m1_defconfig) payload for Apple Silicon (aarch64).
 # Installed to /usr/lib/asahi-boot/u-boot-nodtb.bin for update-m1n1.
 kind: manual
 
@@ -30,10 +30,10 @@ config:
   install-commands:
   - |
     install -Dm0644 u-boot-nodtb.bin "%{install-root}%{indep-libdir}/asahi-boot/u-boot-nodtb.bin"
-    printf 'asahi-v2026.07-3\n' > "%{install-root}%{indep-libdir}/asahi-boot/u-boot.version"
+    printf 'aurora-2026.07-beta3\n' > "%{install-root}%{indep-libdir}/asahi-boot/u-boot.version"
 
 sources:
 - kind: git_repo
-  url: github:AsahiLinux/u-boot.git
-  track: asahi-v*
-  ref: asahi-v2026.07-3-0-g77d126bcb0a969535381dd94f1fce2594a32b304
+  url: github:aurora-silicon/u-boot.git
+  track: aurora-20*
+  ref: aurora-2026.07-beta3-0-ge03891d1dcb80f94cd7c6f3c7221678547e7c1d2

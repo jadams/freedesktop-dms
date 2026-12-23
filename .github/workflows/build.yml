@@ -28,7 +28,7 @@ name: build
 
 on:
   push:
-    branches: [main, asahi-aarch64]
+    branches: [main, asahi-aarch64, aurora-aarch64]
     # Only changes to what the OS is built from, so that no build (and no
     # new nightly that only differs in its version) follows changes to the
     # docs, the update tooling or the servers' setup
@@ -49,7 +49,7 @@ on:
   workflow_dispatch:
     inputs:
       arch:
-        description: Target architecture (aarch64 uses the Apple Silicon Asahi kernel)
+        description: Target architecture (aarch64 uses the Apple Silicon Aurora kernel)
         type: choice
         options:
           - x86_64
@@ -67,11 +67,11 @@ on:
         default: false
 
 concurrency:
-  group: publish-${{ github.ref }}-${{ inputs.arch || (github.ref_name == 'asahi-aarch64' && 'aarch64' || 'x86_64') }}
+  group: publish-${{ github.ref }}-${{ inputs.arch || (endsWith(github.ref_name, '-aarch64') && 'aarch64' || 'x86_64') }}
   cancel-in-progress: false
 
 env:
-  BUILD_ARCH: ${{ inputs.arch || (github.ref_name == 'asahi-aarch64' && 'aarch64' || 'x86_64') }}
+  BUILD_ARCH: ${{ inputs.arch || (endsWith(github.ref_name, '-aarch64') && 'aarch64' || 'x86_64') }}
   UPDATES_S3_ENDPOINT: ${{ vars.UPDATES_S3_ENDPOINT || 'https://fdms.o.bit.sc:11000' }}
   UPDATES_S3_BUCKET: ${{ vars.UPDATES_S3_BUCKET || 'fdms' }}
   ISO_S3_ENDPOINT: ${{ vars.ISO_S3_ENDPOINT || 'https://idukaimbkkoi.compat.objectstorage.us-ashburn-1.oraclecloud.com' }}
@@ -84,7 +84,7 @@ env:
 
 jobs:
   build:
-    runs-on: ${{ (inputs.arch || (github.ref_name == 'asahi-aarch64' && 'aarch64' || 'x86_64')) == 'aarch64' && 'ubuntu-24.04-arm' || vars.FDMS_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ (inputs.arch || (endsWith(github.ref_name, '-aarch64') && 'aarch64' || 'x86_64')) == 'aarch64' && 'ubuntu-24.04-arm' || vars.FDMS_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 355
     permissions:
       contents: write  # merge update branches into main
@@ -344,7 +344,7 @@ jobs:
         if: env.BUILD_ARCH == 'aarch64' && github.ref != 'refs/heads/main' && hashFiles('iso/disk.iso') != ''
         uses: actions/upload-artifact@v7
         with:
-          name: fdms-asahi-aarch64-iso
+          name: fdms-aurora-aarch64-iso
           path: iso/disk.iso
           retention-days: 7
 
@@ -372,7 +372,7 @@ jobs:
         # unless it passes.
         run: |
           if [ "${BUILD_ARCH}" = aarch64 ]; then
-            # linux-asahi uses 16 KiB pages; boot-test.py uses multi-threaded
+            # linux-aurora uses 16 KiB pages; boot-test.py uses multi-threaded
             # TCG on 4K-granule cloud runners (auto-selecting KVM only on 16K hosts).
             .github/scripts/boot-test.py --arch aarch64 --usb --timeout 1200 \
               iso/disk.iso --out "${RUNNER_TEMP}/boot-test"

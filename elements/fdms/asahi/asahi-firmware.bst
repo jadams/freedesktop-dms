@@ -1,4 +1,4 @@
-# Asahi Linux vendor firmware extraction library and CLI (asahi-fwextract),
+# Aurora Silicon's vendor firmware extraction library and CLI (asahi-fwextract),
 # used by asahi-fwupdate to refresh vendorfw/firmware.cpio on the ESP.
 kind: manual
 
@@ -31,6 +31,6 @@ config:
 
 sources:
 - kind: git_repo
-  url: github:AsahiLinux/asahi-installer.git
+  url: github:aurora-silicon/aurora-installer.git
   track: v*
-  ref: v0.9.2-0-gdffbb38ef0c00c0431c609ecd8a00f42deb5b24c
+  ref: v0.2.0-beta.3-0-g7602730695437cf159a442b72f8456c0c61cd0d0

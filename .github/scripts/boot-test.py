@@ -154,7 +154,7 @@ def build_qemu_cmd(args, fw_code, vars_, extra, serial, report_log, qmp_sock, sc
         *creds,
     ]
     if args.arch == "aarch64":
-        # linux-asahi uses 16 KiB pages (CONFIG_ARM64_16K_PAGES=y). Standard
+        # linux-aurora uses 16 KiB pages (CONFIG_ARM64_16K_PAGES=y). Standard
         # server ARM64 CPUs (e.g. Neoverse N1/N2 on cloud runners) lack 16K
         # stage-1 granule support in hardware, so only auto-select KVM on a
         # 16K host; multi-threaded TCG always supports 16K guests.

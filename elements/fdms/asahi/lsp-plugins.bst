@@ -1,4 +1,4 @@
-# Headless LV2 DSP plugins from lsp-plugins (required by asahi-audio graphs:
+# Headless LV2 DSP plugins from lsp-plugins (required by aurora-audio graphs:
 # loud_comp_mono, mb_compressor_stereo, compressor_stereo).
 # Built with FEATURES='lv2' (no UI/X11/OpenGL/Cairo/JACK dependencies).
 kind: manual

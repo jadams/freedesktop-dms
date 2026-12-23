@@ -66,7 +66,7 @@ depends:
       - zirconium.bst:gamerslop/scx-scheds.bst
       - zirconium.bst:gamerslop/scx-tools.bst
 # Apple Silicon audio DSP + speaker protection, early-boot stack updates
-# (m1n1, U-Boot, update-m1n1, hardware presets), and vendor firmware tools.
+# (aura, U-Boot, update-m1n1, hardware presets), and vendor firmware tools.
 - arch == "aarch64":
     depends:
       (>):

@@ -143,6 +143,18 @@ if [ -r "$stamp" ]; then
     : "${ESP_IMAGE_VERSION:=0}"
     : "${ESP_CONF_SHA256:=}"
 
+    # Asahi's and Aurora's version numbers do not compare: across the two, only
+    # the image version tells which is newer.
+    if [ "${ESP_UBOOT_VERSION%%-*}" != "${OS_UBOOT_VERSION%%-*}" ]; then
+        if version_gt "$ESP_IMAGE_VERSION" "$OS_IMAGE_VERSION"; then
+            echo "asahi-update-m1n1: refusing downgrade of OS image ($ESP_IMAGE_VERSION -> $OS_IMAGE_VERSION)" >&2
+            exit 0
+        fi
+        ESP_M1N1_VERSION=0
+        ESP_UBOOT_VERSION=0
+        ESP_KERNEL_VERSION=0
+    fi
+
     if version_gt "$ESP_M1N1_VERSION" "$OS_M1N1_VERSION"; then
         echo "asahi-update-m1n1: refusing downgrade of m1n1 ($ESP_M1N1_VERSION -> $OS_M1N1_VERSION)" >&2
         exit 0

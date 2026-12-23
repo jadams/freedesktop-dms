@@ -24,13 +24,15 @@ config:
 
   overrides:
     # In gnome-build-meta's freedesktop-sdk, which is the one everything uses
-    # (elements/freedesktop-sdk.bst): CachyOS on x86_64, Asahi (16K pages,
-    # drm/asahi, DCP) on aarch64 for Apple Silicon.
+    # (elements/freedesktop-sdk.bst): CachyOS on x86_64, Aurora (16K pages,
+    # its GPU driver and Mesa, DCP) on aarch64 for Apple Silicon.
     (?):
     - arch == "x86_64":
         freedesktop-sdk.bst:components/linux.bst: fdms/kernel/linux-cachyos.bst
     - arch == "aarch64":
-        freedesktop-sdk.bst:components/linux.bst: fdms/kernel/linux-asahi.bst
+        freedesktop-sdk.bst:components/linux.bst: fdms/kernel/linux-aurora.bst
+        freedesktop-sdk.bst:extensions/mesa/mesa.bst: fdms/asahi/mesa.bst
+        freedesktop-sdk.bst:extensions/mesa/mesa-extra.bst: fdms/asahi/mesa-extra.bst
         freedesktop-sdk.bst:components/pipewire-daemon.bst: fdms/asahi/pipewire-daemon.bst
     # gnome-build-meta has its own iio-sensor-proxy; zirconium's iio-niri
     # depends on freedesktop-sdk's, and the image must have only one

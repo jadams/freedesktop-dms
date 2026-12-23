@@ -165,6 +165,19 @@ class AsahiUpdateM1n1Test(unittest.TestCase):
         self.assertIn("refusing downgrade of OS image", res.stderr)
         self.assertEqual(self.update_count(), 1)
 
+    def test_asahi_to_aurora_ignores_component_versions_but_not_image_rollback(self):
+        self.run_script()
+        (self.boot_dir / "m1n1.version").write_text("v1.0.0b23.1\n")
+        (self.boot_dir / "u-boot.version").write_text("aurora-2026.07-beta3\n")
+        self.os_release.write_text("IMAGE_VERSION=20261201.0\n")
+        res = self.run_script({"ASAHI_KERNEL_RELEASE": "7.3.0-aurora"})
+        self.assertIn("refusing downgrade of OS image", res.stderr)
+        self.assertEqual(self.update_count(), 1)
+
+        self.os_release.write_text("IMAGE_VERSION=20261223.0\n")
+        self.run_script({"ASAHI_KERNEL_RELEASE": "7.3.0-aurora"})
+        self.assertEqual(self.update_count(), 2)
+
     def test_m1n1_conf_edit_refreshes_on_same_version(self):
         self.run_script()
         self.assertEqual(self.update_count(), 1)

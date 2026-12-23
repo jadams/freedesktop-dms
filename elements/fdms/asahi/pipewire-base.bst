@@ -1,4 +1,4 @@
-# LV2-enabled PipeWire build for Apple Silicon (Asahi audio DSP filter-chain).
+# LV2-enabled PipeWire build for Apple Silicon (Aurora audio DSP filter-chain).
 # Mirrors freedesktop-sdk.bst:components/_private/pipewire-base.bst with
 # -Dlv2=enabled and lilv so libspa-filter-graph-plugin-lv2.so is built.
 kind: meson
@@ -152,3 +152,18 @@ sources:
   ref: 1.6.11-0-g4287f31510771fc999f8a58a024c81ca10b8d55f
 - kind: patch
   path: patches/pipewire/0001-spa-libcamera-device-0.8-compatibility.patch
+# Aurora Silicon's fixes for the speakerguardd speaker graph (fedora-aurora packages/pipewire).
+# Its libpipewire patches (1013, 1014, 1016) are left out: the image takes that
+# library from freedesktop-sdk.bst:components/pipewire.bst, not from this build.
+- kind: patch
+  path: patches/pipewire/aurora/1005-filter-graph-follow-plugin-latency-after-activation.patch
+- kind: patch
+  path: patches/pipewire/aurora/1006-filter-graph-keep-the-software-volume-at-unity-on-ev.patch
+- kind: patch
+  path: patches/pipewire/aurora/1007-alsa-back-off-a-refused-snd_pcm_start-and-rate-limit.patch
+- kind: patch
+  path: patches/pipewire/aurora/1008-alsa-a-start-on-a-suspended-PCM-is-expected-not-an-error.patch
+- kind: patch
+  path: patches/pipewire/aurora/1010-alsa-prepare-a-stream-again-after-its-start-failed.patch
+- kind: patch
+  path: patches/pipewire/aurora/1015-filter-graph-let-a-volume-control-carry-the-mute-sof.patch

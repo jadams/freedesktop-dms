@@ -6,7 +6,7 @@ build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
 
 runtime-depends:
-- fdms/asahi/m1n1.bst
+- fdms/asahi/aura.bst
 - fdms/asahi/u-boot.bst
 - fdms/asahi/asahi-firmware.bst
 
