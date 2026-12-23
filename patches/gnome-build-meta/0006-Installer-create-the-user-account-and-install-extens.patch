@@ -16,17 +16,17 @@ sysupdate features, copy the apparmor/nvidia UKI addons, keep the usr
 partition UUIDs (usrhash relies on them) and rebrand the installer.
 ---
  .../live/proto-installer/account-page.ui      |  95 ++++++
- .../live/proto-installer/daemon/main.rs       | 321 ++++++++++++++++--
+ .../live/proto-installer/daemon/main.rs       | 322 ++++++++++++++++--
  .../live/proto-installer/erase-disk.ui        |   2 +-
  .../live/proto-installer/gresources.xml       |   1 +
  .../live/proto-installer/install-or-live.ui   |   6 +-
  .../live/proto-installer/installer-window.ui  |   2 +-
- .../gnomeos/live/proto-installer/installer.py | 170 +++++++++-
+ .../gnomeos/live/proto-installer/installer.py | 185 +++++++++-
  .../org.gnome.Installer-autostart.desktop.in  |   4 +-
  .../org.gnome.Installer.desktop.in            |   7 +-
  .../org.gnome.Installer1.policy               |   6 +-
- .../org.gnome.Installer1.rules                |   4 +-
- 11 files changed, 575 insertions(+), 43 deletions(-)
+ .../org.gnome.Installer1.rules                |   7 +-
+ 11 files changed, 590 insertions(+), 47 deletions(-)
  create mode 100644 files/gnomeos/live/proto-installer/account-page.ui
 
 diff --git a/files/gnomeos/live/proto-installer/account-page.ui b/files/gnomeos/live/proto-installer/account-page.ui
@@ -131,7 +131,7 @@ index 000000000..eedd649f3
 +  </template>
 +</interface>
 diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
-index b6a98a4bc..2f2056d35 100644
+index b6a98a4bc..77ce217ff 100644
 --- a/files/gnomeos/live/proto-installer/daemon/main.rs
 +++ b/files/gnomeos/live/proto-installer/daemon/main.rs
 @@ -173,9 +173,9 @@ impl std::fmt::Display for InstallerError {
@@ -349,7 +349,7 @@ index b6a98a4bc..2f2056d35 100644
           SizeMinBytes=4G\n\
           SizeMaxBytes=4G\n"
              .as_bytes())?;
-@@ -396,11 +530,12 @@ async fn stop_zram(conn : &Connection) -> Result<(), InstallerError> {
+@@ -396,11 +530,13 @@ async fn stop_zram(conn : &Connection) -> Result<(), InstallerError> {
      }
  }
  
@@ -359,12 +359,13 @@ index b6a98a4bc..2f2056d35 100644
      let repart_d_path = repart_d.path().to_str().ok_or(GenericInstallError::new("bad path for repart.d"))?;
  
 -    write_repart_d(repart_d.path(), has_tpm2).await?;
-+    let nvidia = has_nvidia_gpu();
++    // OEM installs get no extensions (below), so no driver in the ESP either
++    let nvidia = !oem_install && has_nvidia_gpu();
 +    write_repart_d(repart_d.path(), has_tpm2, nvidia).await?;
      debug!("generated repart.d configuration");
  
      let mut dry_run = Command::new("systemd-repart");
-@@ -420,8 +555,8 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+@@ -420,8 +556,8 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
  
      let logind = LogindProxy::new(&conn).await?;
      let _inihibit_fd = logind.inhibit("shutdown:sleep",
@@ -375,7 +376,7 @@ index b6a98a4bc..2f2056d35 100644
                                        "block").await?;
      debug!("sleep inhibited");
  
-@@ -530,6 +665,9 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+@@ -530,6 +666,9 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
          // FIXME: We need to wait for the disk partitions to propagate, otherwise we get weird errors.
          tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
  
@@ -385,7 +386,7 @@ index b6a98a4bc..2f2056d35 100644
          try_join!(
              enable_efi(conn),
              swap_verity(
-@@ -539,14 +677,112 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+@@ -539,14 +678,112 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
              stop_zram(conn)
          )?;
          remove_loop().await?;
@@ -498,7 +499,7 @@ index b6a98a4bc..2f2056d35 100644
  }
  
  struct InstallerObject {
-@@ -567,14 +803,14 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
+@@ -567,14 +804,14 @@ pub const MODHEX: [char; 16] = ['c', 'b', 'd', 'e', 'f',
                                  'g', 'h', 'i', 'j', 'k',
                                  'l', 'n', 'r', 't', 'u', 'v'];
  
@@ -520,7 +521,7 @@ index b6a98a4bc..2f2056d35 100644
          let polkit = PolkitAuthorityProxy::new(&conn).await?;
          let mut subj_details = HashMap::new();
          subj_details.insert("name".to_string(), match hdr.sender() {
-@@ -625,6 +861,7 @@ impl InstallerObject {
+@@ -625,6 +862,7 @@ impl InstallerObject {
                  device: device.to_string(),
                  recovery_passphrase: recovery_passphrase.clone(),
                  oem_install : oem_install,
@@ -528,7 +529,7 @@ index b6a98a4bc..2f2056d35 100644
              }) {
                  Ok(_) => (),
                  Err(_) => return Err(Failed("Failed triggering installation".to_string())),
-@@ -634,6 +871,44 @@ impl InstallerObject {
+@@ -634,6 +872,44 @@ impl InstallerObject {
  
          Ok(recovery_passphrase)
      }
@@ -573,7 +574,7 @@ index b6a98a4bc..2f2056d35 100644
  
      #[zbus(signal)]
      async fn installation_finished(emitter: &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>;
-@@ -674,7 +949,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
+@@ -674,7 +950,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
          .await?;
  
      match rx.await {
@@ -644,7 +645,7 @@ index 6437c1372..6a34a632a 100644
              </property>
            </object>
 diff --git a/files/gnomeos/live/proto-installer/installer.py b/files/gnomeos/live/proto-installer/installer.py
-index 3b9b76d4f..ead7c81a3 100644
+index 3b9b76d4f..80d1d1555 100644
 --- a/files/gnomeos/live/proto-installer/installer.py
 +++ b/files/gnomeos/live/proto-installer/installer.py
 @@ -9,7 +9,11 @@ import dbus.mainloop.glib
@@ -672,35 +673,28 @@ index 3b9b76d4f..ead7c81a3 100644
          return self._installer.Install(device, oem_install)
  
      def _installation_finished(self):
-@@ -114,8 +122,17 @@ class EraseDiskAlertDialog(Adw.AlertDialog):
+@@ -114,9 +122,7 @@ class EraseDiskAlertDialog(Adw.AlertDialog):
      def onResponse(self, source, result):
          response = self.choose_finish(result)
          if response == "erase":
-+            if not self._oem_mode and self._app.account:
-+                full_name, username, password = self._app.account[:3]
-+                error = account_error(full_name, username, password)
-+                if not error and (not username or not password):
-+                    error = _("Account details are incomplete.")
-+                if error:
-+                    self._app.display_recovery("")
-+                    self._app._on_error(error)
-+                    return
-             self._selected_row.get_block().Format("empty", {}, signature='sa{sv}', dbus_interface='org.freedesktop.UDisks2.Block')
+-            self._selected_row.get_block().Format("empty", {}, signature='sa{sv}', dbus_interface='org.freedesktop.UDisks2.Block')
 -            recovery_key = self._installer.install(self._selected_row.get_device_name(), self._oem_mode)
-+            recovery_key = self._installer.install(self._selected_row.get_device_name(), self._oem_mode, self._app.account)
-             self._app.display_recovery(recovery_key)
+-            self._app.display_recovery(recovery_key)
++            self._app.start_install(self._selected_row, self._oem_mode)
  
      def __init__(self, parent, app, installer, oem_mode, selected_row):
-@@ -135,7 +152,7 @@ class InstallButton(Gtk.Button):
+         super().__init__()
+@@ -135,8 +141,7 @@ class InstallButton(Gtk.Button):
      def doInstall(self, *args):
          selected_row = self._selector.DiskList.get_selected_row()
          if selected_row.is_empty():
 -            recovery_key = self._installer.install(selected_row.get_device_name(), self._oem_mode)
-+            recovery_key = self._installer.install(selected_row.get_device_name(), self._oem_mode, self._app.account)
-             self._app.display_recovery(recovery_key)
+-            self._app.display_recovery(recovery_key)
++            self._app.start_install(selected_row, self._oem_mode)
          else:
              EraseDiskAlertDialog(self, self._app, self._installer, self._oem_mode, selected_row)
-@@ -164,6 +181,132 @@ class InstallOrLive(Adw.NavigationPage):
+ 
+@@ -164,6 +169,132 @@ class InstallOrLive(Adw.NavigationPage):
          self._on_try = on_try
          self._on_install = on_install
  
@@ -833,7 +827,7 @@ index 3b9b76d4f..ead7c81a3 100644
  @Gtk.Template(resource_path="/org/gnome/os/proto-installer/disk-selector.ui")
  class DiskSelector(Adw.NavigationPage):
      __gtype_name__ = "DiskSelector"
-@@ -267,11 +410,12 @@ class InstallerApp(Adw.Application):
+@@ -267,11 +398,12 @@ class InstallerApp(Adw.Application):
          self.install_action.connect('activate', self.on_activate_installer)
          self.add_action(self.install_action)
          self.om_mode = False
@@ -847,7 +841,35 @@ index 3b9b76d4f..ead7c81a3 100644
          self._status_content.StatusPage.set_description(_("Installation finished."))
  
      def _on_error(self, message):
-@@ -319,9 +463,23 @@ class InstallerApp(Adw.Application):
+@@ -279,6 +411,27 @@ class InstallerApp(Adw.Application):
+         self._status_content.StatusPage.set_icon_name("computer-fail-symbolic")
+         self._status_content.StatusPage.set_description(_(f"Installation failed: {message}."))
+ 
++    def start_install(self, selected_row, oem_mode):
++        """freedesktop-dms: check the account, empty the disk and start the
++        installation. Errors go to the status page."""
++        recovery_key = ""
++        error = None
++        if self.account and not oem_mode:
++            full_name, username, password = self.account[:3]
++            error = account_error(full_name, username, password)
++            if not error and (not username or not password):
++                error = _("Account details are incomplete.")
++        if not error:
++            try:
++                if not selected_row.is_empty():
++                    selected_row.get_block().Format("empty", {}, signature='sa{sv}', dbus_interface='org.freedesktop.UDisks2.Block')
++                recovery_key = self.installer.install(selected_row.get_device_name(), oem_mode, self.account)
++            except dbus.exceptions.DBusException as e:
++                error = e.get_dbus_message()
++        self.display_recovery(recovery_key)
++        if error:
++            self._on_error(error)
++
+     def display_recovery(self, key):
+         self.win.Header.remove(self._install_button)
+         self._status_content = StatusDisplay()
+@@ -319,9 +472,23 @@ class InstallerApp(Adw.Application):
          self.win.add_css_class("devel")
          def on_try():
              self.quit()
@@ -926,10 +948,10 @@ index 2decfbcae..975b44a17 100644
        <allow_any>auth_admin_keep</allow_any>
        <allow_inactive>auth_admin_keep</allow_inactive>
 diff --git a/files/gnomeos/live/proto-installer/org.gnome.Installer1.rules b/files/gnomeos/live/proto-installer/org.gnome.Installer1.rules
-index 52bd326c6..b91b2e969 100644
+index 52bd326c6..9bc58a3a8 100644
 --- a/files/gnomeos/live/proto-installer/org.gnome.Installer1.rules
 +++ b/files/gnomeos/live/proto-installer/org.gnome.Installer1.rules
-@@ -1,5 +1,7 @@
+@@ -1,12 +1,15 @@
  polkit.addRule(function(action, subject) {
 -    if (action.id == "org.gnome.Installer1.InstallAuth" &&
 +    // freedesktop-dms: the installer also sets the live keyboard layout
@@ -938,3 +960,12 @@ index 52bd326c6..b91b2e969 100644
          subject.active == true && subject.local == true &&
          subject.isInGroup("wheel")) {
          try {
+           polkit.spawn(["/usr/bin/cat", "/run/gnomeos/is-live"]);
+           return polkit.Result.YES;
+         } catch (error) {
+-          return polkit.Result.NO;
++          // On installed systems, localed's own policy decides on the keyboard
++          return action.id == "org.gnome.Installer1.InstallAuth" ? polkit.Result.NO : polkit.Result.NOT_HANDLED;
+         }
+     }
+ });

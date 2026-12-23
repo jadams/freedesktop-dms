@@ -17,16 +17,16 @@ The live session runs without it. snapd stays opt-in, as upstream.
 The udev rules also expose the ISO's usr/usr-verity partitions, because
 CopyBlocks=auto cannot resolve /usr through the sysext overlay.
 ---
- elements/gnomeos/live-image.bst               | 20 ++++++
+ elements/gnomeos/live-image.bst               | 22 +++++++
  files/gnomeos/live/generator.c                | 65 +++++++++++++++++++
  .../gnomeos/live/rules.d/90-gnomeos-iso.rules |  6 ++
  .../iso/30-extensions.conf                    | 13 ++++
  files/sysupdate/apparmor.feature              |  1 +
- 5 files changed, 105 insertions(+)
+ 5 files changed, 107 insertions(+)
  create mode 100644 files/secure-repart-config/iso/30-extensions.conf
 
 diff --git a/elements/gnomeos/live-image.bst b/elements/gnomeos/live-image.bst
-index 73579d82b..b93f1254b 100644
+index 73579d82b..44b88a2d5 100644
 --- a/elements/gnomeos/live-image.bst
 +++ b/elements/gnomeos/live-image.bst
 @@ -7,6 +7,7 @@ build-depends:
@@ -55,7 +55,7 @@ index 73579d82b..b93f1254b 100644
  variables:
    repart-seed: 9473a621-1617-4679-87e5-031afef28359
  
-@@ -31,16 +43,24 @@ config:
+@@ -31,16 +43,26 @@ config:
      cp /usr/lib/repart.iso.d/*.conf definitions/
  
    - |
@@ -76,12 +76,14 @@ index 73579d82b..b93f1254b 100644
            ;;
        esac
      done
++    # Only filled on x86_64, but 30-extensions.conf copies it everywhere
++    mkdir -p /sysroot/fdms-extensions
 +    ls -la /sysroot/fdms-extensions /sysroot/efi/fdms-addons
  
    - |
      # Let's make a removable media ESP. We need to remove the
 diff --git a/files/gnomeos/live/generator.c b/files/gnomeos/live/generator.c
-index b11541dbb..141b12a30 100644
+index b11541dbb..2b38b3fd6 100644
 --- a/files/gnomeos/live/generator.c
 +++ b/files/gnomeos/live/generator.c
 @@ -9,6 +9,7 @@
@@ -160,8 +162,8 @@ index b11541dbb..141b12a30 100644
                  if (!handle_nvidia(argv[1]))
                                  return 1;
  
-+        if (is_live && !is_safe && !is_nvidia && has_nvidia_gpu()) {
-+                if (!handle_nvidia(argv[1]))
++        if (is_live && !is_safe && (is_nvidia || has_nvidia_gpu())) {
++                if (!is_nvidia && !handle_nvidia(argv[1]))
 +                        return 1;
 +                if (!mark_nvidia_gpu())
 +                        return 1;

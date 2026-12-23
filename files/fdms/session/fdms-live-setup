@@ -15,18 +15,6 @@ db=/run/userdb
 
 if [ ! -e "${db}/live.user" ]; then
     mkdir -p "${db}"
-    cat >"${db}/live.user" <<JSON
-{
-    "userName": "live",
-    "realName": "Live User",
-    "uid": ${uid},
-    "gid": ${uid},
-    "memberOf": ["wheel"],
-    "homeDirectory": "${home}",
-    "shell": "/bin/bash",
-    "disposition": "regular"
-}
-JSON
     # no password, like a passwd --delete account
     install -m0600 /dev/stdin "${db}/live.user-privileged" <<'JSON'
 { "privileged": { "hashedPassword": [ "" ] } }
@@ -42,7 +30,8 @@ JSON
 
     # Home: /etc/skel, on its own tmpfs so it cannot fill /run
     mkdir -p "${home}"
-    mount -t tmpfs -o "mode=0700,uid=${uid},gid=${uid},size=50%" tmpfs "${home}"
+    mountpoint -q "${home}" ||
+        mount -t tmpfs -o "mode=0700,uid=${uid},gid=${uid},size=50%" tmpfs "${home}"
     cp -a /etc/skel/. "${home}/"
     # Open the installer when the session starts: niri's own autostart, in
     # the local overrides its config.kdl (from /etc/skel) includes
@@ -51,5 +40,19 @@ JSON
 spawn-at-startup "/usr/lib/gnomeos-installer/installer.py"
 KDL
     chown -R "${uid}:${uid}" "${home}"
+
+    # Last: once it exists, another run does nothing
+    cat >"${db}/live.user" <<JSON
+{
+    "userName": "live",
+    "realName": "Live User",
+    "uid": ${uid},
+    "gid": ${uid},
+    "memberOf": ["wheel"],
+    "homeDirectory": "${home}",
+    "shell": "/bin/bash",
+    "disposition": "regular"
+}
+JSON
 fi
 

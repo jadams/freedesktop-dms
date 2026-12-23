@@ -25,11 +25,31 @@ can predict it.
 Reproduced in QEMU with swtpm: installing from -cdrom fails to unlock
 on the first boot of the installed system, from a USB stick it unlocks.
 ---
+ files/gnomeos/live/generator.c                    |  5 +++--
  files/gnomeos/live/proto-installer/daemon/main.rs | 10 +++++++++-
- 1 file changed, 9 insertions(+), 1 deletion(-)
+ 2 files changed, 12 insertions(+), 3 deletions(-)
 
+diff --git a/files/gnomeos/live/generator.c b/files/gnomeos/live/generator.c
+index 2b38b3fd6..af0325002 100644
+--- a/files/gnomeos/live/generator.c
++++ b/files/gnomeos/live/generator.c
+@@ -332,11 +332,12 @@ static bool handle_live(const char *generator_path, bool in_initrd) {
+                                    "TimeoutIdleSec=120\n"))
+                         return false;
+ 
+-                /* During live boot, we cannot allow pcr 15 to get locked */
++                /* During live boot, we cannot allow pcr 15 to get locked, nor
++                 * (freedesktop-dms) pcr 5: see make_policy() in the installer daemon */
+                 const char* systemd_pcrlock_workaround =
+                         "[Service]\n"
+                         "ExecStart=\n"
+-                        "ExecStart=/usr/lib/systemd/systemd-pcrlock make-policy --location=770 --pcr=0+1+2+3+4+5+7+11+14\n";
++                        "ExecStart=/usr/lib/systemd/systemd-pcrlock make-policy --location=770 --pcr=0+1+2+3+4+7+11+14\n";
+ 
+                 if (!generate_unit_config(generator_path, "systemd-pcrlock-make-policy.service", "systemd-pcrlock-workaround.conf",
+                                           systemd_pcrlock_workaround))
 diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
-index 6d7567076..258c30b7d 100644
+index 77ce217ff..7e059e8ab 100644
 --- a/files/gnomeos/live/proto-installer/daemon/main.rs
 +++ b/files/gnomeos/live/proto-installer/daemon/main.rs
 @@ -225,10 +225,18 @@ async fn make_policy() -> Result<(), InstallerError> {

@@ -6,6 +6,7 @@ import grp
 import pathlib
 import pwd
 import re
+import textwrap
 import types
 import unicodedata
 import unittest
@@ -55,7 +56,18 @@ def load_installer_helpers():
     err_start = added.index("    def _error(", cls_start, cls_end)
     err_src = "\n".join(line[4:] for line in added[err_start:cls_end].splitlines())
     exec(compile(ast.parse(err_src), "<patch-0006-error>", "exec"), ns)
+
+    # And InstallerApp.start_install, which both install paths use.
+    start = added.index("    def start_install(")
+    end = added.index("            self._on_error(error)\n", start) + len("            self._on_error(error)\n")
+    ns["dbus"] = types.SimpleNamespace(exceptions=types.SimpleNamespace(DBusException=FakeDBusException))
+    exec(compile(ast.parse(textwrap.dedent(added[start:end])), "<patch-0006-install>", "exec"), ns)
     return ns
+
+
+class FakeDBusException(Exception):
+    def get_dbus_message(self):
+        return str(self)
 
 
 class FakeEntry:
@@ -110,6 +122,52 @@ class InstallerValidationTest(unittest.TestCase):
         self.assertIsNotNone(self.check_page_error("Alice", "alice_fdms_test", "sec\nret", "sec\nret"))
         self.assertIsNotNone(self.check_page_error("Alice", "alice_fdms_test", "sec\rret", "sec\rret"))
         self.assertIsNotNone(self.check_page_error("Ali\nce", "alice_fdms_test", "secret", "secret"))
+
+    def start_install(self, empty, account, oem=False, format_error=None, install_error=None):
+        """Run InstallerApp.start_install; return what it did, in order."""
+        did = []
+
+        def step(name, error, result=None):
+            def call(*_args, **_kwargs):
+                did.append(name)
+                if error:
+                    raise FakeDBusException(error)
+                return result
+            return call
+
+        row = types.SimpleNamespace(
+            is_empty=lambda: empty,
+            get_device_name=lambda: "vda",
+            get_block=lambda: types.SimpleNamespace(Format=step("format", format_error)),
+        )
+        app = types.SimpleNamespace(
+            account=account,
+            installer=types.SimpleNamespace(install=step("install", install_error, "key")),
+            display_recovery=lambda key: did.append(("status", key)),
+            _on_error=lambda message: did.append(("error", message)),
+        )
+        self.ns["start_install"](app, row, oem)
+        return did
+
+    def test_start_install(self):
+        good = ("Alice", "alice_fdms_test", "secret", "", "", "")
+        self.assertEqual(self.start_install(True, good), ["install", ("status", "key")])
+        self.assertEqual(self.start_install(False, good), ["format", "install", ("status", "key")])
+        self.assertEqual(self.start_install(True, None, oem=True), ["install", ("status", "key")])
+
+    def test_start_install_rejects_bad_accounts_before_touching_the_disk(self):
+        for empty in (True, False):
+            for bad in (("Alice", "root", "secret"), ("Alice", "", "secret"), ("Alice", "alice_fdms_test", "")):
+                with self.subTest(empty=empty, account=bad):
+                    did = self.start_install(empty, bad)
+                    self.assertEqual([d[0] for d in did], ["status", "error"])
+
+    def test_start_install_shows_dbus_errors(self):
+        good = ("Alice", "alice_fdms_test", "secret", "", "", "")
+        self.assertEqual(self.start_install(True, good, install_error="denied"),
+                         ["install", ("status", ""), ("error", "denied")])
+        self.assertEqual(self.start_install(False, good, format_error="busy"),
+                         ["format", ("status", ""), ("error", "busy")])
 
 
 if __name__ == "__main__":
