@@ -22,5 +22,7 @@ session     required      pam_env.so conffile=/usr/share/greetd/greetd.pam_env.c
 # The system language (written by the installer): greetd sessions do not
 # get LANG otherwise, and niri is started outside the user manager.
 session     optional      pam_env.so envfile=/etc/locale.conf
+# Software rendering in virtual machines (greetd-fdms-vm.conf)
+session     optional      pam_env.so envfile=/run/fdms/vm.env
 session     optional      pam_oo7.so auto_start
 session     include       postlogin

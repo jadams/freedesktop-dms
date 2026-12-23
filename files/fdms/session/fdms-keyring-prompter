@@ -134,7 +134,7 @@ class Dialog:
         if want_password:
             self.entry = Gtk.PasswordEntry(show_peek_icon=True,
                                            placeholder_text="Password")
-            self.entry.connect("activate", self._continue)
+            self.entry.connect("activate", self._on_entry_activate)
             box.append(self.entry)
             if get("password-new"):
                 self.confirm = Gtk.PasswordEntry(
@@ -166,14 +166,19 @@ class Dialog:
         self.win.connect("close-request",
                          lambda *_: (self.finish(False), True)[1])
         self.win.present()
-        if self.entry:
-            self.entry.grab_focus()
+        (self.entry or ok).grab_focus()
 
     def _on_key(self, _controller, keyval, _code, _state):
         if keyval == Gdk.KEY_Escape:
             self.finish(False)
             return True
         return False
+
+    def _on_entry_activate(self, *_):
+        if self.confirm is not None:
+            self.confirm.grab_focus()
+        else:
+            self._continue()
 
     def _continue(self, *_):
         if self.confirm is not None and \
@@ -240,15 +245,15 @@ class Prompter:
         except GLib.Error as e:
             invocation.return_gerror(e)
             return
-        except ValueError as e:
+        except Exception as e:  # always answer; the prompter lives on
             invocation.return_dbus_error("org.freedesktop.DBus.Error.Failed",
                                          str(e))
             return
         invocation.return_value(None)
         self._arm_idle()
 
-    def _call_callback(self, active, method, params):
-        self.conn.call(active.sender, active.path, CALLBACK_IFACE, method,
+    def _call_callback(self, sender, path, method, params):
+        self.conn.call(sender, path, CALLBACK_IFACE, method,
                        params, None, Gio.DBusCallFlags.NO_AUTO_START, -1,
                        None, None)
 
@@ -279,7 +284,7 @@ class Prompter:
             sent = active.exchange.send(password, -1)
         props = {k: GLib.Variant("v", GLib.Variant(PROPERTY_TYPES[k], v))
                  for k, v in active.props.items() if k in PROPERTY_TYPES}
-        self._call_callback(active, "PromptReady",
+        self._call_callback(active.sender, active.path, "PromptReady",
                             GLib.Variant("(sa{sv}s)", (reply, props, sent)))
 
     def _perform(self, sender, path, kind, props, exchange):
@@ -290,11 +295,15 @@ class Prompter:
             raise ValueError("Already performing a prompt for this callback")
         if kind not in ("password", "confirm"):
             raise ValueError("Invalid type argument")
+        props = {k: unwrap(v) for k, v in props.items()}
         for key, value in props.items():
-            active.props[key] = unwrap(value)
+            if key in PROPERTY_TYPES:
+                # raises on a wrong type, before anything changes
+                GLib.Variant(PROPERTY_TYPES[key], value)
         if not active.exchange.receive(exchange):
             raise ValueError("Invalid secret exchange received")
         active.received = True
+        active.props.update(props)
 
         def done(ok, password, chosen):
             if self.active is not active:
@@ -314,16 +323,24 @@ class Prompter:
             active, self.active = self.active, None
             if active.dialog:
                 active.dialog.close()
-            if send_done:
-                self._call_callback(active, "PromptDone", None)
         elif (sender, path) in self.waiting:
             self.waiting.remove((sender, path))
+        else:
+            return
+        if send_done:
+            self._call_callback(sender, path, "PromptDone", None)
+        if not any(w[0] == sender for w in self.waiting) and not (
+                self.active and self.active.sender == sender):
+            self._unwatch(sender)
         GLib.idle_add(self._next)
 
-    def _on_vanished(self, conn, sender):
+    def _unwatch(self, sender):
         watch = self.watches.pop(sender, None)
         if watch:
             Gio.bus_unwatch_name(watch)
+
+    def _on_vanished(self, conn, sender):
+        self._unwatch(sender)
         self.waiting = [w for w in self.waiting if w[0] != sender]
         if self.active and self.active.sender == sender:
             self._stop(sender, self.active.path, send_done=False)
