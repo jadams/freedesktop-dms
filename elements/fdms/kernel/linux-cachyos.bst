@@ -136,8 +136,10 @@ config:
   - |
     . ./config-utils.sh
 
+    # MMC_VUB300: removed in Linux 7.4, but the freedesktop-sdk our junction
+    # pins still expects it. Drop the filter once its fdsdk-config.sh does not.
     missing_configs=0
-    for config in $(cat expected-configs) CACHY LTO_CLANG_THIN CC_IS_CLANG HZ_1000 MODULE_SIG; do
+    for config in $(grep -vx MMC_VUB300 expected-configs) CACHY LTO_CLANG_THIN CC_IS_CLANG HZ_1000 MODULE_SIG; do
       if ! has "${config}"; then
         echo "Missing ${config}" 1>&2
         missing_configs=1
