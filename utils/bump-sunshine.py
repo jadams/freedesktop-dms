@@ -164,11 +164,15 @@ def main():
             if kind != "git_module":
                 continue
             m = next(x for x, k, b in sources(ffmpeg) if k == "git_module" and field(b, "path") == field(body, "path"))
-            ffmpeg = set_ref(ffmpeg, m, clones.gitlink(bd_url, bd_commit, field(body, "path")))
+            new = clones.gitlink(bd_url, bd_commit, field(body, "path"))
+            if new is None:
+                notes.append(f"- `{field(body, 'path')}` is not a submodule of build-deps any more; remove its git_module source from ffmpeg.bst.")
+                continue
+            ffmpeg = set_ref(ffmpeg, m, new)
         amf_old = clones.gitlink(bd_url, old_bd, "third-party/FFmpeg/AMF")
         amf_new = clones.gitlink(bd_url, bd_commit, "third-party/FFmpeg/AMF")
         if amf_old != amf_new:
-            notes.append(f"- build-deps moved its AMF submodule ({amf_old[:9]} → {amf_new[:9]}); update the AMF headers tarball in ffmpeg.bst to that release.")
+            notes.append(f"- build-deps moved its AMF submodule ({(amf_old or 'none')[:9]} → {(amf_new or 'none')[:9]}); update the AMF headers tarball in ffmpeg.bst to that release.")
 
         lock = run("git", "show", f"{bd_commit}:package-lock.cmake", cwd=clones.get(bd_url))
         cpm = {

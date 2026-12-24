@@ -75,12 +75,12 @@ ifeq ($(IMPORT_MODE),import)
 %.crt:
 	name=$(basename $(notdir $@));			\
 	crt_name=SECURE_BOOT_$${name}_CRT;		\
-	echo "$${!crt_name}" >"$(basename $@).crt"
+	printenv "$${crt_name}" >"$(basename $@).crt"
 
 %.key:
 	name=$(basename $(notdir $@));			\
 	key_name=SECURE_BOOT_$${name}_KEY;		\
-	echo "$${!key_name}" >"$(basename $@).key"
+	printenv "$${key_name}" >"$(basename $@).key"
 else ifeq ($(IMPORT_MODE),snakeoil)
 %.crt:
 	name=$(basename $(notdir $@));			\
