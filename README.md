@@ -161,13 +161,14 @@ up in this order:
    that list would turn it on and block module loading from `/usr`.
 
 The kernel is built with `LLVM=1`, so `gnomeos-deps/nvidia-drivers.bst`
-builds NVIDIA kernel-open with LLVM too. The driver version is gnome-build-meta's
-(it moves with the gnome-build-meta update), built against this kernel; a
-CachyOS kernel it cannot be built for fails the kernel update's build, which
-then waits until gnome-build-meta's driver catches up.
+builds NVIDIA kernel-open with LLVM too. The recipe is gnome-build-meta's; the
+driver version is the one CachyOS builds with its kernel (`_nv_ver`), set in
+`patches/gnome-build-meta/0004-*`, so kernel and driver always match.
+gnome-build-meta's own version is downloaded too, but not used.
 
 **Bumping:** `utils/bump-cachyos.py` (daily in CI) follows linux-cachyos'
-PKGBUILD: the release tarball, pkgrel and the `config-cachyos` download.
+PKGBUILD: the release tarball, pkgrel, the `config-cachyos` download and the
+NVIDIA driver version.
 `cachyos-config.sh` is not generated; when `prepare()` changed, the pull
 request shows the diff to port by hand. The gnome-build-meta update moves the
 `fdsdk-config.sh` and `config-utils.sh` downloads with freedesktop-sdk. Only

@@ -11,9 +11,8 @@ and updates, together:
   localversion (pkgrel), and the download of linux-cachyos/config, which
   names the commit followed
 
-The NVIDIA driver is not CachyOS's (_nv_ver) but gnome-build-meta's, whose
-open kernel modules are built against this kernel; it moves with the
-gnome-build-meta update. A kernel it cannot be built for fails the build.
+- patches/gnome-build-meta/*-Support-the-CachyOS-kernel.patch: the NVIDIA
+  driver CachyOS builds with that kernel (_nv_ver), and NVIDIA's sha256 of it
 
 prepare() is not copied: cachyos-config.sh is a hand-made subset of it. If
 prepare() changed between the two commits, its diff is written to
@@ -37,6 +36,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 ELEMENT = ROOT / "elements/fdms/kernel/linux-cachyos.bst"
 CONFIG_URL = re.compile(r"(url: github_files:CachyOS/linux-cachyos/raw/)([0-9a-f]{40})(/linux-cachyos/config\n"
                         r"  filename: config-cachyos\n  ref: )([0-9a-f]{64})")
+NVIDIA = re.compile(r"(\+  url: nvidia:XFree86/Linux-x86_64/)([0-9.]+)/NVIDIA-Linux-x86_64-\2\.run\n"
+                    r"\+  ref: [0-9a-f]{64}\n")
 REPO = "https://github.com/CachyOS/linux-cachyos.git"
 
 
@@ -51,6 +52,12 @@ def sha256_of(url):
         while chunk := r.read(1 << 20):
             h.update(chunk)
     return h.hexdigest()
+
+
+def nvidia_sha256(ver):
+    url = f"https://download.nvidia.com/XFree86/Linux-x86_64/{ver}/NVIDIA-Linux-x86_64-{ver}.run.sha256sum"
+    with urllib.request.urlopen(url, timeout=300) as r:
+        return re.match(r"[0-9a-f]{64}\b", r.read().decode()).group(0)
 
 
 def var(pkgbuild, name):
@@ -78,6 +85,9 @@ def add_note(text):
 def main():
     rev = sys.argv[1] if len(sys.argv) > 1 else "master"
     element = ELEMENT.read_text()
+    (patch_file,) = (ROOT / "patches/gnome-build-meta").glob("*-Support-the-CachyOS-kernel.patch")
+    patch = patch_file.read_text()
+    cur_nv = NVIDIA.search(patch).group(2)
 
     cur_src = re.search(r"releases/download/(cachyos-[^/]+)/", element).group(1)
     cur_rel = re.search(r'echo "-(\d+)" > localversion\.10-pkgrel', element).group(1)
@@ -112,6 +122,11 @@ def main():
     element = re.sub(r'echo "-\d+" > localversion\.10-pkgrel', f'echo "-{rel}" > localversion.10-pkgrel', element)
     element = re.sub(r"(# Same localversion files as the PKGBUILD: )\S+", rf"\g<1>{major}.{minor}-{rel}-cachyos", element)
 
+    nv = var(pkgbuild, "_nv_ver")
+    if nv != cur_nv:
+        patch = NVIDIA.sub(lambda m: f"{m.group(1)}{nv}/NVIDIA-Linux-x86_64-{nv}.run\n+  ref: {nvidia_sha256(nv)}\n", patch)
+        changes.append(f"NVIDIA driver {cur_nv} → {nv}")
+
     config_sha = hashlib.sha256(config.encode()).hexdigest()
     if config_sha != CONFIG_URL.search(element).group(4) and not changes:
         changes.append("config of linux-cachyos " + commit[:12])
@@ -123,6 +138,7 @@ def main():
         print("The CachyOS kernel is current", file=sys.stderr)
         return
     ELEMENT.write_text(element)
+    patch_file.write_text(patch)
 
     new_prepare = function(pkgbuild, "prepare")
     if old_prepare is None or old_prepare != new_prepare:
