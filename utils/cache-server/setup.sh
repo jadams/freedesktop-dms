@@ -37,7 +37,7 @@ else
     exit 1
 fi
 
-mkdir -p "$B/config" "$B/pki" "$B"/storage/{cas-chunks,cas-chunk-mappings,ac}/persistent_state
+mkdir -p "$B/config" "$B/pki" "$B/sock" "$B"/storage/{cas-chunks,cas-chunk-mappings,ac}/persistent_state
 install -m0644 "$here"/common.libsonnet "$here"/storage.jsonnet "$here"/remote-asset.jsonnet "$B/config/"
 mkdir -p /etc/containers/systemd
 install -m0644 "$here"/bb-storage.container "$here"/bb-remote-asset.container /etc/containers/systemd/
@@ -111,9 +111,11 @@ chmod 644 ./*.crt
 
 # The containers run as an unprivileged host UID and GID (UIDMap= in the
 # quadlets, next to the sysupdate server's). It owns the chunk store and may
-# read the server's key; the CA's and the clients' keys stay root's.
+# read the server's key; the CA's and the clients' keys stay root's. Only it
+# may enter sock/, where bb-storage listens for bb-remote-asset unauthenticated.
 ns=2000065536
-chown -R "${ns}:${ns}" "$B/storage"
+chown -R "${ns}:${ns}" "$B/storage" "$B/sock"
+chmod 700 "$B/sock"
 chown "${ns}:${ns}" server.key
 
 if [ -n "${FDMS_CACHE_NAMES:-}" ] && systemctl is-active -q firewalld 2>/dev/null; then

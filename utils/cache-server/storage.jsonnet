@@ -6,8 +6,9 @@ local MiB = 1024 * 1024;
 {
   grpcServers: [
     common.publicServer(11001),
-    // bb-remote-asset only, never exposed
-    { listenAddresses: ['127.0.0.1:8981'], authenticationPolicy: { allow: {} } },
+    // bb-remote-asset only: a socket in a directory only these containers'
+    // UID can enter, so no other process on the host can write to the cache
+    { listenPaths: ['/sock/storage.sock'], authenticationPolicy: { allow: {} } },
   ],
   maximumMessageSizeBytes: common.maximumMessageSizeBytes,
   global: {},
