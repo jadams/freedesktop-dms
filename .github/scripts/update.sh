@@ -62,7 +62,7 @@ gnome-build-meta)
     ;;
 kernel)
     msg=$(utils/bump-cachyos.py)
-    commit "${msg}" elements/fdms/kernel files/fdms/kernel
+    commit "${msg}" elements/fdms/kernel files/fdms/kernel patches/gnome-build-meta
     ;;
 sunshine)
     msg=$(utils/bump-sunshine.py)

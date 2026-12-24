@@ -1,26 +1,41 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 04/11] Support the CachyOS kernel
+Subject: [PATCH 04/15] Support the CachyOS kernel
 
 freedesktop-dms builds linux-cachyos instead of the freedesktop-sdk kernel
 (see elements/gnome-build-meta.bst in freedesktop-dms):
 
 - Build the NVIDIA open modules with Clang/LLVM like the kernel itself.
+- Use the NVIDIA driver version CachyOS builds with its kernel, so that
+  the two always match. It is added next to gnome-build-meta's own, not
+  instead of it: the patch then still applies when that one moves.
 - Add the drivers the CachyOS config builds as modules (block, cdrom,
   ata, virtio, USB storage, TPM, crypto, isofs/fat) to the initramfs.
 - Leave nouveau out of the initramfs: its GSP firmware does not fit the
   240M ISO ESP; it still loads after switch-root.
 ---
- elements/gnomeos-deps/nvidia-drivers.bst      |  8 +++++--
- .../modules/50-kmod/module.sh                 | 22 ++++++++++++++++++-
- 2 files changed, 27 insertions(+), 3 deletions(-)
+ elements/gnomeos-deps/nvidia-drivers.bst      | 23 +++++++++++++++++--
+ .../modules/50-kmod/module.sh                 | 22 +++++++++++++++++-
+ 2 files changed, 42 insertions(+), 3 deletions(-)
 
 diff --git a/elements/gnomeos-deps/nvidia-drivers.bst b/elements/gnomeos-deps/nvidia-drivers.bst
-index 0b3b6070d..587de6b05 100644
+index 0b3b6070d..e295b05d1 100644
 --- a/elements/gnomeos-deps/nvidia-drivers.bst
 +++ b/elements/gnomeos-deps/nvidia-drivers.bst
-@@ -18,11 +18,15 @@ build-depends:
+@@ -12,17 +12,27 @@ sources:
+ - kind: local
+   path: files/nvidia-config/modules-load.conf
+   directory: local-config
++# freedesktop-dms: the driver CachyOS builds with this kernel, used instead of
++# the one above. utils/bump-cachyos.py sets both lines in the patch.
++- kind: remote
++  url: nvidia:XFree86/Linux-x86_64/620.85.02/NVIDIA-Linux-x86_64-620.85.02.run
++  ref: 7e4d8a1e690ca3d4b9bd5650d19450b864ef970eb4d0a8b3a74dfcb84395e534
++  directory: cachyos-driver
+ 
+ build-depends:
+ - (@): include/gcc-for-recc.yml
  - buildsystems/make.bst
  - freedesktop-sdk.bst:components/gzip.bst
  - freedesktop-sdk.bst:components/tar.bst
@@ -36,7 +51,17 @@ index 0b3b6070d..587de6b05 100644
  
  environment-nocache:
  - MAKEFLAGS
-@@ -45,7 +49,7 @@ config:
+@@ -35,6 +45,9 @@ environment:
+ 
+ config:
+   build-commands:
++  - |
++    rm *.run
++    mv cachyos-driver/*.run .
+   - |
+     sh *.run -x
+ 
+@@ -45,7 +58,7 @@ config:
      cat <<EOF >>Kbuild
      EXTRA_CFLAGS+=-Wno-error=incompatible-pointer-types
      EOF
@@ -45,12 +70,18 @@ index 0b3b6070d..587de6b05 100644
  
    - |
      base_name="$(basename *.run .run)"
-@@ -60,7 +64,7 @@ config:
+@@ -60,7 +73,13 @@ config:
      base_name="$(basename *.run .run)"
      cd "${base_name}/kernel-open"
      kernel_version=$(basename /usr/lib/modules/*)
 -    make -j1 KERNEL_UNAME="${kernel_version}" modules_install INSTALL_MOD_PATH='%{install-root}%{prefix}'
 +    make -j1 %{kbuild-llvm} KERNEL_UNAME="${kernel_version}" modules_install INSTALL_MOD_PATH='%{install-root}%{prefix}'
++
++  # freedesktop-dms: new in the 620 drivers, not in every recipe version above
++  - |
++    base_name="$(basename *.run .run)"
++    cd "${base_name}"
++    install -Dm644 -t "%{install-root}%{libdir}/GL/default/lib/nvidia/wine/ngx-builtins/" ngx-builtins/*.dll
  
    # Components names are taken from the .manifest file inside the archive
    # installer
