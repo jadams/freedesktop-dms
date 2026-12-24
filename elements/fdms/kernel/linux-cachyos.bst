@@ -21,13 +21,13 @@ kind: make
 
 sources:
 - kind: tar
-  url: github_files:CachyOS/linux/releases/download/cachyos-7.3.10-1/cachyos-7.3.10-1.tar.gz
-  ref: b894c1f27a8698f5679a2e2b92f5cba5474be528d4511257f7e09dbef83d978a
+  url: github_files:CachyOS/linux/releases/download/cachyos-7.4.0-3/cachyos-7.4.0-3.tar.gz
+  ref: ed2a7d3e73aa5a2dcb4247deff527991af698cfe6e6b8650497c666fb49473f1
 # linux-cachyos/config (moved by utils/bump-cachyos.py)
 - kind: remote
-  url: github_files:CachyOS/linux-cachyos/raw/710dbc14993dfc7f4f643fa0b0bf270d0e792cd9/linux-cachyos/config
+  url: github_files:CachyOS/linux-cachyos/raw/24673f8b02051128bcaa0fcfcc13f6dbb81edc36/linux-cachyos/config
   filename: config-cachyos
-  ref: 32b3c2004bf8640a1a280f0ceeab7a434765eb4d246cb81911ecff112dde6f50
+  ref: 48eb5d0298fbed4823bd4d5c37a82f681c220d533dee4fcc671f51521ee5464e
 - kind: local
   path: files/fdms/kernel/cachyos-config.sh
 # freedesktop-sdk's files/linux/, at the commit of elements/freedesktop-sdk.bst
@@ -115,8 +115,8 @@ variables:
 config:
   configure-commands:
   - |
-    # Same localversion files as the PKGBUILD: 7.3.10-1-cachyos
-    echo "-1" > localversion.10-pkgrel
+    # Same localversion files as the PKGBUILD: 7.4.0-3-cachyos
+    echo "-3" > localversion.10-pkgrel
     echo "-cachyos" > localversion.20-pkgname
     cp config-cachyos .config
 
