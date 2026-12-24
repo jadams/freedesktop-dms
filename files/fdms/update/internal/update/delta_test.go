@@ -430,6 +430,20 @@ MatchPattern=gnomeos_@v+@l-@d.efi \
 		t.Errorf("second Prepare: %d, %v, requests %v", pointed, err, requests)
 	}
 
+	// One drop-in cannot be written: none stay.
+	d.Clean(false)
+	blocked := filepath.Dir(d.dropin("90-kernel.transfer"))
+	write(t, blocked, "")
+	if pointed, err := d.Prepare(ctx, "c.2"); err == nil || pointed != 0 {
+		t.Errorf("Prepare with a blocked drop-in: %d, %v", pointed, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(d.RunDir, "sysupdate.d/*/*")); len(left) > 0 {
+		t.Errorf("drop-ins left after an error: %v", left)
+	}
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+
 	// /usr at c.2 already: the others are still rebuilt.
 	stale := filepath.Join(d.Cache, "seeds", "fdms_usr_c.0@16-64-256.caibx")
 	write(t, stale, "")

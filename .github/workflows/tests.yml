@@ -1,4 +1,5 @@
-# freedesktop-dms: unit tests for session/installer helpers (fast, on PRs) and
+# freedesktop-dms: unit tests for session/installer helpers and
+# the updater (fast, on PRs) and
 # a scheduled weekly end-to-end install + reboot test in QEMU with swtpm.
 # The install test takes the candidate ISO that the last build of main
 # uploaded (build.yml), and publishes it as the ISO only when it passes.
@@ -7,6 +8,7 @@ name: tests
 on:
   pull_request:
     paths:
+      - 'files/fdms/update/**'
       - 'files/fdms/session/fdms-keyring-prompter'
       - 'patches/gnome-build-meta/0006-*'
       - 'tests/**'
@@ -14,6 +16,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'files/fdms/update/**'
       - 'files/fdms/session/fdms-keyring-prompter'
       - 'patches/gnome-build-meta/0006-*'
       - 'tests/**'
@@ -37,6 +40,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Run Python unit tests
         run: python3 -m unittest discover -s tests -v
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: files/fdms/update/go.mod
+          cache-dependency-path: files/fdms/update/go.sum
+      - name: Run the updater's Go tests
+        run: go vet ./... && go test -race ./...
+        working-directory: files/fdms/update
 
   install-test:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.install_test)

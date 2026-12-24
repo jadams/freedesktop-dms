@@ -82,6 +82,7 @@ func (d *Delta) Prepare(ctx context.Context, version string) (int, error) {
 		}
 		for i, t := range a.Transfers {
 			if err := d.writeDropin(t.Name, version, vdir, a.Patterns[i]); err != nil {
+				d.Clean(false) // those already written
 				return 0, err
 			}
 			pointed++
