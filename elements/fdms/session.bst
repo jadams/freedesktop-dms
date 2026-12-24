@@ -57,3 +57,5 @@ config:
     install -Dm0644 fdms-keyring-prompter.service -t "%{install-root}%{indep-libdir}/systemd/user"
     # default terminal for xdg-terminal-exec (niri's Mod+T, Nautilus, DMS)
     install -Dm0644 xdg-terminals.list -t "%{install-root}%{datadir}/xdg-terminal-exec"
+    # Dux Files, not Nautilus, opens folders
+    install -Dm0644 mimeapps.list -t "%{install-root}%{datadir}/applications"

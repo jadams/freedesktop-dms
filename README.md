@@ -109,6 +109,9 @@ The desktop matches zirconium's core/desktop set (see
   one with `scxctl start -s scx_lavd` (or `scx_bpfland`, ...), or set
   `default_sched` in `/etc/scx_loader.toml` to start it at boot. GameMode's
   daemon, which Flatpak games and launchers reach through its portal.
+- **Dux Files** (`elements/fdms/dux-files.bst`, `dfiles`) is the default file
+  manager (folders, niri's Mod+E). Nautilus stays for the open and save
+  dialogs, which xdg-desktop-portal-gnome gets from it.
 - **libfuse 2** (`elements/fdms/fuse2.bst`, the library only) for AppImages
   made with the old type 2 runtime. GNOME OS has only fuse3; libfuse 2 mounts
   through fuse3's `fusermount3`.

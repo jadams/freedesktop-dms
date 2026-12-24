@@ -36,6 +36,8 @@ depends:
 - zirconium.bst:desktop/fonts/jetbrains-mono-nerd-font.bst
 - zirconium.bst:desktop/fonts/maple-mono.bst
 - gnome-build-meta.bst:core/gvfs-daemon.bst
+- fdms/dux-files.bst
+# the portal's open and save dialogs
 - gnome-build-meta.bst:core/nautilus.bst
 - zirconium.bst:desktop/xdg-terminal-exec-nautilus.bst
 - gnome-build-meta.bst:core/gnome-disk-utility.bst
