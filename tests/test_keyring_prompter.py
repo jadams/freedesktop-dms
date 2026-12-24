@@ -14,6 +14,9 @@ PROMPTER_PATH = ROOT / "files/fdms/session/fdms-keyring-prompter"
 
 class FakeVariant:
     def __init__(self, sig, value):
+        # like the real one, for the types the prompter checks
+        if not isinstance(value, {"s": str, "i": int}.get(sig, object)):
+            raise TypeError(f"{value!r} is not a {sig}")
         self.sig = sig
         self.value = value
 
@@ -267,6 +270,27 @@ class PrompterTest(unittest.TestCase):
 
         bad_ex = self.invoke(":1.1", "PerformPrompt", "/cb/1", "password", {}, "BAD_EXCHANGE")
         self.assertIsNotNone(bad_ex.dbus_error)
+
+    def test_stopping_a_queued_prompt_sends_done(self):
+        self.invoke(":1.1", "BeginPrompting", "/cb/1")
+        self.invoke(":1.2", "BeginPrompting", "/cb/2")
+        self.assertTrue(self.invoke(":1.2", "StopPrompting", "/cb/2").returned)
+        self.assertEqual(self.conn.calls[-1][:2] + (self.conn.calls[-1][3],), (":1.2", "/cb/2", "PromptDone"))
+        self.assertEqual(self.prompter.active.sender, ":1.1")
+        # only the sender with a prompt left is still watched
+        self.assertEqual(list(self.prompter.watches), [":1.1"])
+        self.assertEqual(len(self.watches), 1)
+
+    def test_wrong_property_type_is_refused_and_recoverable(self):
+        self.invoke(":1.1", "BeginPrompting", "/cb/1")
+        bad = self.invoke(":1.1", "PerformPrompt", "/cb/1", "password", {"title": 5}, "EX")
+        self.assertIsNotNone(bad.dbus_error)
+        self.assertEqual(FakeDialog.instances, [])
+        self.assertEqual(self.prompter.active.props, {})
+        good = self.invoke(":1.1", "PerformPrompt", "/cb/1", "password", {"title": "Unlock"}, "EX")
+        self.assertTrue(good.returned)
+        FakeDialog.instances[0].answer(True, password="x")
+        self.assertEqual(self.conn.calls[-1][4].value[0], "yes")
 
     def test_idle_timeout_waits_for_active_prompt(self):
         self.invoke(":1.1", "BeginPrompting", "/cb/1")

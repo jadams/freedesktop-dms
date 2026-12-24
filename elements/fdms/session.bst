@@ -43,6 +43,7 @@ config:
     install -Dm0755 fdms-live-extensions -t "%{install-root}%{libexecdir}"
     # let niri fall back to software rendering inside VMs
     install -Dm0755 60-fdms-niri-vm.sh -t "%{install-root}%{indep-libdir}/systemd/user-environment-generators"
+    install -Dm0644 greetd-fdms-vm.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/fdms-vm.conf"
     # dsearch only for real users, not the greeter
     install -Dm0644 dsearch-fdms.conf "%{install-root}%{indep-libdir}/systemd/user/dsearch.service.d/fdms.conf"
     # the Secret Service (keyring) for niri sessions, unlocked by pam_oo7 at

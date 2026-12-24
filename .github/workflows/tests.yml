@@ -99,7 +99,7 @@ jobs:
             --vars "${RUNNER_TEMP}/install-test/OVMF_VARS.fd" \
             --timeout 600 \
             --out "${RUNNER_TEMP}/install-test/reboot-logs" \
-            --check 'id testuser >/dev/null && systemctl is-active greetd.service >/dev/null'
+            --check 'id testuser >/dev/null && systemctl is-active greetd.service >/dev/null && grep -qzx NIRI_ALLOW_SOFTWARE_RENDERING=1 "/proc/$(pgrep -o -u greeter -x niri)/environ"'
 
       - name: Publish the ISO
         # Only the ISO that passed both steps above, and only from main
