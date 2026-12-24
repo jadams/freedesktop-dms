@@ -346,10 +346,7 @@ jobs:
         # unless it passes.
         run: |
           if [ ! -w /dev/kvm ]; then
-            if [ "${RUNNER_ENVIRONMENT}" = self-hosted ]; then
-              echo "No access to /dev/kvm (is the runner user in the kvm group?)"; exit 1
-            fi
-            echo "::warning::No KVM on this runner; skipping the boot test"; exit 0
+            echo "::error::No access to /dev/kvm (self-hosted: is the runner user in the kvm group?)"; exit 1
           fi
           .github/scripts/boot-test.py iso/disk.iso --out "${RUNNER_TEMP}/boot-test"
 
