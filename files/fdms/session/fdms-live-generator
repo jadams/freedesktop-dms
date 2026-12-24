@@ -18,6 +18,7 @@ normal_dir=$1
 
 live=false
 safe=false
+set -f # no globbing of the command line
 for arg in $(cat /proc/cmdline); do
     case "${arg}" in
         root=live:gnomeos) live=true ;;
