@@ -2,7 +2,7 @@
 """Boot an ISO in QEMU and check that it reaches a desktop session.
 
     boot-test.py <iso|none> [--out DIR] [--timeout SECONDS] [--check SHELL]
-                 [--disk FILE] [--tpm] [--vars FILE]
+                 [--tries N] [--disk FILE] [--tpm] [--vars FILE]
 
 The kernel command line is in the signed UKI, so the test is injected through
 systemd credentials (SMBIOS type 11), which systemd imports at boot:
@@ -136,6 +136,8 @@ def main():
     ap.add_argument("--out", default="boot-test")
     ap.add_argument("--timeout", type=int, default=900, help="seconds until the VM must have reported")
     ap.add_argument("--check", default=DEFAULT_CHECK, help="shell condition, run in the VM, that must succeed")
+    ap.add_argument("--tries", type=int, help="run --check at most N times, 5 s apart "
+                    "(default: for a third of --timeout); 1 for a check that must not be repeated")
     ap.add_argument("--memory", default="6G")
     ap.add_argument("--disk", help="virtio disk image (created sparse, 64G, when missing)")
     ap.add_argument("--tpm", action="store_true", help="software TPM 2.0, state in DIR/tpm")
@@ -156,7 +158,7 @@ def main():
     report_log.unlink(missing_ok=True)
     # leave a third of the time for the check after boot has finished
     wait = args.timeout * 2 // 3
-    script = SCRIPT.format(marker=MARKER, wait=wait, tries=max(1, args.timeout // 3 // 5),
+    script = SCRIPT.format(marker=MARKER, wait=wait, tries=args.tries or max(1, args.timeout // 3 // 5),
                            check=args.check, check_q=re.sub(r"[\\'\"$`]", "", args.check))
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -188,9 +190,11 @@ def main():
                 swtpm = subprocess.Popen(["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={state}",
                                           "--ctrl", f"type=unixio,path={sock}"])
                 for _ in range(50):
-                    if sock.exists():
+                    if sock.exists() or swtpm.poll() is not None:
                         break
                     time.sleep(0.1)
+                if swtpm.poll() is not None or not sock.exists():
+                    sys.exit(f"swtpm did not start (exit status {swtpm.poll()})")
                 extra += ["-chardev", f"socket,id=chrtpm,path={sock}",
                           "-tpmdev", "emulator,id=tpm0,chardev=chrtpm", "-device", "tpm-crb,tpmdev=tpm0"]
             cmd = [
@@ -246,7 +250,8 @@ def main():
 
     report = report_log.read_text(errors="replace") if report_log.exists() else ""
     print(report or "(the test unit never ran: no report; see serial.log)")
-    passed = f"{MARKER} PASS" in report
+    # a line of its own: the report also quotes the journal and --check
+    passed = f"{MARKER} PASS" in report.splitlines()
     print(f"Boot test {'passed' if passed else 'FAILED'} after {elapsed} s")
     sys.exit(0 if passed else 1)
 

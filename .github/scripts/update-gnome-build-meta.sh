@@ -110,5 +110,8 @@ old_image=$(image_id "${old_sha}")
 new_image=$(image_id "${new_sha}")
 if [ -n "${new_image}" ] && [ "${old_image}" != "${new_image}" ]; then
     sed -i "s|\(/bst2:\)[0-9a-f]*\$|\1${new_image}|" .github/bst2-image
-    git commit -q -m "CI: bst2 image ${new_image:0:12}, as in gnome-build-meta" -- .github/bst2-image
+    # (already there when it was moved by hand)
+    if ! git diff --quiet -- .github/bst2-image; then
+        git commit -q -m "CI: bst2 image ${new_image:0:12}, as in gnome-build-meta" -- .github/bst2-image
+    fi
 fi
