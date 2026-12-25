@@ -163,7 +163,11 @@ func (s *service) Update(sender dbus.Sender) (uint64, *dbus.Error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.done = cancel, make(chan struct{})
-	s.runID, s.owner = uint64(time.Now().UnixNano()), uid // unique across restarts too
+	id := uint64(time.Now().UnixNano()) // unique across restarts too
+	if id <= s.runID {
+		id = s.runID + 1
+	}
+	s.runID, s.owner = id, uid
 	s.idle.Stop()
 	go s.run(ctx, s.runID, s.done)
 	return s.runID, nil
