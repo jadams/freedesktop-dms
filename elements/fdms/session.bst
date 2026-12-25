@@ -51,6 +51,8 @@ config:
     install -Dm0644 oo7-daemon-fdms.conf "%{install-root}%{indep-libdir}/systemd/user/oo7-daemon.service.d/fdms.conf"
     install -d "%{install-root}%{indep-libdir}/systemd/user/default.target.wants"
     ln -s ../oo7-daemon.service "%{install-root}%{indep-libdir}/systemd/user/default.target.wants/oo7-daemon.service"
+    # keep update checks from breaking services that are starting
+    install -Dm0644 tmpfiles-fdms.conf "%{install-root}%{indep-libdir}/tmpfiles.d/fdms.conf"
     # the keyring's password prompt, which GNOME Shell provides on GNOME
     install -Dm0755 fdms-keyring-prompter -t "%{install-root}%{libexecdir}"
     install -Dm0644 org.gnome.keyring.SystemPrompter.service -t "%{install-root}%{datadir}/dbus-1/services"
