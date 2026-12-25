@@ -30,11 +30,15 @@ if is_snakeoil; then
     exit 1
 fi
 
-# the names gnome-build-meta's gnome-51 branch reads, for local builds
-../../../../utils/gnome-51-keys.sh >/dev/null
-
+# List the canonical PEMs explicitly instead of ./*.pem so repeated runs do
+# not sweep in the derived gnome-51 copies (tpm2-pcr-*.pem, fstab-tpm2-pcr-*.pem).
 files=(
-    ./*.key ./*.crt ./*.pem import-pubring.pgp
+    ./*.key ./*.crt
+    legacy-tpm2-pcr-private.pem legacy-tpm2-pcr-public.pem
+    legacy-fstab-tpm2-pcr-private.pem legacy-fstab-tpm2-pcr-public.pem
+    system-tpm2-pcr-private.pem system-tpm2-pcr-public.pem
+    gnomeos-certificate.pem
+    import-pubring.pgp
     modules/linux-module-cert.crt
     extra-db extra-kek
     private-key/pubring.kbx private-key/trustdb.gpg private-key/gpg.conf
@@ -51,4 +55,9 @@ if [ "${size}" -ge 49152 ]; then
     echo "too large for a GitHub secret" >&2
     exit 1
 fi
+
+# After packing FDMS_BOOT_KEYS (CI runs gnome-51-keys.sh itself): write the
+# names gnome-build-meta's gnome-51 branch reads for local builds.
+../../../../utils/gnome-51-keys.sh >/dev/null
+
 printf '%s\n' "${blob}"
