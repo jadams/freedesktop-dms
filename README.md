@@ -343,13 +343,6 @@ server's action cache, so a kernel update recompiles only the files that
 changed. The ThinLTO link is not cached. A rebuild with every file unchanged
 took 18 minutes instead of 36.
 
-A self-hosted runner works too (`utils/ci-vm/`, label `fdms`, with the cache
-on the same machine): set the repository variables `FDMS_RUNNER=fdms` and
-`FDMS_CACHE_HOST=localhost`. It runs as its own unprivileged user, `runner`
-(no sudo, no docker or lxd group), and builds in rootless podman. Its build
-cache is `~runner/.cache/buildstream`; for the boot test it has `/dev/kvm`
-through an ACL (`/etc/udev/rules.d/90-runner-kvm.rules`).
-
 Local builds share it with the client certificate in `~/.config/fdms-cache/`
 (`utils/cache-server/README.md`, "Clients"), either directly, with the cache's
 name in `~/.config/fdms-cache/host`, or through an SSH tunnel: the SSH

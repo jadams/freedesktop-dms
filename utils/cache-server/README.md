@@ -12,9 +12,7 @@ CI and local builds share BuildStream artifacts through a small
 Every client needs a TLS client certificate signed by the cache's own CA
 (P-384). There is no anonymous access.
 
-The server runs on the same machine as the self-hosted CI runner, so CI
-reaches it at `localhost`. Its block file (150 GiB unless set otherwise)
-evicts the oldest blocks when full.
+Its block file (150 GiB unless set otherwise) evicts the oldest blocks when full.
 
 ## Versions
 
@@ -27,8 +25,7 @@ against a bb-storage with the same configuration schema (see its `go.mod`).
 
 ## Setup
 
-`setup.sh` does it (as root; safe to run again), and `utils/ci-vm/setup.sh`
-runs it as part of setting up the CI machine:
+`setup.sh` does it (as root; safe to run again):
 
 ```sh
 sudo utils/cache-server/setup.sh
@@ -74,7 +71,7 @@ Clients on other machines reach the cache through an SSH tunnel (see
 
 - **CI:** the `FDMS_CACHE_CLIENT` secret holds `ca.crt`, `client-ci.crt` and
   `client-ci.key` (`pki/FDMS_CACHE_CLIENT.b64`, written by `setup.sh`).
-  `build.yml` connects to `localhost`, or to the repository variable
+  `build.yml` connects to `fdms.o.bit.sc`, or to the repository variable
   `FDMS_CACHE_HOST` when set (a name in the server certificate).
 - **Local:** put `ca.crt`, `client-local.crt` and `client-local.key` in
   `~/.config/fdms-cache/`. Then either:

@@ -13,10 +13,7 @@
 #                       (utils/cache-server/README.md); optional but without it
 #                       every run builds from scratch
 # Optional repository variables:
-#   FDMS_RUNNER         runner label (default "ubuntu-24.04", GitHub's
-#                       runners; "fdms" for the self-hosted one, utils/ci-vm)
-#   FDMS_CACHE_HOST     artifact cache address (default fdms.o.bit.sc, the
-#                       cache server; localhost on the self-hosted runner)
+#   FDMS_CACHE_HOST     artifact cache address (default fdms.o.bit.sc)
 #   UPDATES_S3_ENDPOINT, UPDATES_S3_BUCKET
 #                       the sysupdate server's S3 API (default
 #                       https://fdms.o.bit.sc:11000, bucket fdms)
@@ -72,7 +69,7 @@ env:
 
 jobs:
   build:
-    runs-on: ${{ vars.FDMS_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 355
     permissions:
       contents: write  # merge update branches into main
@@ -80,8 +77,7 @@ jobs:
       actions: write   # ... and start the build of main that publishes them
       issues: write    # report a failed build of main or an update branch
     steps:
-      - name: Free disk space (GitHub-hosted runners)
-        if: runner.environment == 'github-hosted'
+      - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
             /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift
@@ -99,15 +95,6 @@ jobs:
           sudo swapon /mnt/swapfile
           df -h / /mnt
           free -h
-
-      - name: Stop containers left by earlier runs (self-hosted runners)
-        # A cancelled run's bst container keeps running (cancelling only kills
-        # the podman client); this runner takes one job at a time, so any left
-        # now is stale
-        if: runner.environment == 'self-hosted'
-        run: |
-          stale=$(podman ps -q --filter label=fdms-build)
-          [ -z "${stale}" ] || podman rm -f ${stale}
 
       - uses: actions/checkout@v7
         with:
@@ -185,11 +172,8 @@ jobs:
             # at most one job per 1.5 GB of RAM: big C++/Rust links need it
             max-jobs: $(( $(nproc) < MEM_GB * 2 / 3 ? $(nproc) : MEM_GB * 2 / 3 ))
           cache:
-            # At most 250 GB (90% of the disk on smaller ones): on the
-            # self-hosted runner the shared Buildbarn cache takes up to ~150 GB
-            # of the same disk, and with 90% the two together could fill it.
-            # Everything here is also in Buildbarn, so what gets evicted comes
-            # back from there quickly.
+            # 90% of the runner's /mnt disk (at most 250 GB). Everything here is
+            # also in Buildbarn, so what gets evicted comes back quickly.
             quota: $(( DISK_GB * 9 / 10 < 250 ? DISK_GB * 9 / 10 : 250 ))G
             # BuildStream's default (auto) stores a failed build's sources
             # and build tree in its artifact, which is pushed: for the
@@ -328,10 +312,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: KVM and QEMU (GitHub-hosted runners)
+      - name: KVM and QEMU
         # GitHub's Linux runners have /dev/kvm, but only for root by default,
-        # and no QEMU (utils/ci-vm/setup.sh installs the same packages)
-        if: runner.environment == 'github-hosted'
+        # and no QEMU
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf
@@ -346,7 +329,7 @@ jobs:
         # unless it passes.
         run: |
           if [ ! -w /dev/kvm ]; then
-            echo "::error::No access to /dev/kvm (self-hosted: is the runner user in the kvm group?)"; exit 1
+            echo "::error::No access to /dev/kvm"; exit 1
           fi
           .github/scripts/boot-test.py iso/disk.iso --out "${RUNNER_TEMP}/boot-test"
 
@@ -457,7 +440,6 @@ jobs:
           done
 
       - name: Remove the signing keys
-        # The workspace outlives the job on a self-hosted runner
         if: always()
         run: |
           # Stop this run's builds and boot test first: on cancel they outlive
