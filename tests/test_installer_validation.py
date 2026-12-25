@@ -66,8 +66,12 @@ def load_installer_helpers():
 
 
 class FakeDBusException(Exception):
+    def __init__(self, message, dbus_message=None):
+        super().__init__(message)
+        self._dbus_message = message if dbus_message is None else dbus_message
+
     def get_dbus_message(self):
-        return str(self)
+        return self._dbus_message
 
 
 class FakeEntry:
@@ -131,6 +135,8 @@ class InstallerValidationTest(unittest.TestCase):
             def call(*_args, **_kwargs):
                 did.append(name)
                 if error:
+                    if isinstance(error, Exception):
+                        raise error
                     raise FakeDBusException(error)
                 return result
             return call
@@ -168,6 +174,11 @@ class InstallerValidationTest(unittest.TestCase):
                          ["install", ("status", ""), ("error", "denied")])
         self.assertEqual(self.start_install(False, good, format_error="busy"),
                          ["format", ("status", ""), ("error", "busy")])
+        # DBusException.get_dbus_message() can be None or empty; fall back to str(e).
+        no_msg = FakeDBusException("org.freedesktop.DBus.Error.NoReply", dbus_message="")
+        no_msg.get_dbus_message = lambda: None
+        self.assertEqual(self.start_install(True, good, install_error=no_msg),
+                         ["install", ("status", ""), ("error", "org.freedesktop.DBus.Error.NoReply")])
 
 
 if __name__ == "__main__":

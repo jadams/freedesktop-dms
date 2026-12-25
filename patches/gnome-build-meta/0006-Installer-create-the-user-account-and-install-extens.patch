@@ -861,7 +861,7 @@ index 3b9b76d4f..80d1d1555 100644
 +                    selected_row.get_block().Format("empty", {}, signature='sa{sv}', dbus_interface='org.freedesktop.UDisks2.Block')
 +                recovery_key = self.installer.install(selected_row.get_device_name(), oem_mode, self.account)
 +            except dbus.exceptions.DBusException as e:
-+                error = e.get_dbus_message()
++                error = e.get_dbus_message() or str(e)
 +        self.display_recovery(recovery_key)
 +        if error:
 +            self._on_error(error)
