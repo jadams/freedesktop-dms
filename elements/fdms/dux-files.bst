@@ -213,6 +213,11 @@ build-depends:
 depends:
 - zirconium.bst:deps/dux-qt-runtime.bst
 
+# Nautilus stays in the image for the portal's file dialogs and also installs
+# org.freedesktop.FileManager1.service; stage after it so ours replaces it.
+runtime-depends:
+- gnome-build-meta.bst:core/nautilus.bst
+
 variables:
   # QTRUNTIME=0: use the installed dux-qt-runtime
   make-args: PREFIX="%{prefix}" GOFLAGS="${GOFLAGS}" BUILD_TIME=2011-11-10_15:00:00 QTRUNTIME=0
@@ -227,3 +232,13 @@ config:
       ./core/bin/dfiles completion bash | install -Dm0644 /dev/stdin "%{install-root}%{datadir}/bash-completion/completions/dfiles"
       ./core/bin/dfiles completion fish | install -Dm0644 /dev/stdin "%{install-root}%{datadir}/fish/vendor_completions.d/dfiles.fish"
       ./core/bin/dfiles completion zsh | install -Dm0644 /dev/stdin "%{install-root}%{datadir}/zsh/site-functions/_dfiles"
+    - |
+      # Claim org.freedesktop.FileManager1 under the same filename as Nautilus
+      # so dbus-broker does not see two services for the same bus name.
+      mv "%{install-root}%{datadir}/dbus-1/services/dev.duxlabs.files.FileManager1.service" \
+         "%{install-root}%{datadir}/dbus-1/services/org.freedesktop.FileManager1.service"
+
+public:
+  bst:
+    overlap-whitelist:
+    - '%{datadir}/dbus-1/services/org.freedesktop.FileManager1.service'
