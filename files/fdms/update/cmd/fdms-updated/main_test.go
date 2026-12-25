@@ -223,3 +223,31 @@ func testCancel(t *testing.T, canceller dbus.Sender) {
 		t.Fatalf("last signal = %+v, want Finished(run, false, \"cancelled\")", last)
 	}
 }
+
+func TestUpdateRunIDIsStrictlyMonotonic(t *testing.T) {
+	s, _, _ := newTestService(t, func(context.Context) error { return nil })
+	// Simulate a prior run whose wall-clock timestamp is ahead of time.Now()
+	// (e.g. after an NTP step backward).
+	future := uint64(time.Now().Add(time.Hour).UnixNano())
+	s.mu.Lock()
+	s.runID = future
+	s.mu.Unlock()
+
+	id1, err := s.Update(":1.10")
+	if err != nil {
+		t.Fatalf("first Update: %v", err)
+	}
+	waitDone(t, s)
+	if id1 != future+1 {
+		t.Fatalf("first runID = %d, want %d", id1, future+1)
+	}
+
+	id2, err := s.Update(":1.10")
+	if err != nil {
+		t.Fatalf("second Update: %v", err)
+	}
+	waitDone(t, s)
+	if id2 != future+2 {
+		t.Fatalf("second runID = %d, want %d", id2, future+2)
+	}
+}
