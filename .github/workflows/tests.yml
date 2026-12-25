@@ -50,15 +50,14 @@ jobs:
 
   install-test:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.install_test)
-    runs-on: ${{ vars.FDMS_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       ISO_URL: https://objectstorage.us-ashburn-1.oraclecloud.com/n/idukaimbkkoi/b/fdms/o/nightly/iso-candidate/freedesktop-dms-nightly-x86_64.iso
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install QEMU, OVMF, and swtpm (GitHub-hosted runners)
-        if: runner.environment == 'github-hosted'
+      - name: Install QEMU, OVMF, and swtpm
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf swtpm swtpm-tools
