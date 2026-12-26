@@ -10,16 +10,16 @@ transfers/features, instead of patching every transfer file individually.
 Fail the build if any upstream transfer file still references cdn77.org
 or gnomeos_usr_.
 ---
- elements/gnomeos/sysupdate-config.bst        | 11 ++++++++++-
- elements/gnomeos/sysupdate-nvidia-config.bst |  8 +++++++-
+ elements/gnomeos/sysupdate-config.bst        | 12 +++++++++++-
+ elements/gnomeos/sysupdate-nvidia-config.bst |  9 ++++++++-
  project.conf                                 |  3 +++
- 3 files changed, 20 insertions(+), 2 deletions(-)
+ 3 files changed, 22 insertions(+), 2 deletions(-)
 
 diff --git a/elements/gnomeos/sysupdate-config.bst b/elements/gnomeos/sysupdate-config.bst
 index 2b872cec7..f3286a229 100644
 --- a/elements/gnomeos/sysupdate-config.bst
 +++ b/elements/gnomeos/sysupdate-config.bst
-@@ -11,9 +11,18 @@ build-depends:
+@@ -11,9 +11,19 @@ build-depends:
  config:
    build-commands:
    - |
@@ -33,8 +33,9 @@ index 2b872cec7..f3286a229 100644
 +        -e "s|gnomeos_usr_|fdms_usr_|g" \
 +        "$fname"
      done
-+    if grep -qE 'cdn77\.org|gnomeos_usr_' *; then
-+      echo "Unrewritten GNOME OS sysupdate transfer:" >&2; grep -nE 'cdn77\.org|gnomeos_usr_' * >&2; exit 1
++    unrewritten=$(sed -n '/cdn77\.org\|gnomeos_usr_/p' *)
++    if [ -n "$unrewritten" ]; then
++      echo "Unrewritten GNOME OS sysupdate transfer:" >&2; printf '%s\n' "$unrewritten" >&2; exit 1
 +    fi
    install-commands:
    - |
@@ -43,7 +44,7 @@ diff --git a/elements/gnomeos/sysupdate-nvidia-config.bst b/elements/gnomeos/sys
 index 055fe3b79..79b4a06f6 100644
 --- a/elements/gnomeos/sysupdate-nvidia-config.bst
 +++ b/elements/gnomeos/sysupdate-nvidia-config.bst
-@@ -12,8 +12,14 @@ config:
+@@ -12,8 +12,15 @@ config:
    build-commands:
    - |
      for fname in *; do
@@ -53,8 +54,9 @@ index 055fe3b79..79b4a06f6 100644
 +        -e "s|@sysupdate-branch@|%{sysupdate-branch}|g" \
 +        "$fname"
      done
-+    if grep -q 'cdn77\.org' *; then
-+      echo "Unrewritten GNOME OS sysupdate transfer:" >&2; grep -n 'cdn77\.org' * >&2; exit 1
++    unrewritten=$(sed -n '/cdn77\.org/p' *)
++    if [ -n "$unrewritten" ]; then
++      echo "Unrewritten GNOME OS sysupdate transfer:" >&2; printf '%s\n' "$unrewritten" >&2; exit 1
 +    fi
    install-commands:
    - |

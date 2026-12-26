@@ -19,6 +19,7 @@ sources:
 build-depends:
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
 - freedesktop-sdk.bst:components/findutils.bst
+- freedesktop-sdk.bst:components/grep.bst
 - freedesktop-sdk.bst:components/jq.bst
 - freedesktop-sdk.bst:components/sed.bst
 
