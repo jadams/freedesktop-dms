@@ -44,6 +44,8 @@ config:
     freedesktop-sdk-extra.bst:components/words.bst: fdms/empty.bst
     incubator/meta-gnome-incubator-apps.bst: fdms/empty.bst
     gnomeos-deps/gnome-nightly-config.bst: fdms/empty.bst
-    # Our OS logo, boot logo, and os-release
+    # Override gnomeos/devel/image.bst so gnomeos/update-images.bst skips devel
+    # without being patched or copied
+    gnomeos/devel/image.bst: fdms/empty.bst
+    # Our OS logo and boot logo
     gnomeos-deps/plymouth-gnome-theme.bst: fdms/branding.bst
-    gnomeos/os-release.bst: fdms/os-release.bst

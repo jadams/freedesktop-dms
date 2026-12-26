@@ -1,15 +1,10 @@
-# freedesktop-dms: sysupdate image bundle. Replaces
-# gnome-build-meta.bst:gnomeos/update-images.bst so optional extensions
-# (coolercontrol, sunshine) and omitting devel/debug require no patches to
-# gnome-build-meta.
+# freedesktop-dms: wraps gnome-build-meta's gnomeos/update-images.bst (with
+# gnomeos/devel/image.bst overridden to fdms/empty.bst) and appends our
+# optional sysexts (coolercontrol, sunshine), regenerating SHA256SUMS.
 kind: script
 
 build-depends:
-- filename: gnome-build-meta.bst:gnomeos/update-images-user-only.bst
-  strict: true
-  config:
-    location: "%{install-root}"
-- filename: gnome-build-meta.bst:gnomeos/snapd/image.bst
+- filename: gnome-build-meta.bst:gnomeos/update-images.bst
   strict: true
   config:
     location: "%{install-root}"
@@ -24,14 +19,6 @@ build-depends:
     build-depends:
       (>):
       - filename: fdms/sysext/sunshine/image.bst
-        strict: true
-        config:
-          location: "%{install-root}"
-      - filename: gnome-build-meta.bst:gnomeos/nvidia-modules/image.bst
-        strict: true
-        config:
-          location: "%{install-root}"
-      - filename: gnome-build-meta.bst:gnomeos/nvidia-runtime/image.bst
         strict: true
         config:
           location: "%{install-root}"

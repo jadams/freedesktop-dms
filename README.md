@@ -33,7 +33,7 @@ them is in one of these places.
 | What | Where |
 |---|---|
 | Changes to GNOME OS, one patch per change | `patches/gnome-build-meta/*.patch` |
-| GNOME OS elements replaced by ours | `overrides:` in `elements/gnome-build-meta.bst` (our packages and platform, os-release, the branding, and in its freedesktop-sdk the kernel) |
+| GNOME OS elements replaced by ours | `overrides:` in `elements/gnome-build-meta.bst` (our packages and platform, the branding, skipping `devel`, and in its freedesktop-sdk the kernel) |
 | Files laid over gnome-build-meta that are not patches | `overlay/gnome-build-meta/`: the signing keys and their tooling (`files/boot-keys`, keys gitignored) and `include/image-version.yml` (written by CI) |
 | The desktop, from zirconium and dakota | `elements/zirconium.bst`, `elements/dakota.bst` (their gnome-build-meta and freedesktop-sdk junctions are replaced by ours), picked in `elements/fdms/desktop.bst` |
 | Changes to zirconium and dakota | `patches/zirconium/*.patch`, `patches/dakota/*.patch` |

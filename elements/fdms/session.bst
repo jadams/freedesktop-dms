@@ -16,6 +16,7 @@ sources:
 build-depends:
 - freedesktop-sdk.bst:components/sed.bst
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
+- gnome-build-meta.bst:gnomeos/sysupdate-config.bst
 
 runtime-depends:
 - zirconium.bst:core/greetd.bst
@@ -74,12 +75,12 @@ config:
     install -Dm0644 xdg-terminals.list -t "%{install-root}%{datadir}/xdg-terminal-exec"
     # Dux Files, not Nautilus, opens folders
     install -Dm0644 mimeapps.list -t "%{install-root}%{datadir}/applications"
-    # override niri's /usr/share/xdg-desktop-portal/niri-portals.conf to use
-    # oo7-portal instead of gnome-keyring
-    install -Dm0644 niri-portals.conf -t "%{install-root}%{sysconfdir}/xdg-desktop-portal"
-    # sysupdate transfers and features for our optional sysexts
+    # sysupdate transfers and features for our optional sysexts, reusing the
+    # URL configured in gnome-build-meta's sysupdate-config.bst
+    sysupdate_url="$(sed -n 's/^Path=//p' "%{indep-libdir}/sysupdate.d/90-gnomeos-kernel.transfer" | head -n1)"
+    test -n "${sysupdate_url}"
     for fname in sysupdate/*; do
-      sed "s|@sysupdate-url@|%{sysupdate-url}|g" "${fname}" \
+      sed "s|@sysupdate-url@|${sysupdate_url}|g" "${fname}" \
         | install -Dm0644 /dev/stdin "%{install-root}%{indep-libdir}/sysupdate.d/$(basename "${fname}")"
     done
     # enable AppArmor sysupdate feature by default without patching upstream apparmor.feature
