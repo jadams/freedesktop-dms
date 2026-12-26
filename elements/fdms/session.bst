@@ -44,6 +44,18 @@ config:
     # let niri fall back to software rendering inside VMs
     install -Dm0755 60-fdms-niri-vm.sh -t "%{install-root}%{indep-libdir}/systemd/user-environment-generators"
     install -Dm0644 greetd-fdms-vm.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/fdms-vm.conf"
+    # greetd drop-ins and presets (instead of patching GDM units/presets in gnome-build-meta)
+    install -Dm0644 greetd-kmscon.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/kmscon.conf"
+    install -Dm0644 greetd-nvidia-persistenced.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/nvidia-persistenced.conf"
+    install -Dm0644 70-fdms.preset -t "%{install-root}%{indep-libdir}/systemd/system-preset"
+    install -Dm0644 01-fdms.preset -t "%{install-root}%{indep-libdir}/systemd/user-preset"
+    # enroll Secure Boot keys in Setup Mode on real hardware too (usr/layer.bst
+    # moves /efi into /usr/share/factory/efi for installed systems)
+    case "%{arch}" in
+      x86_64|aarch64)
+        install -Dm0644 loader.conf "%{install-root}/efi/loader/loader.conf"
+        ;;
+    esac
     # dsearch only for real users, not the greeter
     install -Dm0644 dsearch-fdms.conf "%{install-root}%{indep-libdir}/systemd/user/dsearch.service.d/fdms.conf"
     # the Secret Service (keyring) for niri sessions, unlocked by pam_oo7 at
