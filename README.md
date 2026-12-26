@@ -33,7 +33,7 @@ them is in one of these places.
 | What | Where |
 |---|---|
 | Changes to GNOME OS, one patch per change | `patches/gnome-build-meta/*.patch` |
-| GNOME OS elements replaced by ours | `overrides:` in `elements/gnome-build-meta.bst` (our packages, the optional extensions' contents, the branding, and in its freedesktop-sdk the kernel) |
+| GNOME OS elements replaced by ours | `overrides:` in `elements/gnome-build-meta.bst` (our packages and platform, os-release, the branding, and in its freedesktop-sdk the kernel) |
 | Files laid over gnome-build-meta that are not patches | `overlay/gnome-build-meta/`: the signing keys and their tooling (`files/boot-keys`, keys gitignored) and `include/image-version.yml` (written by CI) |
 | The desktop, from zirconium and dakota | `elements/zirconium.bst`, `elements/dakota.bst` (their gnome-build-meta and freedesktop-sdk junctions are replaced by ours), picked in `elements/fdms/desktop.bst` |
 | Changes to zirconium and dakota | `patches/zirconium/*.patch`, `patches/dakota/*.patch` |
@@ -45,9 +45,10 @@ them is in one of these places.
   overrides its `components/linux.bst` with `fdms/kernel/linux-cachyos.bst`
   (the CachyOS kernel, `files/fdms/kernel/`).
 - The image's package list is gnome-build-meta's `gnomeos-deps/deps.bst`,
-  changed by patch 0014: GNOME Shell and the apps out, the freedesktop-sdk
-  platform instead of GNOME's, and our own packages (`fdms/deps.bst`: the
-  desktop, `fdms/desktop.bst`) through a placeholder the junction overrides.
+  left unpatched: `elements/gnome-build-meta.bst` overrides
+  `core/meta-gnome-core-shell.bst` with `fdms/deps.bst`, `sdk-platform.bst`
+  with `fdms/platform.bst` (the freedesktop-sdk platform instead of GNOME's),
+  and GNOME's apps/mimeapps/ibus engines/fish/words with `fdms/empty.bst`.
 - `patches/zirconium/`: patches to zirconium, applied to its junction like
   gnome-build-meta's. niri may use a software renderer in VMs (set by
   `files/fdms/session/60-fdms-niri-vm.sh`), and stops sending frame
@@ -163,7 +164,7 @@ up in this order:
 The kernel is built with `LLVM=1`, so `gnomeos-deps/nvidia-drivers.bst`
 builds NVIDIA kernel-open with LLVM too. The recipe is gnome-build-meta's; the
 driver version is the one CachyOS builds with its kernel (`_nv_ver`), set in
-`patches/gnome-build-meta/0004-*`, so kernel and driver always match.
+`patches/gnome-build-meta/0003-*`, so kernel and driver always match.
 gnome-build-meta's own version is downloaded too, but not used.
 
 **Bumping:** `utils/bump-cachyos.py` (daily in CI) follows linux-cachyos'
@@ -227,7 +228,7 @@ on NVIDIA GPUs before any update:
   `nvidia-modules`/`nvidia-runtime` sysexts, outside the ESP (the 240 MB ESP
   limit for DVD booting still holds); the `nvidia.addon.efi` UKI addon is kept
   in the ISO's ESP.
-- **Detection:** `gnomeos-generator` looks for an NVIDIA display controller
+- **Detection:** `fdms-live-generator` looks for an NVIDIA display controller
   (PCI vendor `0x10de`, class `0x03`) in the live session. If it finds one,
   it blacklists nouveau before udev coldplug and creates
   `/run/gnomeos/nvidia-gpu`.
@@ -242,19 +243,20 @@ on NVIDIA GPUs before any update:
 
 AppArmor (`apparmor.addon.efi`) is not on the ISO and not used in the live
 session. Like `codecs-extra`, its sysupdate feature is enabled by default
-(patch 0005), so an installed system downloads it with its first update.
+(via a drop-in in `elements/fdms/session.bst`), so an installed system
+downloads it with its first update.
 snapd (with its confext) is opt-in, as in GNOME OS: `sudo updatectl enable
 snapd`, then update.
 
 ## Optional extensions
 
-These are published with every update but only installed when their
-sysupdate feature is enabled:
+These are published with every update (assembled by `elements/fdms/update-images.bst`)
+but only installed when their sysupdate feature is enabled:
 
 | Feature | Contents | Elements |
 |---|---|---|
-| `coolercontrol` | CoolerControl daemon (`coolercontrold.service`, web UI on http://localhost:11987) | `gnomeos/coolercontrol/` (patch 0008), contents in `elements/fdms/sysext/coolercontrol.bst` |
-| `sunshine` | Sunshine game streaming host (user unit `app-dev.lizardbyte.app.Sunshine.service`, web UI on https://localhost:47990) | `gnomeos/sunshine/` (patch 0009), contents in `elements/fdms/sysext/sunshine.bst` |
+| `coolercontrol` | CoolerControl daemon (`coolercontrold.service`, web UI on http://localhost:11987) | `elements/fdms/sysext/coolercontrol/` (`coolercontrold.bst`) |
+| `sunshine` | Sunshine game streaming host (user unit `app-dev.lizardbyte.app.Sunshine.service`, web UI on https://localhost:47990) | `elements/fdms/sysext/sunshine/` |
 
 Enable one with `sudo updatectl enable coolercontrol --now`. That is the
 same as writing `[Feature]` `Enabled=true` to
@@ -282,12 +284,13 @@ Sunshine is built entirely from source (`elements/fdms/sysext/sunshine/`):
 
 GNOME OS's `devel` extension (the GNOME SDK and GNOME's developer tools,
 for building GNOME on GNOME OS) and `debug` extension (debug info) are not
-built or offered (patch 0011): develop in toolbox or distrobox containers,
-which the image includes.
+built or offered (`elements/fdms/update-images.bst` omits them and
+`sysupdate-config.bst` strips their transfers): develop in toolbox or
+distrobox containers, which the image includes.
 
-To add another extension, copy `gnomeos/coolercontrol/` in patch 0008. Its
-contents come from a stub stack in `gnomeos-deps/` that `elements/gnome-build-meta.bst`
-overrides with an element under `elements/fdms/sysext/`.
+To add another extension, copy `elements/fdms/sysext/coolercontrol/`, add its
+`.transfer`/`.feature` files under `files/fdms/session/sysupdate/`, and add
+its `image.bst` to `elements/fdms/update-images.bst`.
 
 Not included yet: liquidctl (AIO coolers handled by CoolerControl's liqctld
 helper).
@@ -296,9 +299,10 @@ helper).
 
 Zirconium's dotfiles, [zirconium-dev/zdots](https://github.com/zirconium-dev/zdots)
 (Apache-2.0), fetched at a pinned commit by `elements/fdms/niri-defaults.bst`
-(update it with `just bst source track fdms/niri-defaults.bst`). Our changes
-are two patches in `patches/zdots/`: paths instead of chezmoi templates, and
-no binds for programs we do not ship. Installed:
+(update it with `just bst source track fdms/niri-defaults.bst`). Our tweaks
+(paths instead of chezmoi templates, dropping binds for unshipped programs,
+Dux Files on `Mod+E`, DMS updater/logo settings) are applied with `jq` and
+`sed` in `niri-defaults.bst` rather than unified diffs. Installed:
 - `/usr/share/fdms/niri/fdms.kdl`: system binds, layout, input and window
   rules.
 - `/etc/skel/`: `~/.config/niri/config.kdl` (includes the system file, DMS's
@@ -369,7 +373,7 @@ person (in the pull request) is never merged automatically.
 | `upstreams` | daily | the zirconium and dakota junctions to their newest commit | automatically |
 | `kernel` | daily | `utils/bump-cachyos.py`: CachyOS kernel and its config | automatically, unless `prepare()` changed |
 | `elements` | Mondays | `bst source track` of our own elements under `elements/fdms/` (the zirconium dotfiles and shared files, DMS's Ghostty config; except the ones below) | automatically |
-| `gnome-build-meta` | Mondays | `.github/scripts/update-gnome-build-meta.sh`: the junction (along `gnome-51`), the patches, freedesktop-sdk, the bst2 image | automatically (a patch that no longer applies, including the package set's, opens an issue instead) |
+| `gnome-build-meta` | Mondays | `.github/scripts/update-gnome-build-meta.sh`: the junction (along `gnome-51`), the patches, freedesktop-sdk, the bst2 image | automatically (a patch that no longer applies opens an issue instead) |
 | `sunshine` | Mondays | `utils/bump-sunshine.py` (stable releases only), and its libraries | automatically |
 | `releases` | Mondays | `utils/bump-release.py`: CoolerControl | automatically |
 | `cuda` | monthly | `utils/bump-release.py cuda`: the newest CUDA 13.x | automatically |
@@ -388,7 +392,7 @@ and approve pull requests" in the repository's Actions settings.
 
 ## Updates
 
-The `.transfer` files use `@sysupdate-url@`, filled from `sysupdate-url`
+The `.transfer` files are rewritten at build time to `sysupdate-url`
 (patch 0002): our sysupdate server, `https://fdms.o.bit.sc/nightly/sysupdate/`
 (`utils/sysupdate-server/`). `.github/workflows/build.yml` builds the update
 images on every push to `main`, signs `SHA256SUMS` with the distribution key
@@ -398,14 +402,14 @@ Keys: `utils/export-ci-keys.sh` generates them (RSA-4096 for UEFI/shim,
 P-384 for everything else) and packs them for the `FDMS_BOOT_KEYS` secret.
 
 Storage layout: `/home` is a btrfs subvolume (systemd's `Q /home`) and the
-root is mounted with `compress=zstd:1` (patch 0007). `/etc` cannot be its
+root is mounted with `compress=zstd:1` (patch 0006). `/etc` cannot be its
 own subvolume: systemd-confext puts the overlay workdir next to the upper
 dir and overlayfs needs both on one filesystem.
 
 The encrypted root uses 4096-byte LUKS sectors and dm-crypt's
 `no_read_workqueue`/`no_write_workqueue` flags, stored in the LUKS2 header
-(patch 0013); together with AES-NI built into the kernel this keeps small I/O
-on NVMe fast. Installs from before patch 0013 can set the flags once with
+(patch 0008); together with AES-NI built into the kernel this keeps small I/O
+on NVMe fast. Installs from before patch 0008 can set the flags once with
 `sudo cryptsetup refresh root --perf-no_read_workqueue
 --perf-no_write_workqueue --allow-discards --persistent` (it asks for the
 passphrase or recovery key); `sudo cryptsetup status root` lists them under

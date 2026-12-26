@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 15:32:37 -0500
-Subject: [PATCH] Keep the extensions' packages cached across image versions
+Subject: [PATCH 9/9] Keep the extensions' packages cached across image
+ versions
 
 The snapd and NVIDIA runtime extensions stage gnomeos/usr/deps.bst to
 integrate their packages against /usr, and layer.bst then keeps only what

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 02/09] Make the sysupdate server configurable
+Subject: [PATCH 2/9] Make the sysupdate server configurable
 
 Rewrite GNOME's hard-coded CDN URL and usr partition label prefix to the
 new sysupdate-url project variable and fdms_usr_ inside sysupdate-config.bst
@@ -11,12 +11,12 @@ Fail the build if any upstream transfer file still references cdn77.org
 or gnomeos_usr_.
 ---
  elements/gnomeos/sysupdate-config.bst        | 11 ++++++++++-
- elements/gnomeos/sysupdate-nvidia-config.bst |  7 ++++++-
+ elements/gnomeos/sysupdate-nvidia-config.bst |  8 +++++++-
  project.conf                                 |  3 +++
- 3 files changed, 19 insertions(+), 2 deletions(-)
+ 3 files changed, 20 insertions(+), 2 deletions(-)
 
 diff --git a/elements/gnomeos/sysupdate-config.bst b/elements/gnomeos/sysupdate-config.bst
-index 2b872cec7..847463680 100644
+index 2b872cec7..f3286a229 100644
 --- a/elements/gnomeos/sysupdate-config.bst
 +++ b/elements/gnomeos/sysupdate-config.bst
 @@ -11,9 +11,18 @@ build-depends:
@@ -40,7 +40,7 @@ index 2b872cec7..847463680 100644
    - |
      for fname in *; do
 diff --git a/elements/gnomeos/sysupdate-nvidia-config.bst b/elements/gnomeos/sysupdate-nvidia-config.bst
-index 055fe3b79..0d788c340 100644
+index 055fe3b79..79b4a06f6 100644
 --- a/elements/gnomeos/sysupdate-nvidia-config.bst
 +++ b/elements/gnomeos/sysupdate-nvidia-config.bst
 @@ -12,8 +12,14 @@ config:
@@ -60,7 +60,7 @@ index 055fe3b79..0d788c340 100644
    - |
      for fname in *; do
 diff --git a/project.conf b/project.conf
-index e7dd585b0..7173cd53d 100644
+index e7dd585b0..0a0436955 100644
 --- a/project.conf
 +++ b/project.conf
 @@ -212,6 +212,9 @@ variables:
@@ -73,5 +73,3 @@ index e7dd585b0..7173cd53d 100644
    # freedesktop-dms identity
    os-id: freedesktop-dms
    os-name: freedesktop-dms
--- 
-2.56.1

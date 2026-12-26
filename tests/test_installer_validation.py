@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the installer account validation helpers in patch 0006."""
+"""Unit tests for the installer account validation helpers in the installer patch."""
 
 import ast
 import grp
@@ -12,11 +12,11 @@ import unicodedata
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PATCH_0006 = ROOT / "patches/gnome-build-meta/0006-Installer-create-the-user-account-and-install-extens.patch"
+(INSTALLER_PATCH,) = (ROOT / "patches/gnome-build-meta").glob("*-Installer-create-the-user-account-*.patch")
 
 
 def extract_installer_py_additions(patch_text):
-    """Return the Python code lines added to installer.py by patch 0006."""
+    """Return the Python code lines added to installer.py by the installer patch."""
     in_installer = False
     added = []
     for line in patch_text.splitlines():
@@ -33,7 +33,7 @@ def extract_installer_py_additions(patch_text):
 
 
 def load_installer_helpers():
-    text = PATCH_0006.read_text()
+    text = INSTALLER_PATCH.read_text()
     # Extract the self-contained helper block between USERNAME_RE and @Gtk.Template
     # plus AccountPage._error from the added lines of installer.py.
     added = extract_installer_py_additions(text)

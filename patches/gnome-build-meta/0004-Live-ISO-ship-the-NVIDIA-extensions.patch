@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:32:03 -0500
-Subject: [PATCH 04/09] Live ISO: ship the NVIDIA extensions
+Subject: [PATCH 4/9] Live ISO: ship the NVIDIA extensions
 
 Put the NVIDIA sysexts on an fdms-extensions partition of the ISO
 (outside the 240M ESP) and keep the nvidia UKI addon in /efi/fdms-addons,
@@ -9,13 +9,13 @@ for the live session and the installer. (NVIDIA GPU detection, ISO
 partition udev symlinks, and enabling the AppArmor sysupdate feature by
 default live in fdms/session.bst.)
 ---
- elements/gnomeos/live-image.bst                  | 22 ++++++++++++++++++++++
- files/secure-repart-config/iso/30-extensions.conf | 13 +++++++++++++
+ elements/gnomeos/live-image.bst               | 22 +++++++++++++++++++
+ .../iso/30-extensions.conf                    | 13 +++++++++++
  2 files changed, 35 insertions(+)
  create mode 100644 files/secure-repart-config/iso/30-extensions.conf
 
 diff --git a/elements/gnomeos/live-image.bst b/elements/gnomeos/live-image.bst
-index 73579d82b..44b88a2d5 100644
+index 73579d82b..b7a70dd6b 100644
 --- a/elements/gnomeos/live-image.bst
 +++ b/elements/gnomeos/live-image.bst
 @@ -7,6 +7,7 @@ build-depends:
@@ -73,7 +73,7 @@ index 73579d82b..44b88a2d5 100644
      # Let's make a removable media ESP. We need to remove the
 diff --git a/files/secure-repart-config/iso/30-extensions.conf b/files/secure-repart-config/iso/30-extensions.conf
 new file mode 100644
-index 000000000..e40bdb88f
+index 000000000..ec0f0bd8d
 --- /dev/null
 +++ b/files/secure-repart-config/iso/30-extensions.conf
 @@ -0,0 +1,13 @@
@@ -90,5 +90,3 @@ index 000000000..e40bdb88f
 +# The build sandbox has no user xattrs, and the live session mounts this
 +# itself (fdms-live-extensions), not through systemd-validatefs.
 +AddValidateFS=no
--- 
-2.56.1
