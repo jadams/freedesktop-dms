@@ -14,6 +14,7 @@ sources:
   directory: zirconium
 
 build-depends:
+- freedesktop-sdk.bst:components/sed.bst
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
 
 runtime-depends:
@@ -76,3 +77,8 @@ config:
     # override niri's /usr/share/xdg-desktop-portal/niri-portals.conf to use
     # oo7-portal instead of gnome-keyring
     install -Dm0644 niri-portals.conf -t "%{install-root}%{sysconfdir}/xdg-desktop-portal"
+    # sysupdate transfers and features for our optional sysexts
+    for fname in sysupdate/*; do
+      sed "s|@sysupdate-url@|%{sysupdate-url}|g" "${fname}" \
+        | install -Dm0644 /dev/stdin "%{install-root}%{indep-libdir}/sysupdate.d/$(basename "${fname}")"
+    done

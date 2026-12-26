@@ -44,8 +44,5 @@ config:
     freedesktop-sdk-extra.bst:components/words.bst: fdms/empty.bst
     incubator/meta-gnome-incubator-apps.bst: fdms/empty.bst
     gnomeos-deps/gnome-nightly-config.bst: fdms/empty.bst
-    # Contents of the optional extensions (patches 0008 and 0009)
-    gnomeos-deps/coolercontrol.bst: fdms/sysext/coolercontrol.bst
-    gnomeos-deps/sunshine.bst: fdms/sysext/sunshine.bst
     # Our OS logo and boot logo
     gnomeos-deps/plymouth-gnome-theme.bst: fdms/branding.bst
