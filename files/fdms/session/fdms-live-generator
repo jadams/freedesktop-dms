@@ -1,15 +1,18 @@
 #!/bin/sh
 # freedesktop-dms: systemd generator (installed in system-generators) for the
-# live ISO session. On the live boot (root=live:gnomeos) it creates
-# fdms-live.service, which runs before greetd:
+# live ISO session. On the live boot (root=live:gnomeos) it:
 #
-# 1. /usr/libexec/fdms-live-extensions: merge the snapd and NVIDIA extensions
-#    shipped on the ISO (left out in safe mode, gnomeos.safe-mode=1; a
-#    failure does not stop the live session)
-# 2. /usr/libexec/fdms-live-setup: create the live user, in /run only
-#
-# and a greetd drop-in: greetd logs that user straight into niri, with
-# /usr/share/fdms/greetd-live.toml.
+# - detects NVIDIA display controllers (vendor 0x10de, PCI class 0x03xxxx)
+#   and blacklists nouveau before udev coldplug (nouveau is excluded from the
+#   initramfs, so doing it here still prevents nouveau from binding), marking
+#   /run/gnomeos/nvidia-gpu for fdms-live-extensions and the installer
+# - creates fdms-live.service, which runs before greetd:
+#   1. /usr/libexec/fdms-live-extensions: merge the NVIDIA extensions shipped
+#      on the ISO (left out in safe mode, gnomeos.safe-mode=1; a failure does
+#      not stop the live session)
+#   2. /usr/libexec/fdms-live-setup: create the live user, in /run only
+# - creates a greetd drop-in: greetd logs that user straight into niri, with
+#   /usr/share/fdms/greetd-live.toml.
 #
 # Everywhere else it creates nothing, so installed systems have no live units
 # and run greetd as packaged.
@@ -18,14 +21,41 @@ normal_dir=$1
 
 live=false
 safe=false
+nvidia=false
 set -f # no globbing of the command line
 for arg in $(cat /proc/cmdline); do
     case "${arg}" in
         root=live:gnomeos) live=true ;;
         gnomeos.safe-mode=1) safe=true ;;
+        gnomeos.nvidia=1) nvidia=true ;;
     esac
 done
+set +f
 "${live}" || exit 0
+
+if ! "${safe}"; then
+    has_gpu=false
+    for dev in /sys/bus/pci/devices/*; do
+        [ -r "${dev}/vendor" ] && [ -r "${dev}/class" ] || continue
+        read -r vendor < "${dev}/vendor"
+        read -r class < "${dev}/class"
+        case "${vendor}:${class}" in
+            0x10de:0x03*) has_gpu=true; break ;;
+        esac
+    done
+    if "${nvidia}" || "${has_gpu}"; then
+        if ! "${nvidia}"; then
+            mkdir -p /run/modprobe.d
+            cat >/run/modprobe.d/gnomeos-nvidia.conf <<'MODPROBE'
+blacklist nouveau
+options nvidia_drm modeset=1
+options nvidia NVreg_PreserveVideoMemoryAllocations=1
+MODPROBE
+        fi
+        mkdir -p /run/gnomeos
+        : >/run/gnomeos/nvidia-gpu
+    fi
+fi
 
 extensions="ExecStart=-/usr/libexec/fdms-live-extensions"
 "${safe}" && extensions="# safe mode: the ISO's extensions are not merged"

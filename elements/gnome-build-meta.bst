@@ -44,5 +44,6 @@ config:
     freedesktop-sdk-extra.bst:components/words.bst: fdms/empty.bst
     incubator/meta-gnome-incubator-apps.bst: fdms/empty.bst
     gnomeos-deps/gnome-nightly-config.bst: fdms/empty.bst
-    # Our OS logo and boot logo
+    # Our OS logo, boot logo, and os-release
     gnomeos-deps/plymouth-gnome-theme.bst: fdms/branding.bst
+    gnomeos/os-release.bst: fdms/os-release.bst

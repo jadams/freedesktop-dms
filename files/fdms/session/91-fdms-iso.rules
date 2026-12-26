@@ -1,0 +1,12 @@
+SUBSYSTEM!="block", GOTO="fdms_iso_end"
+ENV{DEVTYPE}!="partition", GOTO="fdms_iso_end"
+
+IMPORT{parent}="GNOMEOS_INSTALLER"
+# freedesktop-dms: NVIDIA sysexts shipped on the ISO (see fdms-live-extensions)
+ENV{GNOMEOS_INSTALLER}=="1", ENV{ID_PART_ENTRY_NAME}=="fdms-extensions", SYMLINK+="gnomeos-installer/extensions"
+# The installer copies /usr from these (CopyBlocks=auto cannot see through
+# the sysext overlay on /usr)
+ENV{GNOMEOS_INSTALLER}=="1", ENV{ID_PART_ENTRY_NAME}=="fdms_usr_v_*", SYMLINK+="gnomeos-installer/usr-verity", GOTO="fdms_iso_end"
+ENV{GNOMEOS_INSTALLER}=="1", ENV{ID_PART_ENTRY_NAME}=="fdms_usr_*", SYMLINK+="gnomeos-installer/usr"
+
+LABEL="fdms_iso_end"

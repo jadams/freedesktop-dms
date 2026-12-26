@@ -82,3 +82,7 @@ config:
       sed "s|@sysupdate-url@|%{sysupdate-url}|g" "${fname}" \
         | install -Dm0644 /dev/stdin "%{install-root}%{indep-libdir}/sysupdate.d/$(basename "${fname}")"
     done
+    # enable AppArmor sysupdate feature by default without patching upstream apparmor.feature
+    install -Dm0644 apparmor-fdms.conf "%{install-root}%{indep-libdir}/sysupdate.d/apparmor.feature.d/50-fdms.conf"
+    # ISO partition symlinks for live extensions and installer usr copy
+    install -Dm0644 91-fdms-iso.rules -t "%{install-root}%{indep-libdir}/udev/rules.d"
