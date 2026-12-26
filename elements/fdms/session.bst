@@ -61,3 +61,6 @@ config:
     install -Dm0644 xdg-terminals.list -t "%{install-root}%{datadir}/xdg-terminal-exec"
     # Dux Files, not Nautilus, opens folders
     install -Dm0644 mimeapps.list -t "%{install-root}%{datadir}/applications"
+    # override niri's /usr/share/xdg-desktop-portal/niri-portals.conf to use
+    # oo7-portal instead of gnome-keyring
+    install -Dm0644 niri-portals.conf -t "%{install-root}%{sysconfdir}/xdg-desktop-portal"
