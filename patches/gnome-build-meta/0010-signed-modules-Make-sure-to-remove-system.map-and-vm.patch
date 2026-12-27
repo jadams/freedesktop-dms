@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jordan Petridis <jpetridis@gnome.org>
+Date: Thu, 3 Sep 2026 14:45:25 +0300
+Subject: [PATCH] signed-modules: Make sure to remove system.map and vmlinux
+
+Part-of: <https://gitlab.gnome.org/GNOME/gnome-build-meta/-/merge_requests/4257>
+(cherry picked from commit 1ad3b6760aa6ee90523c74255ec0123402924a28)
+---
+ elements/gnomeos/initramfs/signed-modules.bst | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/elements/gnomeos/initramfs/signed-modules.bst b/elements/gnomeos/initramfs/signed-modules.bst
+index 783ab6d12..d10f513e6 100644
+--- a/elements/gnomeos/initramfs/signed-modules.bst
++++ b/elements/gnomeos/initramfs/signed-modules.bst
+@@ -17,6 +17,8 @@ config:
+   - |
+     version="$(ls -1 /usr/lib/modules | head -n1)"
+     cp /usr/lib/modules/${version}/vmlinuz "%{install-root}/usr/lib/modules/${version}"
++    rm %{install-root}/usr/lib/modules/${version}/System.map
++    rm %{install-root}/usr/lib/modules/${version}/vmlinux
+ 
+   - |
+     openssl x509 -inform PEM -outform DER -in "linux-module-cert.crt" -out "linux-module-cert.cer"
