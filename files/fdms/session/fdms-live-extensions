@@ -1,6 +1,6 @@
 #!/bin/bash
 # freedesktop-dms: merge the sysexts/confexts shipped on the live ISO's
-# fdms-extensions partition: the NVIDIA driver, when gnomeos-generator found an
+# fdms-extensions partition: the NVIDIA driver, when fdms-live-generator found an
 # NVIDIA GPU (/run/gnomeos/nvidia-gpu). The installer copies the same images
 # to the installed system. (AppArmor is not on the ISO: installed systems get
 # it through sysupdate, like codecs-extra. snapd is opt-in.)

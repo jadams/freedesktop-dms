@@ -154,7 +154,7 @@ index b6a98a4bc..77ce217ff 100644
 +// freedesktop-dms: the NVIDIA extensions shipped on the live ISO
 +// (fdms-extensions partition, mounted by fdms-live.service) and the nvidia
 +// UKI addon the ISO keeps in its ESP under /fdms-addons. They are installed
-+// enabled when gnomeos-generator found an NVIDIA GPU.
++// enabled when fdms-live-generator found an NVIDIA GPU.
 +const LIVE_EXTENSIONS : &str = "/run/fdms/live-extensions";
 +const LIVE_ADDONS : &str = "/var/lib/gnomeos/installer-esp/fdms-addons";
 +

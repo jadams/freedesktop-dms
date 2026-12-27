@@ -43,10 +43,12 @@ config:
     binds="%{install-root}%{datadir}/fdms/niri/includes/binds.kdl"
     sed -i \
       -e '/spawn "zocr"/d' \
-      -e '/Ctrl+Shift+Alt+Mod+L/,/}/d' \
+      -e '/Ctrl+Shift+Alt+Mod+L/{:a;/}/!{N;ba};d}' \
       -e 's|spawn "nautilus"|spawn "dfiles" "show"|' \
       "${binds}"
     grep -q 'spawn "dfiles" "show"' "${binds}"
+    # not "! grep": set -e ignores a negated command's failure
+    if grep -E 'zocr|googleballs' "${binds}"; then exit 1; fi
 
   - |
     # Per-user defaults: chezmoi's source state, with its file name
@@ -61,7 +63,7 @@ config:
 
     # Adjust zdots' chezmoi/Zirconium paths for freedesktop-dms
     sed -i 's|{{.chezmoi.homeDir}}|~|g' "${dest}/.config/foot/foot.ini"
-    ! grep -q '{{' "${dest}/.config/foot/foot.ini"
+    if grep '{{' "${dest}/.config/foot/foot.ini"; then exit 1; fi
 
     sed -i \
       -e "s|DMS/Zirconium's|DMS/freedesktop-dms's|" \
