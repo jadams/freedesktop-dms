@@ -1,0 +1,92 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: John Adams <6990300+jadams@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 15:32:03 -0500
+Subject: [PATCH 4/9] Live ISO: ship the NVIDIA extensions
+
+Put the NVIDIA sysexts on an fdms-extensions partition of the ISO
+(outside the 240M ESP) and keep the nvidia UKI addon in /efi/fdms-addons,
+for the live session and the installer. (NVIDIA GPU detection, ISO
+partition udev symlinks, and enabling the AppArmor sysupdate feature by
+default live in fdms/session.bst.)
+---
+ elements/gnomeos/live-image.bst               | 22 +++++++++++++++++++
+ .../iso/30-extensions.conf                    | 13 +++++++++++
+ 2 files changed, 35 insertions(+)
+ create mode 100644 files/secure-repart-config/iso/30-extensions.conf
+
+diff --git a/elements/gnomeos/live-image.bst b/elements/gnomeos/live-image.bst
+index 73579d82b..b7a70dd6b 100644
+--- a/elements/gnomeos/live-image.bst
++++ b/elements/gnomeos/live-image.bst
+@@ -7,6 +7,7 @@ build-depends:
+ - freedesktop-sdk.bst:components/dosfstools.bst
+ - freedesktop-sdk.bst:components/mtools.bst
+ - freedesktop-sdk.bst:components/util-linux.bst
++- freedesktop-sdk.bst:components/erofs-utils.bst
+ - gnomeos/repart-config-iso.bst
+ - filename: gnomeos/usr/image.bst
+   config:
+@@ -21,6 +22,17 @@ build-depends:
+   config:
+     location: '/sysroot'
+ 
++(?):
++- arch == "x86_64":
++    build-depends:
++      (>):
++      - filename: gnomeos/nvidia-modules/image.bst
++        config:
++          location: '/sysroot/fdms-extensions'
++      - filename: gnomeos/nvidia-runtime/image.bst
++        config:
++          location: '/sysroot/fdms-extensions'
++
+ variables:
+   repart-seed: 9473a621-1617-4679-87e5-031afef28359
+ 
+@@ -31,16 +43,26 @@ config:
+     cp /usr/lib/repart.iso.d/*.conf definitions/
+ 
+   - |
++    # freedesktop-dms: the installer copies the nvidia addon (NVIDIA GPUs
++    # only) from here to the target's extra.d.
++    mkdir -p /sysroot/efi/fdms-addons
+     for extra in /sysroot/efi/EFI/Linux/gnomeos_*.efi.extra.d/*; do
+       case "${extra}" in
+         */live.addon.efi)
+           # Keep root=live:gnomeos
+           ;;
++        */nvidia.addon.efi)
++          # The live session detects NVIDIA itself (fdms-live-generator)
++          mv "${extra}" /sysroot/efi/fdms-addons/
++          ;;
+         *)
+           rm -rf "${extra}"
+           ;;
+       esac
+     done
++    # Only filled on x86_64, but 30-extensions.conf copies it everywhere
++    mkdir -p /sysroot/fdms-extensions
++    ls -la /sysroot/fdms-extensions /sysroot/efi/fdms-addons
+ 
+   - |
+     # Let's make a removable media ESP. We need to remove the
+diff --git a/files/secure-repart-config/iso/30-extensions.conf b/files/secure-repart-config/iso/30-extensions.conf
+new file mode 100644
+index 000000000..ec0f0bd8d
+--- /dev/null
++++ b/files/secure-repart-config/iso/30-extensions.conf
+@@ -0,0 +1,13 @@
++# freedesktop-dms: sysext/confext images shipped on the ISO (NVIDIA),
++# outside the ESP, which must stay at 240M for DVD booting.
++# fdms-live-extensions merges them in the live session, the installer copies
++# them to the target.
++[Partition]
++Type=linux-generic
++Label=fdms-extensions
++Format=erofs
++CopyFiles=/fdms-extensions:/
++Minimize=best
++# The build sandbox has no user xattrs, and the live session mounts this
++# itself (fdms-live-extensions), not through systemd-validatefs.
++AddValidateFS=no

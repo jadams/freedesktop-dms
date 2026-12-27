@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 13:47:54 -0500
-Subject: [PATCH 13/13] Installer: 4K LUKS sectors and no dm-crypt work queues
+Subject: [PATCH 8/9] Installer: 4K LUKS sectors and no dm-crypt work queues
 
 Two dm-crypt defaults made the encrypted root slow on NVMe.
 
@@ -29,7 +29,7 @@ OEM installs, whose root is created at first boot, are unchanged.
  1 file changed, 24 insertions(+), 1 deletion(-)
 
 diff --git a/files/gnomeos/live/proto-installer/daemon/main.rs b/files/gnomeos/live/proto-installer/daemon/main.rs
-index 6b80d8e45..9adbc6d43 100644
+index 7e059e8ab..15c3ca690 100644
 --- a/files/gnomeos/live/proto-installer/daemon/main.rs
 +++ b/files/gnomeos/live/proto-installer/daemon/main.rs
 @@ -386,7 +386,12 @@ async fn write_repart_d(path : &std::path::Path, has_tpm2 : bool, nvidia : bool)
@@ -46,7 +46,7 @@ index 6b80d8e45..9adbc6d43 100644
          volume_name = "VolumeName=root\n".to_string();
  
      } else {
-@@ -658,6 +663,24 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
+@@ -659,6 +664,24 @@ async fn do_install(conn: &Connection, device: String, recovery_passphrase : Str
          cryptsetup_token_status.code().filter(|code| *code == 0).ok_or(CommandError::new("cryptsetup token", cryptsetup_token_status))?;
  
          debug!("cryptsetup token finished");
@@ -71,6 +71,3 @@ index 6b80d8e45..9adbc6d43 100644
      }
  
      if !oem_install {
--- 
-2.56.1
-

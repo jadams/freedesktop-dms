@@ -14,7 +14,9 @@ sources:
   directory: zirconium
 
 build-depends:
+- freedesktop-sdk.bst:components/sed.bst
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
+- gnome-build-meta.bst:gnomeos/sysupdate-config.bst
 
 runtime-depends:
 - zirconium.bst:core/greetd.bst
@@ -44,6 +46,18 @@ config:
     # let niri fall back to software rendering inside VMs
     install -Dm0755 60-fdms-niri-vm.sh -t "%{install-root}%{indep-libdir}/systemd/user-environment-generators"
     install -Dm0644 greetd-fdms-vm.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/fdms-vm.conf"
+    # greetd drop-ins and presets (instead of patching GDM units/presets in gnome-build-meta)
+    install -Dm0644 greetd-kmscon.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/kmscon.conf"
+    install -Dm0644 greetd-nvidia-persistenced.conf "%{install-root}%{indep-libdir}/systemd/system/greetd.service.d/nvidia-persistenced.conf"
+    install -Dm0644 70-fdms.preset -t "%{install-root}%{indep-libdir}/systemd/system-preset"
+    install -Dm0644 01-fdms.preset -t "%{install-root}%{indep-libdir}/systemd/user-preset"
+    # enroll Secure Boot keys in Setup Mode on real hardware too (usr/layer.bst
+    # moves /efi into /usr/share/factory/efi for installed systems)
+    case "%{arch}" in
+      x86_64|aarch64)
+        install -Dm0644 loader.conf "%{install-root}/efi/loader/loader.conf"
+        ;;
+    esac
     # dsearch only for real users, not the greeter
     install -Dm0644 dsearch-fdms.conf "%{install-root}%{indep-libdir}/systemd/user/dsearch.service.d/fdms.conf"
     # the Secret Service (keyring) for niri sessions, unlocked by pam_oo7 at
@@ -61,3 +75,15 @@ config:
     install -Dm0644 xdg-terminals.list -t "%{install-root}%{datadir}/xdg-terminal-exec"
     # Dux Files, not Nautilus, opens folders
     install -Dm0644 mimeapps.list -t "%{install-root}%{datadir}/applications"
+    # sysupdate transfers and features for our optional sysexts, reusing the
+    # URL configured in gnome-build-meta's sysupdate-config.bst
+    sysupdate_url="$(sed -n 's/^Path=//p' "%{indep-libdir}/sysupdate.d/90-gnomeos-kernel.transfer" | head -n1)"
+    test -n "${sysupdate_url}"
+    for fname in sysupdate/*; do
+      sed "s|@sysupdate-url@|${sysupdate_url}|g" "${fname}" \
+        | install -Dm0644 /dev/stdin "%{install-root}%{indep-libdir}/sysupdate.d/$(basename "${fname}")"
+    done
+    # enable AppArmor sysupdate feature by default without patching upstream apparmor.feature
+    install -Dm0644 apparmor-fdms.conf "%{install-root}%{indep-libdir}/sysupdate.d/apparmor.feature.d/50-fdms.conf"
+    # ISO partition symlinks for live extensions and installer usr copy
+    install -Dm0644 91-fdms-iso.rules -t "%{install-root}%{indep-libdir}/udev/rules.d"

@@ -10,7 +10,7 @@ on:
     paths:
       - 'files/fdms/update/**'
       - 'files/fdms/session/fdms-keyring-prompter'
-      - 'patches/gnome-build-meta/0006-*'
+      - 'patches/gnome-build-meta/*-Installer-create-the-user-account-*'
       - 'tests/**'
       - '.github/workflows/tests.yml'
   push:
@@ -18,7 +18,7 @@ on:
     paths:
       - 'files/fdms/update/**'
       - 'files/fdms/session/fdms-keyring-prompter'
-      - 'patches/gnome-build-meta/0006-*'
+      - 'patches/gnome-build-meta/*-Installer-create-the-user-account-*'
       - 'tests/**'
       - '.github/workflows/tests.yml'
   schedule:

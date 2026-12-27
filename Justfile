@@ -67,5 +67,5 @@ iso:
 
 # Build the sysupdate folder (usr image, boot entries, sysexts)
 update-images:
-    just bst build gnome-build-meta.bst:gnomeos/update-images.bst
-    just bst artifact checkout gnome-build-meta.bst:gnomeos/update-images.bst --directory out/update-images
+    just bst build fdms/update-images.bst
+    just bst artifact checkout fdms/update-images.bst --directory out/update-images

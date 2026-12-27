@@ -1,15 +1,15 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <6990300+jadams@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 15:32:37 -0500
-Subject: [PATCH] Keep the extensions' packages cached across image versions
+Subject: [PATCH 9/9] Keep the extensions' packages cached across image
+ versions
 
-The snapd, NVIDIA runtime, Sunshine and CoolerControl extensions stage
-gnomeos/usr/deps.bst to integrate their packages against /usr, and
-layer.bst then keeps only what differs from /usr. usr/deps.bst includes
-os-release.bst, which holds the image version and commit, so every new
-version gave their deps, filesystem, manifest and initial-scripts new
-cache keys and restaged them (3-4 minutes each), though nothing in them
-changed.
+The snapd and NVIDIA runtime extensions stage gnomeos/usr/deps.bst to
+integrate their packages against /usr, and layer.bst then keeps only what
+differs from /usr. usr/deps.bst includes os-release.bst, which holds the
+image version and commit, so every new version gave their deps, filesystem,
+manifest and initial-scripts new cache keys and restaged them (3-4 minutes
+each), though nothing in them changed.
 
 usr/deps-unversioned.bst is usr/deps.bst without os-release.bst, and
 the extensions stage that instead; usr/deps.bst is it plus
@@ -19,49 +19,15 @@ extension's, so they match: a file /usr has that the extension lacks
 would become a whiteout hiding it, and a different one would be in the
 layer. The extensions come out the same.
 ---
- elements/gnomeos/coolercontrol/deps.bst   |  2 +-
- elements/gnomeos/coolercontrol/layer.bst  |  8 +++++++
  elements/gnomeos/nvidia-runtime/deps.bst  |  2 +-
  elements/gnomeos/nvidia-runtime/layer.bst |  8 +++++++
  elements/gnomeos/snapd/deps.bst           |  2 +-
  elements/gnomeos/snapd/layer.bst          |  8 +++++++
- elements/gnomeos/sunshine/deps.bst        |  2 +-
- elements/gnomeos/sunshine/layer.bst       |  8 +++++++
  elements/gnomeos/usr/deps-unversioned.bst | 28 +++++++++++++++++++++++
  elements/gnomeos/usr/deps.bst             | 22 +-----------------
- 10 files changed, 65 insertions(+), 25 deletions(-)
+ 6 files changed, 47 insertions(+), 23 deletions(-)
  create mode 100644 elements/gnomeos/usr/deps-unversioned.bst
 
-diff --git a/elements/gnomeos/coolercontrol/deps.bst b/elements/gnomeos/coolercontrol/deps.bst
-index b97edf158..bad1909c6 100644
---- a/elements/gnomeos/coolercontrol/deps.bst
-+++ b/elements/gnomeos/coolercontrol/deps.bst
-@@ -1,5 +1,5 @@
- kind: stack
- 
- depends:
--- gnomeos/usr/deps.bst
-+- gnomeos/usr/deps-unversioned.bst
- - gnomeos-deps/coolercontrol.bst
-diff --git a/elements/gnomeos/coolercontrol/layer.bst b/elements/gnomeos/coolercontrol/layer.bst
-index d7338c04a..68f030006 100644
---- a/elements/gnomeos/coolercontrol/layer.bst
-+++ b/elements/gnomeos/coolercontrol/layer.bst
-@@ -25,6 +25,14 @@ environment:
- 
- config:
-   commands:
-+  - |
-+    # /usr's os-release.bst files, which filesystem.bst leaves out so that
-+    # it stays the same across versions: one /usr has and the extension
-+    # lacks, or has differently, would end up in the layer
-+    for f in usr/lib/os-release etc/os-release etc/issue etc/issue.net; do
-+      mkdir -p "$(dirname "/sysroot-coolercontrol/$f")"
-+      cp -af "/sysroot/$f" "/sysroot-coolercontrol/$f"
-+    done
-   - mkdir /fakecap
-   - |
-     prepare-image.sh \
 diff --git a/elements/gnomeos/nvidia-runtime/deps.bst b/elements/gnomeos/nvidia-runtime/deps.bst
 index 878b22c63..c74e6506f 100644
 --- a/elements/gnomeos/nvidia-runtime/deps.bst
@@ -120,36 +86,6 @@ index 85b9f21de..f95fb18fd 100644
 +    for f in usr/lib/os-release etc/os-release etc/issue etc/issue.net; do
 +      mkdir -p "$(dirname "/sysroot-snapd/$f")"
 +      cp -af "/sysroot/$f" "/sysroot-snapd/$f"
-+    done
-   - mkdir /fakecap
-   - |
-     prepare-image.sh \
-diff --git a/elements/gnomeos/sunshine/deps.bst b/elements/gnomeos/sunshine/deps.bst
-index 4968f15a1..8971825e2 100644
---- a/elements/gnomeos/sunshine/deps.bst
-+++ b/elements/gnomeos/sunshine/deps.bst
-@@ -1,5 +1,5 @@
- kind: stack
- 
- depends:
--- gnomeos/usr/deps.bst
-+- gnomeos/usr/deps-unversioned.bst
- - gnomeos-deps/sunshine.bst
-diff --git a/elements/gnomeos/sunshine/layer.bst b/elements/gnomeos/sunshine/layer.bst
-index a47b685a1..6d983250b 100644
---- a/elements/gnomeos/sunshine/layer.bst
-+++ b/elements/gnomeos/sunshine/layer.bst
-@@ -25,6 +25,14 @@ environment:
- 
- config:
-   commands:
-+  - |
-+    # /usr's os-release.bst files, which filesystem.bst leaves out so that
-+    # it stays the same across versions: one /usr has and the extension
-+    # lacks, or has differently, would end up in the layer
-+    for f in usr/lib/os-release etc/os-release etc/issue etc/issue.net; do
-+      mkdir -p "$(dirname "/sysroot-sunshine/$f")"
-+      cp -af "/sysroot/$f" "/sysroot-sunshine/$f"
 +    done
    - mkdir /fakecap
    - |

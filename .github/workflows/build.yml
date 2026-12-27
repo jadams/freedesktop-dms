@@ -248,7 +248,7 @@ jobs:
         run: |
           # The images, the UKI (it embeds the usr image's root hash) and
           # everything built from them are left for the next steps.
-          targets=(gnome-build-meta.bst:gnomeos/update-images.bst gnome-build-meta.bst:gnomeos/live-image.bst)
+          targets=(fdms/update-images.bst gnome-build-meta.bst:gnomeos/live-image.bst)
           # bst's messages go to a file (uploaded with the run, bst output),
           # and to the log only when it fails (e.g. a patch that no longer
           # applies after an update)
@@ -261,7 +261,7 @@ jobs:
           }
           bst_or_explain bst show --deps all --format '%{name}' "${targets[@]}" > "${RUNNER_TEMP}/show.txt"
           sed 's/\x1b\[[0-9;]*m//g' "${RUNNER_TEMP}/show.txt" | grep '\.bst$' |
-            grep -vE '^gnome-build-meta\.bst:gnomeos/((.*/)?image|signed-boot|live-image)\.bst$|update-images' \
+            grep -vE '^(gnome-build-meta\.bst:gnomeos/((.*/)?image|signed-boot|live-image)|fdms/sysext/.*/image|fdms/update-images)\.bst$|update-images' \
             > "${RUNNER_TEMP}/deps.txt"
           # Only build what neither the local nor the remote cache has: listing
           # every dependency as a target would download all of their artifacts,
@@ -287,8 +287,8 @@ jobs:
         env:
           BST_CONFIG: buildstream-nopush.conf
         run: |
-          .github/scripts/bst-progress.py bst build gnome-build-meta.bst:gnomeos/update-images.bst
-          bst artifact checkout --hardlinks gnome-build-meta.bst:gnomeos/update-images.bst --directory update-images
+          .github/scripts/bst-progress.py bst build fdms/update-images.bst
+          bst artifact checkout --hardlinks fdms/update-images.bst --directory update-images
           ls -la update-images
 
       - name: Build installer ISO

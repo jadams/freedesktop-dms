@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: John Adams <jadams@protonmail.com>
 Date: Mon, 14 Dec 2026 18:08:13 -0500
-Subject: [PATCH 10/11] proto-installer: Do not lock PCR 5 in the install-time
+Subject: [PATCH 7/9] proto-installer: Do not lock PCR 5 in the install-time
  policy
 
 The firmware measures the GPT of the disk it boots from into PCR 5
@@ -30,10 +30,10 @@ on the first boot of the installed system, from a USB stick it unlocks.
  2 files changed, 12 insertions(+), 3 deletions(-)
 
 diff --git a/files/gnomeos/live/generator.c b/files/gnomeos/live/generator.c
-index 2b38b3fd6..af0325002 100644
+index b11541dbb..0eaadf22a 100644
 --- a/files/gnomeos/live/generator.c
 +++ b/files/gnomeos/live/generator.c
-@@ -332,11 +332,12 @@ static bool handle_live(const char *generator_path, bool in_initrd) {
+@@ -274,11 +274,12 @@ static bool handle_live(const char *generator_path, bool in_initrd) {
                                     "TimeoutIdleSec=120\n"))
                          return false;
  

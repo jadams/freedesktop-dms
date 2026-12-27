@@ -1,0 +1,16 @@
+[Transfer]
+ProtectVersion=%A
+Features=coolercontrol
+
+[Source]
+Type=url-file
+Path=@sysupdate-url@
+MatchPattern=coolercontrol-%a_@v.raw \
+             coolercontrol-%a_@v.raw.xz \
+             coolercontrol-%a_@v.raw.zst
+
+[Target]
+Type=regular-file
+Path=/var/lib/extensions/
+MatchPattern=coolercontrol_@v.raw
+InstancesMax=2
