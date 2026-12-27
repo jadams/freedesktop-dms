@@ -14,7 +14,7 @@ sources:
 - kind: git_repo
   url: github:zirconium-dev/zirconium-hawaii.git
   track: testing
-  ref: ac74cc71d3b4755b092b1f19fc1e04339735ef85
+  ref: 4f16a61fe71f12add4351016c66c98dc2745c93a
 - kind: patch_queue
   path: patches/zirconium
 
