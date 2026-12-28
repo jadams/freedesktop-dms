@@ -22,7 +22,10 @@ branch=$(sed -n 's/^  track: //p' "${junction}" | head -n1)
 
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
-git clone -q --filter=blob:none "${url}" "${work}/gbm"
+# --no-checkout skips checking out the default branch when we only need $branch
+# (or nothing at all when current); disabling auto maintenance/gc prevents a
+# lazy promisor fetch from leaving a detached background process racing rm -rf.
+git clone -q --no-checkout --filter=blob:none -c maintenance.auto=false -c gc.auto=0 "${url}" "${work}/gbm"
 gbm() { git -C "${work}/gbm" "$@"; }
 new_sha=$(gbm rev-parse "origin/${branch}")
 new_ref=$(gbm describe --tags --long --abbrev=40 "${new_sha}")
