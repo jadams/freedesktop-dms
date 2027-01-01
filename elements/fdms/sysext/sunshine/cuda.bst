@@ -1,26 +1,26 @@
 # The parts of the CUDA toolkit that Sunshine's build needs (nvcc and the
 # static CUDA runtime), from NVIDIA's per-component redistributable archives
-# (redistrib_13.5.0.json). Build-only: Sunshine links cudart statically and
+# (redistrib_13.5.1.json). Build-only: Sunshine links cudart statically and
 # loads libcuda from the NVIDIA driver at run time, so nothing here ends up
 # in the image.
 kind: manual
 
 sources:
 - kind: tar
-  url: nvidia_cuda_redist:cuda_nvcc/linux-x86_64/cuda_nvcc-linux-x86_64-13.5.37-archive.tar.xz
-  ref: ac41262734f3c62cd75a502081cfae093b03b846d7f9274d8b1eb41f83209b96
+  url: nvidia_cuda_redist:cuda_nvcc/linux-x86_64/cuda_nvcc-linux-x86_64-13.5.79-archive.tar.xz
+  ref: 76d11137cd996c32fbc81e6100625767101d6134a7f0a8d53ed6cbe8cb92b98d
   directory: cuda_nvcc
 - kind: tar
-  url: nvidia_cuda_redist:cuda_cudart/linux-x86_64/cuda_cudart-linux-x86_64-13.5.37-archive.tar.xz
-  ref: 26ca1b8963ce1b73e0e77113c711730545cacaaee7233c0526477d96d4c621fe
+  url: nvidia_cuda_redist:cuda_cudart/linux-x86_64/cuda_cudart-linux-x86_64-13.5.76-archive.tar.xz
+  ref: f1d6e5fa74d91c7c18ebeeb13d0067530ad288b6b173b643167a97b8870a3826
   directory: cuda_cudart
 - kind: tar
-  url: nvidia_cuda_redist:cuda_crt/linux-x86_64/cuda_crt-linux-x86_64-13.5.37-archive.tar.xz
-  ref: 0df5c0ca27392152f370751c82b27ff1ab67661e4810cfc7248e2e03479c9ae0
+  url: nvidia_cuda_redist:cuda_crt/linux-x86_64/cuda_crt-linux-x86_64-13.5.79-archive.tar.xz
+  ref: 4112b29757a19e88b2a3e580575f067b16e2699d331b4323967ee1951bc7be5c
   directory: cuda_crt
 - kind: tar
-  url: nvidia_cuda_redist:libnvvm/linux-x86_64/libnvvm-linux-x86_64-13.5.37-archive.tar.xz
-  ref: 8dd4866e387f0ce2259e8dcc91bebdbb59f84c6d4505b3bba46ae91b9a11dd16
+  url: nvidia_cuda_redist:libnvvm/linux-x86_64/libnvvm-linux-x86_64-13.5.79-archive.tar.xz
+  ref: 00f710d7596767458b8fb40ed184d7649ec6861e88666cd96288b5daa46ec130
   directory: libnvvm
 - kind: tar
   url: nvidia_cuda_redist:cccl/linux-x86_64/cccl-linux-x86_64-13.3.5.0.6-archive.tar.xz
